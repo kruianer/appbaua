@@ -49,7 +49,7 @@ it to the user and do NOT proceed until resolved.
 
 ### Phase 1 — Intake
 
-**If the user points at an analysis in `delivery/rsi/`** (from the
+**If the user points at an analysis in `delivery/analyze-feedback/`** (from the
 `analyze-feedback` skill), read it FIRST and take it as the starting
 material. It already carries the problem, the evidence behind it, and
 candidates for what to build — so do not re-elicit what is written

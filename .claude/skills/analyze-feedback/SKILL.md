@@ -1,6 +1,6 @@
 ---
 name: analyze-feedback
-description: Macht aus einem Eindruck des Betreibers über eine App eine belastbare Analyse — was dahintersteckt, ob es ein Muster ist, was im Repo dafür spricht — und legt sie in delivery/rsi/ ab. Nutze diesen Skill, wenn der Betreiber Feedback zu einer App gibt und es nicht sofort als Bug oder Requirement erfasst werden soll, sondern erst verstanden ("analysiere mal mein Feedback", "warum ist das immer so mühsam", "mir fällt auf, dass..."). NICHT für einen klaren Einzelfehler (capture-bug) und nicht für einen fertig gedachten Wunsch (capture-requirement). Die Analyse schreibt KEINE Requirements — das ist ein eigener, zweiter Schritt.
+description: Macht aus einem Eindruck des Betreibers über eine App eine belastbare Analyse — was dahintersteckt, ob es ein Muster ist, was im Repo dafür spricht — und legt sie in delivery/analyze-feedback/ ab. Nutze diesen Skill, wenn der Betreiber Feedback zu einer App gibt und es nicht sofort als Bug oder Requirement erfasst werden soll, sondern erst verstanden ("analysiere mal mein Feedback", "warum ist das immer so mühsam", "mir fällt auf, dass..."). NICHT für einen klaren Einzelfehler (capture-bug) und nicht für einen fertig gedachten Wunsch (capture-requirement). Die Analyse schreibt KEINE Requirements — das ist ein eigener, zweiter Schritt.
 ---
 
 # Feedback analysieren
@@ -28,7 +28,7 @@ er.
 ## Sprache
 
 Analyse und Gespräch in der Sprache, in der der Betreiber schreibt.
-Frontmatter-Schlüssel, Ordnerpfade und das Format `rsi-NNN` bleiben
+Frontmatter-Schlüssel, Ordnerpfade und das Format `af-NNN` bleiben
 unverändert.
 
 ## Ablauf
@@ -124,9 +124,9 @@ Bugs verhindert, steht über einem, der einen bestehenden behebt.
 
 ### Phase 6 — Ablegen
 
-1. Nächste freie Nummer: höchste in `delivery/rsi/` plus 1, Format
-   `rsi-NNN`.
-2. Datei nach `delivery/rsi/rsi-NNN-<kurzform>.md` (Vorlage unten).
+1. Nächste freie Nummer: höchste in `delivery/analyze-feedback/` plus 1, Format
+   `af-NNN`.
+2. Datei nach `delivery/analyze-feedback/af-NNN-<kurzform>.md` (Vorlage unten).
 3. Zeig sie dem Betreiber vollständig.
 4. Nach seiner Bestätigung: committen, nach `dev` pushen.
 
@@ -149,10 +149,10 @@ Entscheidung.
 
 ```markdown
 ---
-id: rsi-NNN
+id: af-NNN
 app: <repo-name>
 created: <YYYY-MM-DD>
-basiert_auf: <rsi-ID, nur wenn diese Analyse eine frühere fortschreibt>
+basiert_auf: <af-ID, nur wenn diese Analyse eine frühere fortschreibt>
 ---
 
 # Der Eindruck
@@ -197,7 +197,7 @@ Der Betreiber arbeitet iterativ: Feedback, Umsetzung, neues Feedback zur
 verbesserten Fassung. Betrifft ein Eindruck etwas, das eine frühere
 Analyse schon behandelt hat, dann:
 
-- Setze `basiert_auf: rsi-NNN` ins Frontmatter.
+- Setze `basiert_auf: af-NNN` ins Frontmatter.
 - Sieh nach, was aus den damaligen Kandidaten wurde. Umgesetzt? Dann ist
   die Frage: Hat es gewirkt?
 - **Sag es, wenn es nicht gewirkt hat.** Eine Analyse, die einen
