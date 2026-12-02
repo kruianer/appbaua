@@ -47,10 +47,10 @@ ist etwas anderes als eine Prüfung, die nicht laufen kann.
 - [x] Given dem Worker fehlt ein Werkzeug für "Mitdenka", when ich den
       Verlauf ansehe, then ist dieser Lauf NICHT als erfolgreich
       ausgewiesen.
-- [ ] Given ein Repo hat überhaupt keine Prüfung hinterlegt, when der
+- [x] Given ein Repo hat überhaupt keine Prüfung hinterlegt, when der
       Worker dort ein Paket abschließt, then liefert er es aus und
       vermerkt, dass es nichts zu prüfen gab.
-- [ ] Given die Prüfung eines Repos ist durchführbar und besteht, when
+- [x] Given die Prüfung eines Repos ist durchführbar und besteht, when
       das Paket fertig ist, then wird es ausgeliefert.
 - [ ] Given ein Werkzeug wurde nachgerüstet, when der Worker das Repo
       erneut an die Reihe nimmt, then arbeitet er es ab, ohne dass ich

@@ -25,8 +25,10 @@ import {
   GATE_RED_MESSAGE,
   NO_TEST_COMMAND_MESSAGE,
   NOT_RUNNABLE_MESSAGE,
+  NOTHING_TO_CHECK_MESSAGE,
   TOOL_MISSING_MESSAGE,
   STACK_FILE,
+  missingTools,
   type TestGateResult,
 } from "./test-gate";
 import {
@@ -3524,6 +3526,70 @@ describe("executeStep — fehlendes Werkzeug hält das Repo an (req-052)", () =>
     );
     expect(d.kind).toBe("skip");
     expect(findMissingTools).not.toHaveBeenCalled();
+  });
+
+  it("AC5: a repo without any check is delivered and the Verlauf says there was nothing to check", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const noStack = vi.fn(async () => null);
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        readRepoFile: noStack,
+        moveMd,
+        commitAndPush,
+        // the real derivation: no test command -> nothing needed
+        findMissingTools: (dir, stack) => missingTools(dir, stack, async () => false),
+        runTestGate: vi.fn(async () => ({
+          status: "no-command" as const,
+          command: null,
+          reason: NO_TEST_COMMAND_MESSAGE,
+        })),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(NOTHING_TO_CHECK_MESSAGE);
+    expect(commitAndPush).toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/in-progress/req-001.md",
+      "delivery/bugs/done/req-001.md",
+    );
+  });
+
+  it("AC6: tools there and the check green -> delivered (done/, pushed, green in the Verlauf)", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        readRepoFile: readStack,
+        moveMd,
+        commitAndPush,
+        findMissingTools: (dir, stack) => missingTools(dir, stack, async () => true),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(GATE_GREEN_MESSAGE);
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "worker: req-001.md abgearbeitet",
+      "tok",
+      ON(),
+    );
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/in-progress/req-001.md",
+      "delivery/bugs/done/req-001.md",
+    );
   });
 
   it("types without a test gate keep their behaviour (out of scope)", async () => {
