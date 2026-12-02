@@ -3743,4 +3743,65 @@ describe("executeStep — reparieren, solange es vorangeht (req-053)", () => {
     );
     expect(moveMd.mock.calls.map((c) => c[2])).not.toContain(FAILED);
   });
+
+  it("AC4: given up for lack of progress -> the Verlauf says so, with how the count moved", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate: gates([12, 5, 5, 5]) }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(GATE_RED_MESSAGE);
+    expect(d.message).toContain(GIVE_UP_NO_PROGRESS_MESSAGE);
+    expect(d.message).not.toContain(GIVE_UP_LIMIT_MESSAGE);
+    expect(d.message).toContain("12 → 5 → 5 → 5");
+  });
+
+  it("AC4: given up at the cap -> the Verlauf names the cap, not lack of progress", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate: gates([12, 10, 8, 6, 4, 2]) }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(GIVE_UP_LIMIT_MESSAGE);
+    expect(d.message).not.toContain(GIVE_UP_NO_PROGRESS_MESSAGE);
+    expect(d.message).toContain("5 Reparaturversuchen");
+  });
+
+  it("AC5: given up -> the package lies in failed/, where a failed package lies today", async () => {
+    for (const seq of [
+      [12, 5, 5, 5], // no progress
+      [12, 10, 8, 6, 4, 2], // cap
+    ]) {
+      const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+      const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+      const d = await executeStep(
+        repo,
+        bug,
+        [],
+        deps({ listReady: ready(), runTestGate: gates(seq), moveMd, commitAndPush }),
+      );
+      expect(d.kind).toBe("error");
+      if (d.kind !== "error") return;
+      expect(d.message).toContain("req-001.md nach failed/ verschoben");
+      expect(moveMd).toHaveBeenLastCalledWith(
+        "/work/appbaua",
+        "delivery/bugs/ready/req-001.md",
+        FAILED,
+      );
+      expect(moveMd.mock.calls.map((c) => c[2])).not.toContain(DONE);
+      expect(commitAndPush).toHaveBeenCalledWith(
+        "/work/appbaua",
+        "worker: req-001.md fehlgeschlagen",
+        "tok",
+        ON(),
+      );
+    }
+  });
+
 });

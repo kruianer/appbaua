@@ -41,10 +41,10 @@ woran es lag: zu wenig Fortschritt oder die Obergrenze.
 - [x] Given der Worker hat fünf Versuche an einem Paket unternommen
       und es sind noch Prüfungen offen, when der fünfte endet, then
       hört er auf — auch wenn die Zahl zuletzt gesunken ist.
-- [ ] Given der Worker hat aufgegeben, when ich den Verlauf ansehe,
+- [x] Given der Worker hat aufgegeben, when ich den Verlauf ansehe,
       then steht dort, ob es am fehlenden Fortschritt oder an der
       Obergrenze lag.
-- [ ] Given der Worker hat aufgegeben, when ich ins Repo sehe, then
+- [x] Given der Worker hat aufgegeben, when ich ins Repo sehe, then
       liegt das Paket dort, wo auch heute ein gescheitertes Paket
       liegt.
 - [x] Given alle Prüfungen bestehen nach dem dritten Versuch, when der
