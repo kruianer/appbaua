@@ -29,7 +29,7 @@ import {
 import { defaultTaskTypes } from "./task-types";
 import { RECURRING_MD, mdLabel } from "./run-log";
 import type { Repo } from "./repos";
-import type { StepDecision } from "./execute-step";
+import { executeStep, type ExecuteDeps, type StepDecision } from "./execute-step";
 
 const WED_18 = new Date(2026, 6, 22, 18, 0, 0);
 
@@ -938,5 +938,67 @@ describe("worker loop — Wochenbudget je Repo (req-044)", () => {
     const done = await runOnce({ n: 0 }, deps()); // Bugs noch gar nicht abgearbeitet
 
     expect(done.succeeded).toBe(1); // der Bug lief trotzdem — Budget war noch frei
+  });
+});
+
+// req-052 AC3: a repo held up by a missing tool does not hold up the others.
+// Wired through the REAL executeStep (only git, Claude and the PATH faked), so
+// the test covers what the loop actually does with the step's decision.
+describe("worker loop — fehlendes Werkzeug betrifft nur dieses Repo (req-052)", () => {
+  const two: Repo[] = [
+    { id: "m", name: "Mitdenka", url: "github.com/k/mitdenka", active: true, model: "sonnet", monitored: false },
+    { id: "c", name: "CellarVoice", url: "github.com/k/cellarvoice", active: true, model: "sonnet", monitored: false },
+  ];
+
+  beforeEach(() => {
+    setStore(createMemoryStore(two));
+    setTaskStore(createMemoryTaskStore(defaultTaskTypes().slice(0, 1))); // Bugs
+  });
+
+  function stepDeps(runClaude: ExecuteDeps["runClaude"]): Partial<ExecuteDeps> {
+    return {
+      token: "tok",
+      now: () => WED_18,
+      prepareRepo: async (url: string) => ({ dir: `/work/${url}`, branch: "dev" }),
+      listReady: async (_dir: string, rel: string) =>
+        rel.endsWith("/ready") ? ["bug-001.md"] : [],
+      runClaude,
+      commitAndPush: async () => ({ pushed: true, detail: "auf dev gepusht" }),
+      moveMd: async () => {},
+      discardChanges: async () => {},
+      pushStages: async () => ({ pushed: 0, detail: "" }),
+      readRepoFile: async () => null,
+      runTestGate: async () => ({ status: "green", command: "npm test", reason: "" }),
+      // Mitdenka needs pnpm, which this worker does not have.
+      findMissingTools: async (dir: string) => (dir.includes("mitdenka") ? ["pnpm"] : []),
+      setCurrentMd: async () => {},
+      setCurrentOutput: async () => {},
+      setCurrentModel: async () => {},
+      getNetworkAbortCounts: async () => ({}),
+      setNetworkAbortCounts: async () => {},
+    };
+  }
+
+  it("AC3: Mitdenka skipped for a missing tool -> CellarVoice is worked off normally", async () => {
+    const worked: string[] = [];
+    const runClaude: ExecuteDeps["runClaude"] = async (dir) => {
+      worked.push(dir);
+      return { ok: true, summary: "erledigt", report: "" };
+    };
+    const d = stepDeps(runClaude);
+    const runStep = (repo: Repo, type: Parameters<typeof executeStep>[1], log: Parameters<typeof executeStep>[2]) =>
+      executeStep(repo, type, log, d);
+
+    const done = await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(done.succeeded).toBe(1);
+    expect(worked).toEqual(["/work/github.com/k/cellarvoice"]); // Mitdenka got no Claude run
+    const rows = [...(await logStore.list(0, 10))].reverse();
+    expect(rows.map((r) => `${r.repo}:${r.status}`)).toEqual([
+      "Mitdenka:error",
+      "CellarVoice:success",
+    ]);
+    expect(rows[0].message).toContain("pnpm");
+    expect(rows[0].errorKind).toBe("tool-missing");
   });
 });

@@ -41,7 +41,7 @@ ist etwas anderes als eine Prüfung, die nicht laufen kann.
 - [x] Given der Worker hat "Mitdenka" wegen eines fehlenden Werkzeugs
       übersprungen, when ich den Verlauf ansehe, then steht dort der
       Name des fehlenden Werkzeugs.
-- [ ] Given der Worker hat "Mitdenka" übersprungen, when danach
+- [x] Given der Worker hat "Mitdenka" übersprungen, when danach
       "CellarVoice" an der Reihe ist, then arbeitet er dieses Repo
       normal ab.
 - [x] Given dem Worker fehlt ein Werkzeug für "Mitdenka", when ich den
