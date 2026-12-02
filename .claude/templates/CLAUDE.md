@@ -48,6 +48,25 @@ nichts. Er ändert dabei keinen Code: Ein Feedback erzeugt höchstens
 Arbeit für später. Danach wandert die Datei nach
 `delivery/feedback/done/`.
 
+## RSI — Feedback analysieren
+
+Gibt der Betreiber einen Eindruck zu dieser App, der noch keine fertige
+Diagnose ist ("der Chat ist mühsam"), macht der Skill `analyze-feedback`
+daraus eine belegte Analyse und legt sie in `delivery/rsi/` ab.
+
+Die Analyse sucht das **Muster hinter dem Einzelfall**: Was im Repo
+spricht dafür, hat es eine gemeinsame Ursache, ist es schon einmal
+aufgefallen. Sie endet mit Kandidaten — was man tun könnte —, aber
+ausdrücklich **ohne Requirement**.
+
+Der zweite Schritt gehört dem Betreiber: Er entscheidet, welcher
+Kandidat etwas wird, und nimmt dafür `capture-requirement` mit der
+Analyse als Ausgangsmaterial. Zwischen Analyse und Requirement steht
+seine Entscheidung — das ist der Zweck der Trennung, keine Umständlichkeit.
+
+Eine Analyse darf eine frühere fortschreiben (`basiert_auf: rsi-NNN`).
+Dann gehört dazu, ob die damaligen Kandidaten gewirkt haben.
+
 ## Areas
 
 Geschäftsfunktions-Bereiche der App, zur Einordnung von Requirements.
