@@ -37,13 +37,20 @@ ENV WORKER_WORKDIR=/work
 #   build and get compiled instead — node-gyp and pip need exactly this chain,
 #   which is why these five belong together.
 #
+# pnpm: Mitdenka and Knipsa run `pnpm install/build/test`; without it every run
+#   of theirs ended "spawn pnpm ENOENT" and went out unverified (bug-043).
+#   Installed via npm -g rather than corepack: corepack fetches pnpm only on
+#   first call (with a prompt) and is gone from Node 25 on. Unpinned on purpose
+#   — a repo that declares "packageManager": "pnpm@x" (Knipsa does) gets that
+#   version, because pnpm switches to it by itself; Mitdenka declares none.
+#
 # Deliberately NOT here: ffmpeg, imagemagick, sqlite3, jq. Measured as missing,
 # but no repo asks for them, and every package costs image size and build time.
 # They go in when one actually does — req-039 is the lasting answer, where a
 # repo declares its own system dependencies.
 RUN apk add --no-cache bash git openssh chromium nss freetype harfbuzz ttf-freefont \
   perl exiftool python3 py3-pip make gcc g++ musl-dev python3-dev \
-  && npm install -g @anthropic-ai/claude-code
+  && npm install -g @anthropic-ai/claude-code pnpm
 ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 # Some tools read SHELL to decide what to spawn; Alpine leaves it unset.
 ENV SHELL=/bin/bash

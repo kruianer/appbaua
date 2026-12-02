@@ -95,3 +95,46 @@ describe("Dockerfile.worker — was frühere Bugs erkämpft haben", () => {
     expect(DOCKERFILE).toContain("ENV CHROMIUM_PATH=/usr/bin/chromium-browser");
   });
 });
+
+// bug-043: pnpm fehlte im Image. Mitdenka und Knipsa führen pnpm in ihren
+// Befehlen; jeder ihrer Läufe endete mit "spawn pnpm ENOENT" und blieb
+// ungeprüft. Seit req-052 heißt "nicht prüfbar" übersprungen — ohne pnpm
+// arbeitet der Worker dort gar nicht mehr.
+
+/** Alle Pakete, die das Image per `npm install -g` installiert. */
+function npmGlobalPackages(dockerfile: string): string[] {
+  return dockerfile
+    .replace(/\\\r?\n/g, " ")
+    .split("\n")
+    .flatMap((line) => line.split("&&"))
+    .map((cmd) => cmd.trim())
+    .filter((cmd) => /^(RUN\s+)?npm\s+(install|i)\s+-g\b/.test(cmd))
+    .flatMap((cmd) =>
+      cmd
+        .replace(/^(RUN\s+)?npm\s+(install|i)\s+-g\b/, "")
+        .trim()
+        .split(/\s+/),
+    )
+    .filter((token) => token.length > 0 && !token.startsWith("-"));
+}
+
+const NPM_GLOBALS = npmGlobalPackages(DOCKERFILE);
+
+describe("Dockerfile.worker — pnpm für Mitdenka und Knipsa (bug-043)", () => {
+  it("pnpm ist im Image — als eigenes Paket, nicht erst zur Laufzeit", () => {
+    // Nicht über corepack: das lädt pnpm erst beim ersten Aufruf nach, fragt
+    // dabei nach, und fehlt ab Node 25 ganz. npm -g legt es fest ins Image.
+    expect(NPM_GLOBALS).toContain("pnpm");
+  });
+
+  it("pnpm ist nicht festgenagelt — Repos mit packageManager bringen ihre Fassung selbst mit", () => {
+    // Knipsa führt "packageManager": "pnpm@…", Mitdenka nichts. pnpm wechselt
+    // bei einer solchen Angabe selbst auf die verlangte Fassung; eine feste
+    // Fassung im Image würde nur veralten.
+    expect(NPM_GLOBALS.filter((p) => p.startsWith("pnpm@"))).toEqual([]);
+  });
+
+  it("Claude Code bleibt drin — ohne ihn arbeitet der Worker gar nicht", () => {
+    expect(NPM_GLOBALS).toContain("@anthropic-ai/claude-code");
+  });
+});
