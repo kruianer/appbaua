@@ -52,7 +52,7 @@ ist etwas anderes als eine Prüfung, die nicht laufen kann.
       vermerkt, dass es nichts zu prüfen gab.
 - [x] Given die Prüfung eines Repos ist durchführbar und besteht, when
       das Paket fertig ist, then wird es ausgeliefert.
-- [ ] Given ein Werkzeug wurde nachgerüstet, when der Worker das Repo
+- [x] Given ein Werkzeug wurde nachgerüstet, when der Worker das Repo
       erneut an die Reihe nimmt, then arbeitet er es ab, ohne dass ich
       etwas zurücksetzen muss.
 

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import {
   PREPARE_FAILED_MESSAGE,
@@ -3590,6 +3591,44 @@ describe("executeStep — fehlendes Werkzeug hält das Repo an (req-052)", () =>
       "delivery/bugs/in-progress/req-001.md",
       "delivery/bugs/done/req-001.md",
     );
+  });
+
+  it("AC7: once the tool is there, the next pass works the package off — nothing to reset", async () => {
+    // A tiny repo: where each .md lies, moved by moveMd like the real one.
+    const where = new Map<string, string>([["req-001.md", "delivery/bugs/ready"]]);
+    const listReady = vi.fn(async (_dir: string, rel: string) =>
+      [...where].filter(([, at]) => at === rel).map(([name]) => name),
+    );
+    const moveMd = vi.fn(async (_dir: string, from: string, to: string) => {
+      const name = path.basename(from);
+      if (where.get(name) !== path.dirname(from)) throw new Error(`${from} fehlt`);
+      where.set(name, path.dirname(to));
+    });
+    let installed = false;
+    const findMissingTools = vi.fn(async () => (installed ? [] : ["pnpm"]));
+    const counts = networkAbortCountsFake();
+    const step = () =>
+      executeStep(
+        mitdenka,
+        bug,
+        [],
+        deps({
+          listReady,
+          moveMd,
+          findMissingTools,
+          getNetworkAbortCounts: counts.get,
+          setNetworkAbortCounts: counts.set,
+        }),
+      );
+
+    const first = await step();
+    expect(first.kind).toBe("error");
+    expect(where.get("req-001.md")).toBe("delivery/bugs/ready"); // untouched
+
+    installed = true; // the tool was retrofitted — nobody touches the repo
+    const second = await step();
+    expect(second.kind).toBe("success");
+    expect(where.get("req-001.md")).toBe("delivery/bugs/done");
   });
 
   it("types without a test gate keep their behaviour (out of scope)", async () => {
