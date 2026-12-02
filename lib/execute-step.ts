@@ -52,6 +52,7 @@ import {
   testGateNote,
   type TestGateResult,
 } from "./test-gate";
+import { giveUpNote, nextRepair } from "./repair-loop";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
   extractReleaseInfo,
@@ -144,7 +145,8 @@ import {
 //
 // req-019 puts a gate in front of done/: a file-driven .md is only filed as
 // finished after the repo's full test suite has actually run and come back
-// green. A red suite gets one repair attempt in the same run; what stays red is
+// green. A red suite gets repair attempts in the same run (req-053: as long as
+// fewer checks fail each time, at most five); what stays red is
 // not finished, so its .md is parked under failed/ like any other failure.
 //
 // bug-019 gives an expired Claude login the same treatment req-029 gives a rate
@@ -741,21 +743,34 @@ export async function executeStep(
   // suite into done/ last time. So the gate sits here, in front of the move to
   // done/ and in front of the commit, and it runs for every file-driven step.
   //
-  // Red gets one repair attempt in the same run. What is still red afterwards is
+  // Red gets repair attempts in the same run while they make progress, at most
+  // five (req-053, was one until then). What is still red afterwards is
   // NOT finished: its .md is parked under failed/ (same mechanics as a failed
   // Claude run, bug-002) and the Verlauf carries the cause.
   let gateNote = "";
   if (src.kind === "file" && src.base && mdRel && mdName) {
     const stack = await d.readRepoFile(dir, STACK_FILE).catch(() => null);
     let gate = await testGate(d, dir, stack);
-    if (gate.status === "red") {
+    // req-053: repair as long as it gets somewhere — fewer failing checks than
+    // the time before — and at most MAX_REPAIR_ATTEMPTS times for this package.
+    // The history is local to this step, so the next package starts afresh.
+    const history: (number | null)[] = [];
+    while (gate.status === "red") {
+      history.push(gate.failures ?? null);
+      const decision = nextRepair(history);
+      if (decision !== "repair") {
+        gate = { ...gate, reason: `${gate.reason} — ${giveUpNote(decision, history)}` };
+        break;
+      }
       const fix = await claude(testFixPrompt(mdRel, gate.reason));
-      gate = fix.ok
-        ? await testGate(d, dir, stack)
-        : {
-            ...gate,
-            reason: `${gate.reason} — Reparaturversuch fehlgeschlagen: ${fix.summary}`,
-          };
+      if (!fix.ok) {
+        gate = {
+          ...gate,
+          reason: `${gate.reason} — Reparaturversuch fehlgeschlagen: ${fix.summary}`,
+        };
+        break;
+      }
+      gate = await testGate(d, dir, stack);
     }
     if (gate.status === "red") {
       const parked = await parkFailed(

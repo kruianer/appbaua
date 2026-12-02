@@ -32,13 +32,13 @@ woran es lag: zu wenig Fortschritt oder die Obergrenze.
 
 # Acceptance Criteria
 
-- [ ] Given beim ersten Lauf schlagen 12 Prüfungen fehl und nach der
+- [x] Given beim ersten Lauf schlagen 12 Prüfungen fehl und nach der
       Reparatur nur noch 5, when der Worker weitermacht, then
       unternimmt er einen weiteren Versuch.
-- [ ] Given zwei Versuche hintereinander lassen die Zahl der
+- [x] Given zwei Versuche hintereinander lassen die Zahl der
       fehlschlagenden Prüfungen unverändert, when der zweite endet,
       then hört der Worker auf.
-- [ ] Given der Worker hat fünf Versuche an einem Paket unternommen
+- [x] Given der Worker hat fünf Versuche an einem Paket unternommen
       und es sind noch Prüfungen offen, when der fünfte endet, then
       hört er auf — auch wenn die Zahl zuletzt gesunken ist.
 - [ ] Given der Worker hat aufgegeben, when ich den Verlauf ansehe,
@@ -47,7 +47,7 @@ woran es lag: zu wenig Fortschritt oder die Obergrenze.
 - [ ] Given der Worker hat aufgegeben, when ich ins Repo sehe, then
       liegt das Paket dort, wo auch heute ein gescheitertes Paket
       liegt.
-- [ ] Given alle Prüfungen bestehen nach dem dritten Versuch, when der
+- [x] Given alle Prüfungen bestehen nach dem dritten Versuch, when der
       Lauf endet, then wird das Paket ausgeliefert.
 - [ ] Given ein Paket hat fünf Versuche verbraucht, when der Worker
       danach ein anderes Paket bearbeitet, then stehen diesem wieder

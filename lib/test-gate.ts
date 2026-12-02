@@ -102,6 +102,12 @@ export type TestGateResult = {
   command: string | null;
   /** Short, loggable cause. Empty when the gate is green. */
   reason: string;
+  /**
+   * How many checks failed, read off the runner's summary (req-053) — the
+   * measure a repair is judged by. Null/absent when no number could be read
+   * (an install that broke, a runner whose summary names none).
+   */
+  failures?: number | null;
 };
 
 export type TestGateDeps = {
@@ -266,6 +272,25 @@ export function failureTail(res: RunResult, max = 400): string {
   return tail || `Exit-Code ${res.code}`;
 }
 
+/**
+ * The number of failing checks a test run reports, or null when its output
+ * names none (req-053). Only the count matters, never the text: the same
+ * message can have a different cause, a smaller number is progress.
+ *
+ * The LAST summary wins — Vitest prints "Test Files  1 failed" before
+ * "Tests  12 failed", and Jest, pytest and Mocha ("12 failing") all end with
+ * their total. Python's unittest says "FAILED (failures=2, errors=1)".
+ */
+export function countFailures(output: string): number | null {
+  const unittest = [...output.matchAll(/FAILED \(([^)]*)\)/g)].pop();
+  if (unittest) {
+    const nums = [...unittest[1].matchAll(/(?:failures|errors)=(\d+)/g)];
+    if (nums.length) return nums.reduce((n, m) => n + Number(m[1]), 0);
+  }
+  const summary = [...output.matchAll(/(\d+)\s+(?:failed|failing)\b/gi)].pop();
+  return summary ? Number(summary[1]) : null;
+}
+
 async function exec(
   runImpl: typeof run,
   command: string,
@@ -301,7 +326,12 @@ async function exec(
       reason: `${command}: ${failureTail(res)}`,
     };
   }
-  return { status: "red", command, reason: `${command}: ${failureTail(res)}` };
+  return {
+    status: "red",
+    command,
+    reason: `${command}: ${failureTail(res)}`,
+    failures: countFailures(`${res.stdout}\n${res.stderr}`),
+  };
 }
 
 /**
@@ -339,7 +369,9 @@ export async function runTestGate(
     // test runner (vitest etc.) lives there, so the suite would fail with "not
     // found" (bug-010).
     const installFailed = await exec(runImpl, install, dir, timeoutMs, DEV_TEST_ENV);
-    if (installFailed) return installFailed;
+    // An install says nothing about how many checks fail — its own output's
+    // "failed" is not a test count (req-053).
+    if (installFailed) return { ...installFailed, failures: null };
   }
 
   // Same environment for the suite itself (bug-015): under NODE_ENV=production

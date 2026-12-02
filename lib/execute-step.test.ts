@@ -41,6 +41,10 @@ import {
 import type { NetworkAbortCounts } from "./network-abort-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import {
+  GIVE_UP_LIMIT_MESSAGE,
+  GIVE_UP_NO_PROGRESS_MESSAGE,
+} from "./repair-loop";
 
 const repo: Repo = { id: "r1", name: "appbaua", url: "github.com/kruianer/appbaua", active: true, model: "sonnet", monitored: false };
 const bug = defaultTaskTypes().find((t) => t.id === "bug")!;
@@ -3637,5 +3641,106 @@ describe("executeStep — fehlendes Werkzeug hält das Repo an (req-052)", () =>
       await executeStep(mitdenka, type, [], deps({ findMissingTools }));
     }
     expect(findMissingTools).not.toHaveBeenCalled();
+  });
+});
+
+// req-053: a red package is repaired as long as fewer checks fail each time —
+// two attempts in a row without that and the worker stops, and five attempts
+// per package are the end in any case.
+describe("executeStep — reparieren, solange es vorangeht (req-053)", () => {
+  const ready = () => folders({ ready: ["req-001.md"] });
+  const DONE = "delivery/bugs/done/req-001.md";
+  const FAILED = "delivery/bugs/failed/req-001.md";
+
+  /** A red gate reporting `failures` failing checks. */
+  const redWith = (failures: number): TestGateResult => ({
+    ...red(`npm test: Tests  ${failures} failed`),
+    failures,
+  });
+
+  /** A gate that answers with the given sequence; null stands for green. */
+  function gates(seq: (number | null)[]) {
+    let asked = 0;
+    return vi.fn(async (_dir: string, _stack: string | null) => {
+      const next = seq[Math.min(asked, seq.length - 1)];
+      asked += 1;
+      return next == null ? green() : redWith(next);
+    });
+  }
+
+  /** Claude that always answers fine and records the prompts it got. */
+  function claudeRecorder() {
+    const prompts: string[] = [];
+    const runClaude = vi.fn(async (_dir: string, prompt: string) => {
+      prompts.push(prompt);
+      return { ok: true, summary: "erledigt", report: "" };
+    });
+    return { prompts, runClaude };
+  }
+
+  it("AC1: 12 failing, then 5 after the repair -> one more attempt", async () => {
+    const runTestGate = gates([12, 5, 5, 5]);
+    const { prompts, runClaude } = claudeRecorder();
+    await executeStep(repo, bug, [], deps({ listReady: ready(), runTestGate, runClaude }));
+    // work run + repair 1 (12 -> 5) + repair 2 (it went forward, so again)
+    expect(prompts.length).toBeGreaterThanOrEqual(3);
+    expect(prompts[2]).toContain("5 failed"); // the newest cause reaches Claude
+  });
+
+  it("AC2: two attempts in a row leave the count unchanged -> the worker stops after the second", async () => {
+    const runTestGate = gates([12, 5, 5, 5, 1]);
+    const { prompts, runClaude } = claudeRecorder();
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("error");
+    // 12 -> 5 (progress), 5 -> 5, 5 -> 5: three repairs, then it stops — the
+    // gate that would have said 1 is never asked
+    expect(prompts).toHaveLength(1 + 3);
+    expect(runTestGate).toHaveBeenCalledTimes(4);
+  });
+
+  it("AC3: after five attempts with checks still open it stops — although the count just fell", async () => {
+    const runTestGate = gates([12, 10, 8, 6, 4, 2, 0]);
+    const { prompts, runClaude } = claudeRecorder();
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("error");
+    expect(prompts).toHaveLength(1 + 5); // work run + five repairs, no sixth
+    expect(runTestGate).toHaveBeenCalledTimes(6);
+  });
+
+  it("AC6: all checks pass after the third attempt -> the package is delivered", async () => {
+    const runTestGate = gates([12, 8, 3, null]);
+    const { prompts, runClaude } = claudeRecorder();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude, moveMd, commitAndPush }),
+    );
+    expect(d.kind).toBe("success");
+    expect(prompts).toHaveLength(1 + 3);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/in-progress/req-001.md",
+      DONE,
+    );
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "worker: req-001.md abgearbeitet",
+      "tok",
+      ON(),
+    );
+    expect(moveMd.mock.calls.map((c) => c[2])).not.toContain(FAILED);
   });
 });

@@ -7,6 +7,7 @@ import {
   DEPENDENCY_DIR,
   GATE_GREEN_MESSAGE,
   NO_TEST_COMMAND_MESSAGE,
+  countFailures,
   failureTail,
   gateCommandsFrom,
   gateLetsThrough,
@@ -124,6 +125,30 @@ describe("failureTail (req-019)", () => {
   });
 });
 
+describe("countFailures (req-053)", () => {
+  it("Vitest: the Tests line, not the Test Files line", () => {
+    const out = [
+      " Test Files  3 failed | 40 passed (43)",
+      "      Tests  12 failed | 512 passed (524)",
+    ].join("\n");
+    expect(countFailures(out)).toBe(12);
+  });
+
+  it("Jest, pytest and Mocha summaries", () => {
+    expect(countFailures("Tests:       2 failed, 10 passed, 12 total")).toBe(2);
+    expect(countFailures("===== 5 failed, 20 passed in 1.2s =====")).toBe(5);
+    expect(countFailures("  7 passing\n  3 failing")).toBe(3);
+  });
+
+  it("Python unittest counts failures and errors", () => {
+    expect(countFailures("FAILED (failures=2, errors=1)")).toBe(3);
+  });
+
+  it("no number in the output -> null", () => {
+    expect(countFailures("Segmentation fault")).toBeNull();
+  });
+});
+
 describe("runTestGate (req-019)", () => {
   it("AC: a green suite is green", async () => {
     const runImpl = runner(() => ok("2 passed"));
@@ -147,6 +172,30 @@ describe("runTestGate (req-019)", () => {
     expect(gate.status).toBe("red");
     expect(gate.reason).toContain("npm test");
     expect(gate.reason).toContain("FAIL lib/foo.test.ts > kaputt");
+  });
+
+  it("req-053: a red suite carries how many checks failed", async () => {
+    const runImpl = runner((cmd, args) =>
+      args[0] === "test" ? fail("      Tests  12 failed | 30 passed (42)") : ok(),
+    );
+    const gate = await runTestGate("/work/repo", STACK, {
+      runImpl,
+      removeDir: vi.fn(async () => {}),
+    });
+    expect(gate.status).toBe("red");
+    expect(gate.failures).toBe(12);
+  });
+
+  it("req-053: a failed install has no failure count, whatever its text says", async () => {
+    const runImpl = runner((cmd, args) =>
+      args[0] === "install" ? fail("3 failed to fetch") : ok(),
+    );
+    const gate = await runTestGate("/work/repo", STACK, {
+      runImpl,
+      removeDir: vi.fn(async () => {}),
+    });
+    expect(gate.status).toBe("red");
+    expect(gate.failures).toBeNull();
   });
 
   it("bug-010: the install step forces a dev install so devDependencies (vitest) land", async () => {
