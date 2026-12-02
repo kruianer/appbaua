@@ -3804,4 +3804,31 @@ describe("executeStep — reparieren, solange es vorangeht (req-053)", () => {
     }
   });
 
+
+  it("AC7: a package that used up its five attempts leaves the next package all five", async () => {
+    // First package: five repairs, still red. Second package: needs five too
+    // and makes it on the fifth — which it only can if the cap is per package.
+    const first = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate: gates([12, 10, 8, 6, 4, 2]) }),
+    );
+    expect(first.kind).toBe("error");
+
+    const { prompts, runClaude } = claudeRecorder();
+    const second = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["req-002.md"] }),
+        runTestGate: gates([9, 7, 5, 3, 1, null]),
+        runClaude,
+      }),
+    );
+    expect(second.kind).toBe("success");
+    expect(prompts).toHaveLength(1 + 5);
+  });
+
 });

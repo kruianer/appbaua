@@ -30,6 +30,7 @@ import { defaultTaskTypes } from "./task-types";
 import { RECURRING_MD, mdLabel } from "./run-log";
 import type { Repo } from "./repos";
 import { executeStep, type ExecuteDeps, type StepDecision } from "./execute-step";
+import { BUDGET_TASK_LABELS } from "./budget";
 
 const WED_18 = new Date(2026, 6, 22, 18, 0, 0);
 
@@ -1000,5 +1001,62 @@ describe("worker loop — fehlendes Werkzeug betrifft nur dieses Repo (req-052)"
     ]);
     expect(rows[0].message).toContain("pnpm");
     expect(rows[0].errorKind).toBe("tool-missing");
+  });
+});
+
+// req-053 AC8: repair attempts happen inside the one step that works a package
+// off, so the weekly budget (req-044) still sees one package — wired through
+// the REAL executeStep and the real budget count.
+describe("worker loop — Reparaturversuche und Wochenbudget (req-053)", () => {
+  beforeEach(() => {
+    setStore(createMemoryStore([{ ...repos[0], weeklyBudget: 5 }]));
+    setTaskStore(createMemoryTaskStore(defaultTaskTypes().slice(0, 1))); // Bugs
+  });
+
+  it("AC8: a package repaired in three attempts counts as ONE package", async () => {
+    let claudeRuns = 0;
+    let checks = 0;
+    const failing = [12, 8, 3]; // red three times, green after the third repair
+    const d: Partial<ExecuteDeps> = {
+      token: "tok",
+      now: () => WED_18,
+      prepareRepo: async (url: string) => ({ dir: `/work/${url}`, branch: "dev" }),
+      listReady: async (_dir: string, rel: string) =>
+        rel.endsWith("/ready") ? ["bug-001.md"] : [],
+      runClaude: async () => {
+        claudeRuns += 1;
+        return { ok: true, summary: "erledigt", report: "" };
+      },
+      commitAndPush: async () => ({ pushed: true, detail: "auf dev gepusht" }),
+      moveMd: async () => {},
+      discardChanges: async () => {},
+      pushStages: async () => ({ pushed: 0, detail: "" }),
+      readRepoFile: async () => null,
+      runTestGate: async () => {
+        const n = failing[checks++];
+        return n == null
+          ? { status: "green", command: "npm test", reason: "" }
+          : { status: "red", command: "npm test", reason: `${n} failed`, failures: n };
+      },
+      findMissingTools: async () => [],
+      setCurrentMd: async () => {},
+      setCurrentOutput: async () => {},
+      setCurrentModel: async () => {},
+      getNetworkAbortCounts: async () => ({}),
+      setNetworkAbortCounts: async () => {},
+    };
+    const runStep = (repo: Repo, type: Parameters<typeof executeStep>[1], log: Parameters<typeof executeStep>[2]) =>
+      executeStep(repo, type, log, d);
+
+    const done = await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(done.succeeded).toBe(1);
+    expect(claudeRuns).toBe(1 + 3); // the work run plus three repairs
+    const used = await logStore.countSuccessSince(
+      "appbaua",
+      BUDGET_TASK_LABELS,
+      new Date(2026, 6, 20).toISOString(),
+    );
+    expect(used).toBe(1);
   });
 });

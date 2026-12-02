@@ -49,10 +49,10 @@ woran es lag: zu wenig Fortschritt oder die Obergrenze.
       liegt.
 - [x] Given alle Prüfungen bestehen nach dem dritten Versuch, when der
       Lauf endet, then wird das Paket ausgeliefert.
-- [ ] Given ein Paket hat fünf Versuche verbraucht, when der Worker
+- [x] Given ein Paket hat fünf Versuche verbraucht, when der Worker
       danach ein anderes Paket bearbeitet, then stehen diesem wieder
       fünf Versuche zur Verfügung.
-- [ ] Given der Worker repariert ein Paket in drei Versuchen, when ich
+- [x] Given der Worker repariert ein Paket in drei Versuchen, when ich
       das Wochenbudget dieses Repos ansehe, then zählen die
       Reparaturversuche NICHT als eigene Pakete.
 
