@@ -1,3 +1,5 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import type { RunResult, RunOptions } from "./workspace";
@@ -6,7 +8,11 @@ import {
   GATE_GREEN_MESSAGE,
   NO_TEST_COMMAND_MESSAGE,
   failureTail,
+  gateCommandsFrom,
+  gateLetsThrough,
+  hasTool,
   installCommandFrom,
+  missingTools,
   runTestGate,
   splitCommand,
   testCommandFrom,
@@ -291,5 +297,81 @@ describe("testGateNote (req-019)", () => {
     expect(
       testGateNote({ status: "no-command", command: null, reason: NO_TEST_COMMAND_MESSAGE }),
     ).toContain(NO_TEST_COMMAND_MESSAGE);
+  });
+});
+
+// req-052: which tools a repo needs is derived from the commands it already
+// declares — install and test, the two the gate runs.
+describe("gateCommandsFrom / missingTools (req-052)", () => {
+  const PNPM = "## Commands\n\n- Install: `pnpm install`\n- Test: `pnpm test`\n- Deploy: `docker compose up`";
+
+  it("takes install and test, not build/deploy rows", () => {
+    expect(gateCommandsFrom(PNPM)).toEqual(["pnpm install", "pnpm test"]);
+  });
+
+  it("names each missing tool once", async () => {
+    const lookup = vi.fn(async (p: string) => p !== "pnpm");
+    expect(await missingTools("/repo", PNPM, lookup)).toEqual(["pnpm"]);
+    expect(lookup).not.toHaveBeenCalledWith("docker", "/repo");
+  });
+
+  it("nothing missing when every tool is there", async () => {
+    expect(await missingTools("/repo", PNPM, async () => true)).toEqual([]);
+  });
+
+  it("a repo without a test command needs nothing — that is 'nothing to check'", async () => {
+    const lookup = vi.fn(async () => false);
+    expect(await missingTools("/repo", "## Commands\n\n- Install: `pnpm install`", lookup)).toEqual([]);
+    expect(await missingTools("/repo", null, lookup)).toEqual([]);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("a command the worker cannot spawn counts as missing, named by its text", async () => {
+    const stack = "## Commands\n\n- Test: `cd app && npm test`";
+    const missing = await missingTools("/repo", stack, async () => true);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toContain("cd app && npm test");
+  });
+
+  it("a lookup that throws counts as missing", async () => {
+    const missing = await missingTools("/repo", PNPM, async () => {
+      throw new Error("boom");
+    });
+    expect(missing).toEqual(["pnpm"]);
+  });
+});
+
+describe("hasTool (req-052)", () => {
+  async function tmp() {
+    return fs.mkdtemp(path.join(os.tmpdir(), "has-tool-"));
+  }
+
+  it("finds an executable on PATH and misses one that is not there", async () => {
+    const bin = await tmp();
+    await fs.writeFile(path.join(bin, "pnpm"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(await hasTool("pnpm", "/repo", bin)).toBe(true);
+    expect(await hasTool("uv", "/repo", bin)).toBe(false);
+  });
+
+  it("a non-executable file does not count", async () => {
+    const bin = await tmp();
+    await fs.writeFile(path.join(bin, "pnpm"), "x", { mode: 0o644 });
+    expect(await hasTool("pnpm", "/repo", bin)).toBe(false);
+  });
+
+  it("a path with a slash is looked up in the repo", async () => {
+    const repoDir = await tmp();
+    await fs.writeFile(path.join(repoDir, "gradlew"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(await hasTool("./gradlew", repoDir, "")).toBe(true);
+    expect(await hasTool("./mvnw", repoDir, "")).toBe(false);
+  });
+});
+
+describe("gateLetsThrough (req-052, changes req-025)", () => {
+  it("green and no-command deliver; red and not-runnable do not", () => {
+    expect(gateLetsThrough({ status: "green", command: "npm test", reason: "" })).toBe(true);
+    expect(gateLetsThrough({ status: "no-command", command: null, reason: "" })).toBe(true);
+    expect(gateLetsThrough({ status: "red", command: "npm test", reason: "x" })).toBe(false);
+    expect(gateLetsThrough({ status: "not-runnable", command: "npm test", reason: "x" })).toBe(false);
   });
 });

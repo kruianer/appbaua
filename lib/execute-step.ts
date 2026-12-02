@@ -43,7 +43,11 @@ import {
 } from "./claude-runner";
 import {
   GATE_RED_MESSAGE,
+  NOT_RUNNABLE_MESSAGE,
   STACK_FILE,
+  TOOL_MISSING_MESSAGE,
+  gateLetsThrough,
+  missingTools,
   runTestGate,
   testGateNote,
   type TestGateResult,
@@ -235,6 +239,12 @@ export type ExecuteDeps = {
   captureScreenshots: (dir: string, baseUrl: string | null) => Promise<ShotResult>;
   /** Run the target repo's full test suite before anything is called done (req-019). */
   runTestGate: (dir: string, stack: string | null) => Promise<TestGateResult>;
+  /**
+   * The tools the repo's gate commands need and the worker lacks (req-052).
+   * Asked before a package is even claimed, so a repo that cannot be checked
+   * is not worked on at all.
+   */
+  findMissingTools: (dir: string, stack: string | null) => Promise<string[]>;
   /** Publish the .md this step works on (req-008). */
   setCurrentMd: typeof setCurrentMd;
   /** Publish the live Claude output tail of this step (req-008). */
@@ -298,6 +308,7 @@ const defaultDeps = (): ExecuteDeps => ({
   repoPathExists,
   captureScreenshots: (dir, baseUrl) => captureDocScreenshots(dir, baseUrl),
   runTestGate: (dir, stack) => runTestGate(dir, stack),
+  findMissingTools: (dir, stack) => missingTools(dir, stack),
   setCurrentMd,
   setCurrentOutput,
   setCurrentModel,
@@ -417,6 +428,26 @@ export async function executeStep(
     const files = await d.listReady(dir, readyDir(src.base));
     const md = oldestMd(files);
     if (!md) return { kind: "skip" }; // file-driven + empty => silent skip
+
+    // Can this repo be checked at all (req-052)? Asked before the claim, so a
+    // missing tool leaves NOTHING behind: no Claude run, no commit, the .md
+    // stays in ready/. Once the tool is there, the next pass simply picks the
+    // package up — nobody has to reset anything. Not a success either: the
+    // Verlauf shows an error naming the tool, and the loop moves on to the
+    // next repo like after any other error.
+    if (src.kind === "file") {
+      const stack = await d.readRepoFile(dir, STACK_FILE).catch(() => null);
+      const missing = await d.findMissingTools(dir, stack).catch(
+        (err: unknown) => [`Werkzeug-Prüfung abgebrochen: ${String(err)}`],
+      );
+      if (missing.length > 0) {
+        return {
+          kind: "error",
+          message: `${TOOL_MISSING_MESSAGE} (${repo.name}): ${missing.join(", ")} — ${md} nicht bearbeitet, bleibt in ready/`,
+          md,
+        };
+      }
+    }
 
     mdName = md;
     mdRel = `${inProgressDir(src.base)}/${md}`;
@@ -739,6 +770,22 @@ export async function executeStep(
       return {
         kind: "error",
         message: `${GATE_RED_MESSAGE}: ${gate.reason}${parked}`,
+        md: runMd(),
+      };
+    }
+    // Could not be checked (req-052, changes req-025): not delivered. The
+    // preflight above catches a missing tool before any work; this is what
+    // slips past it (a tool the test script itself calls). Nothing is pushed
+    // and nothing parked — the .md is not broken, the check is, so the package
+    // goes back to ready/ and the next pass tries again once the gap is closed.
+    if (!gateLetsThrough(gate)) {
+      await d.discardChanges(dir).catch(() => {});
+      await d
+        .moveMd(dir, mdRel, `${readyDir(src.base)}/${mdName}`)
+        .catch(() => {});
+      return {
+        kind: "error",
+        message: `${NOT_RUNNABLE_MESSAGE} (${repo.name}): ${gate.reason} — nicht ausgeliefert, ${mdName} bleibt in ready/`,
         md: runMd(),
       };
     }

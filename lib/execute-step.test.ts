@@ -24,6 +24,8 @@ import {
   GATE_GREEN_MESSAGE,
   GATE_RED_MESSAGE,
   NO_TEST_COMMAND_MESSAGE,
+  NOT_RUNNABLE_MESSAGE,
+  TOOL_MISSING_MESSAGE,
   STACK_FILE,
   type TestGateResult,
 } from "./test-gate";
@@ -159,6 +161,8 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     // Green by default (req-019), so every test that predates the gate keeps
     // asserting what it always asserted. The req-019 tests say what they want.
     runTestGate: vi.fn(async (_dir: string, _stack: string | null) => green()),
+    // Every tool there by default (req-052); the req-052 tests take one away.
+    findMissingTools: vi.fn(async (_dir: string, _stack: string | null) => [] as string[]),
     setCurrentMd: vi.fn(async (_md: string | null) => {}),
     setCurrentOutput: vi.fn(async (_text: string | null) => {}),
     ...(() => {
@@ -2721,8 +2725,11 @@ describe("executeStep — Test-Gate vor done/ (req-019)", () => {
     );
   });
 
-  it("req-025: not-runnable gate (tool not installed) -> .md lands in done/, no repair", async () => {
-    const moveMd = vi.fn(async () => {});
+  it("req-052 (changes req-025): not-runnable gate -> NOT delivered, no repair, .md back to ready/", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const pushStages = vi.fn(async () => ({ pushed: 1, detail: "1 Etappe(n) gesichert" }));
+    const discardChanges = vi.fn(async (_dir: string) => {});
     const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
     const runTestGate = vi.fn(
       async (_dir: string, _stack: string | null): Promise<TestGateResult> => ({
@@ -2735,18 +2742,30 @@ describe("executeStep — Test-Gate vor done/ (req-019)", () => {
       repo,
       bug,
       [],
-      deps({ listReady: ready(), moveMd, runTestGate, runClaude }),
+      deps({
+        listReady: ready(),
+        moveMd,
+        commitAndPush,
+        pushStages,
+        discardChanges,
+        runTestGate,
+        runClaude,
+      }),
     );
-    expect(d.kind).toBe("success"); // unchecked, but NOT a failure
+    expect(d.kind).toBe("error"); // could not check = not a success
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(NOT_RUNNABLE_MESSAGE);
+    expect(d.message).toContain("colcon: command not found");
+    expect(d.md).toBe("req-001.md");
     expect(runTestGate).toHaveBeenCalledTimes(1); // no re-check, no repair attempt
     expect(runClaude).toHaveBeenCalledTimes(1); // only the work run, not a repair
-    expect(moveMd).toHaveBeenLastCalledWith(
-      "/work/appbaua",
-      "delivery/bugs/in-progress/req-001.md",
-      DONE,
-    );
-    if (d.kind !== "success") throw new Error("expected success");
-    expect(d.message).toContain("ungeprüft"); // the Verlauf says it was not tested
+    // nothing delivered: no commit, no push of stages, never done/ or failed/
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(pushStages).not.toHaveBeenCalled();
+    expect(discardChanges).toHaveBeenCalled();
+    const targets = moveMd.mock.calls.map((c) => c[2]);
+    expect(targets).not.toContain(DONE);
+    expect(targets).not.toContain(FAILED);
   });
 
   it("AC: red, then repaired in the same run -> the .md still lands in done/", async () => {
@@ -3396,5 +3415,122 @@ describe("executeStep — Claude hat schon committet (bug-023)", () => {
       }),
     );
     expect(d.kind).toBe("success");
+  });
+});
+
+// req-052: a repo whose gate needs a tool the worker lacks is not worked on —
+// it is skipped with the tool named in the Verlauf, and nothing is delivered.
+describe("executeStep — fehlendes Werkzeug hält das Repo an (req-052)", () => {
+  const mitdenka: Repo = { ...repo, name: "Mitdenka" };
+  const ready = () => folders({ ready: ["req-001.md"] });
+  const STACK = "## Commands\n\n- Install: `pnpm install`\n- Test: `pnpm test`";
+  const readStack = vi.fn(async (_dir: string, rel: string) =>
+    rel === STACK_FILE ? STACK : null,
+  );
+
+  function lacking(...tools: string[]) {
+    return vi.fn(async (_dir: string, _stack: string | null) => tools);
+  }
+
+  it("AC1: missing tool -> NOTHING delivered: no Claude run, no claim, no commit, no push", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const pushStages = vi.fn(async () => ({ pushed: 0, detail: "" }));
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => green());
+    await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        readRepoFile: readStack,
+        findMissingTools: lacking("pnpm"),
+        runClaude,
+        moveMd,
+        commitAndPush,
+        pushStages,
+        runTestGate,
+      }),
+    );
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(moveMd).not.toHaveBeenCalled(); // .md stays in ready/
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(pushStages).not.toHaveBeenCalled();
+    expect(runTestGate).not.toHaveBeenCalled();
+  });
+
+  it("the tools are derived from the repo's own stack.md", async () => {
+    const findMissingTools = lacking();
+    await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: ready(), readRepoFile: readStack, findMissingTools }),
+    );
+    expect(findMissingTools).toHaveBeenCalledWith("/work/appbaua", STACK);
+  });
+
+  it("AC2: the Verlauf names the missing tool and the repo", async () => {
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: ready(), findMissingTools: lacking("pnpm", "uv") }),
+    );
+    if (d.kind === "skip") throw new Error("expected a logged decision");
+    expect(d.message).toContain(TOOL_MISSING_MESSAGE);
+    expect(d.message).toContain("pnpm");
+    expect(d.message).toContain("uv");
+    expect(d.message).toContain("Mitdenka");
+    expect(d.md).toBe("req-001.md");
+  });
+
+  it("AC4: a run skipped for a missing tool is NOT a success", async () => {
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: ready(), findMissingTools: lacking("pnpm") }),
+    );
+    expect(d.kind).toBe("error");
+  });
+
+  it("a tool check that blows up holds the repo too — never 'checked and fine'", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        runClaude,
+        findMissingTools: vi.fn(async () => {
+          throw new Error("PATH kaputt");
+        }),
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect(runClaude).not.toHaveBeenCalled();
+  });
+
+  it("an empty queue stays a silent skip — no tool check, no error row every pass", async () => {
+    const findMissingTools = lacking("pnpm");
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: folders(), findMissingTools }),
+    );
+    expect(d.kind).toBe("skip");
+    expect(findMissingTools).not.toHaveBeenCalled();
+  });
+
+  it("types without a test gate keep their behaviour (out of scope)", async () => {
+    const findMissingTools = lacking("pnpm");
+    for (const type of [review, ideen, security, doku]) {
+      await executeStep(mitdenka, type, [], deps({ findMissingTools }));
+    }
+    expect(findMissingTools).not.toHaveBeenCalled();
   });
 });

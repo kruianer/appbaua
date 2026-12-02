@@ -20,6 +20,7 @@ export type ErrorKind =
   | "rate-limit"
   | "auth"
   | "test-red"
+  | "tool-missing"
   | "timeout"
   | "resources"
   | "other";
@@ -30,6 +31,7 @@ export const ERROR_KIND_LABELS: Record<ErrorKind, string> = {
   "rate-limit": "Rate-Limit",
   auth: "Anmeldung",
   "test-red": "Testsuite rot",
+  "tool-missing": "Werkzeug fehlt",
   timeout: "Zeitüberschreitung",
   resources: "Rechner am Limit",
   other: "Sonstiges",
@@ -51,6 +53,14 @@ const API_NETWORK_PATTERNS = [
 
 /** Der Wortlaut, mit dem der Claude-Lauf seine Zeitgrenze meldet. */
 const TIMEOUT_PATTERN = /Timeout \(\d+ min\)/i;
+
+/**
+ * Der Wortlaut, wenn nicht geprüft werden konnte (req-052): ein fehlendes
+ * Werkzeug vor dem Lauf oder eine Suite, die gar nicht erst startete. Eigene
+ * Art, weil die Abhilfe eine andere ist als bei einer roten Suite — nachrüsten
+ * statt reparieren.
+ */
+const TOOL_MISSING_PATTERN = /Werkzeug fehlt|Tests nicht ausführbar/i;
 
 /** Der Wortlaut des Test-Gates, wenn die Suite rot ist. */
 const TEST_RED_PATTERN = /Test-Suite rot/i;
@@ -92,6 +102,7 @@ export function errorKindOf(message: string | null | undefined): ErrorKind {
 
   if (isAuthExpired(text)) return "auth";
   if (isRateLimit(text)) return "rate-limit";
+  if (TOOL_MISSING_PATTERN.test(text)) return "tool-missing";
   if (TEST_RED_PATTERN.test(text)) return "test-red";
   // Vor der Netzwerkerkennung: Diese Meldungen tragen deren Wortlaute mit sich,
   // meinen aber den eigenen Rechner.

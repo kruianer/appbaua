@@ -35,16 +35,16 @@ ist etwas anderes als eine Prüfung, die nicht laufen kann.
 
 # Acceptance Criteria
 
-- [ ] Given das Repo "Mitdenka" verlangt ein Werkzeug, das dem Worker
+- [x] Given das Repo "Mitdenka" verlangt ein Werkzeug, das dem Worker
       fehlt, when er dieses Repo an die Reihe nimmt, then liefert er
       dort NICHTS aus.
-- [ ] Given der Worker hat "Mitdenka" wegen eines fehlenden Werkzeugs
+- [x] Given der Worker hat "Mitdenka" wegen eines fehlenden Werkzeugs
       übersprungen, when ich den Verlauf ansehe, then steht dort der
       Name des fehlenden Werkzeugs.
 - [ ] Given der Worker hat "Mitdenka" übersprungen, when danach
       "CellarVoice" an der Reihe ist, then arbeitet er dieses Repo
       normal ab.
-- [ ] Given dem Worker fehlt ein Werkzeug für "Mitdenka", when ich den
+- [x] Given dem Worker fehlt ein Werkzeug für "Mitdenka", when ich den
       Verlauf ansehe, then ist dieser Lauf NICHT als erfolgreich
       ausgewiesen.
 - [ ] Given ein Repo hat überhaupt keine Prüfung hinterlegt, when der

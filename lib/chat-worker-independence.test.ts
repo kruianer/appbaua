@@ -45,6 +45,7 @@ function workerDeps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     repoPathExists: async () => false,
     captureScreenshots: async () => ({ shot: [], missing: [] }),
     runTestGate: async () => ({ status: "green", command: "npm test", reason: "" }),
+    findMissingTools: async () => [],
     setCurrentMd: async () => {},
     setCurrentOutput: async () => {},
     setCurrentModel: async () => {},

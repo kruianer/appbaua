@@ -116,6 +116,15 @@ describe("errorKindOf — Randfaelle (req-037)", () => {
     expect(errorKindOf(undefined)).toBe("other");
   });
 
+  it("req-052: ein fehlendes Werkzeug ist eine eigene Art, nicht 'Sonstiges'", () => {
+    expect(
+      errorKindOf("Werkzeug fehlt (Mitdenka): pnpm — req-001.md nicht bearbeitet, bleibt in ready/"),
+    ).toBe("tool-missing");
+    expect(
+      errorKindOf("Tests nicht ausführbar — ungeprüft (Mitdenka): vitest: command not found"),
+    ).toBe("tool-missing");
+  });
+
   it("was zu nichts passt, landet in 'Sonstiges' statt geraten zu werden", () => {
     expect(errorKindOf("Irgendwas ist schiefgegangen")).toBe("other");
   });
@@ -126,6 +135,7 @@ describe("errorKindOf — Randfaelle (req-037)", () => {
       "rate-limit",
       "auth",
       "test-red",
+      "tool-missing",
       "timeout",
       "resources",
       "other",
