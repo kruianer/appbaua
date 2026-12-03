@@ -27,17 +27,17 @@ Das gilt für den Worker. Die App selbst wird davon nicht berührt.
 
 # Acceptance Criteria
 
-- [ ] Given eine neue Fassung des Workers, der ein benötigtes Werkzeug
+- [x] Given eine neue Fassung des Workers, der ein benötigtes Werkzeug
       fehlt, when sie ausgerollt werden soll, then scheitert das
       Ausrollen.
 - [x] Given das Ausrollen ist daran gescheitert, when ich das Ergebnis
       ansehe, then steht dort der Name des fehlenden Werkzeugs.
-- [ ] Given das Ausrollen ist daran gescheitert, when ich die
+- [x] Given das Ausrollen ist daran gescheitert, when ich die
       laufenden Dienste ansehe, then läuft die bisherige Fassung des
       Workers weiter.
-- [ ] Given eine neue Fassung hat alle benötigten Werkzeuge, when sie
+- [x] Given eine neue Fassung hat alle benötigten Werkzeuge, when sie
       ausgerollt wird, then läuft sie danach.
-- [ ] Given eine Änderung betrifft nur die App und nicht den Worker,
+- [x] Given eine Änderung betrifft nur die App und nicht den Worker,
       when sie ausgerollt wird, then wird sie durch diese Prüfung
       NICHT aufgehalten.
 - [x] Given die Prüfung läuft, when ich ihr Ergebnis ansehe, then

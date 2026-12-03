@@ -169,6 +169,24 @@ eingeladenen Nutzer.
 
 Kein manueller Deploy-Schritt; der git push ist der Trigger.
 
+## Prüfung des Worker-Abbilds (req-054)
+
+Der Deploy baut zuerst alle Abbilder und prüft dann das neue
+Worker-Abbild **in sich selbst** (`docker compose run worker npm run
+image-check`): Hat es die Werkzeuge, die die Install- und Test-Befehle
+der aktiven Repos brauchen? Quelle ist dieselbe wie vor jedem Lauf
+(req-052) — die `delivery/stack.md` jedes Repos, gelesen von dessen
+`dev`-Branch.
+
+- Fehlt ein Werkzeug, wird alles außer dem Worker ausgerollt. Der
+  laufende Worker bleibt bei seiner bisherigen Fassung, der Lauf wird rot,
+  und die Zusammenfassung des Laufs nennt jedes geprüfte Werkzeug, das
+  fehlende zuerst.
+- Ist das Worker-Abbild unverändert (Änderung nur an der App), entfällt
+  die Prüfung.
+- Nachgerüstet wird nicht automatisch: das Werkzeug kommt ins
+  `Dockerfile.worker`, der nächste Push rollt dann aus.
+
 ## Promotion (dev → prod)
 
 - Promotion passiert AUSSCHLIESSLICH über einen Pull Request von `dev`
