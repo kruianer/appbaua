@@ -28,13 +28,14 @@ export function clearHealthMdCache(): void {
 
 async function fetchRef(
   ownerRepo: string,
+  filePath: string,
   ref: string | null,
   token: string,
   doFetch: typeof fetch,
 ): Promise<string | null> {
   const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
   const res = await doFetch(
-    `https://api.github.com/repos/${ownerRepo}/contents/${HEALTH_MD_PATH}${query}`,
+    `https://api.github.com/repos/${ownerRepo}/contents/${filePath}${query}`,
     {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -51,7 +52,7 @@ async function fetchRef(
   // zu machen und dabei "nicht konfiguriert" zu melden — was wie ein Fehler des
   // Betreibers aussieht, obwohl nur die Leitung stockte.
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`health.md nicht lesbar: HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`${filePath} nicht lesbar: HTTP ${res.status}`);
   return res.text();
 }
 
@@ -79,8 +80,8 @@ export async function fetchHealthMd(
     // Erst dev — dort legt der setup-health-Skill die Datei ab. Nur wenn sie
     // dort nachweislich fehlt (404), wird der Standard-Branch gefragt.
     text =
-      (await fetchRef(ownerRepo, "dev", token, doFetch)) ??
-      (await fetchRef(ownerRepo, null, token, doFetch));
+      (await fetchRef(ownerRepo, HEALTH_MD_PATH, "dev", token, doFetch)) ??
+      (await fetchRef(ownerRepo, HEALTH_MD_PATH, null, token, doFetch));
   } catch {
     // Netz weg: nicht zwischenspeichern, damit der nächste Lauf es erneut
     // versucht, statt zehn Minuten lang eine erfundene Antwort zu geben.
@@ -89,4 +90,27 @@ export async function fetchHealthMd(
 
   cache.set(repo.url, { at: nowMs, text });
   return text;
+}
+
+/**
+ * Eine beliebige Datei eines Repos, wie sie der Worker nach dem Klonen sähe:
+ * erst `dev`, nur bei 404 der Standard-Branch. Null, wenn es sie nicht gibt.
+ * Anders als {@link fetchHealthMd} ohne Zwischenspeicher und ohne
+ * verschluckten Fehler — wer fragt, entscheidet selbst, was "nicht lesbar"
+ * heisst (die Abbild-Prüfung, req-054, nennt es beim Namen).
+ */
+export async function fetchRepoFile(
+  repo: Repo,
+  filePath: string,
+  opts?: { token?: string; fetchImpl?: typeof fetch },
+): Promise<string | null> {
+  const token = opts?.token ?? process.env.GITHUB_TOKEN;
+  const doFetch = opts?.fetchImpl ?? fetch;
+  const ownerRepo = githubOwnerRepo(repo.url);
+  if (!ownerRepo) throw new Error(`${repo.url}: kein GitHub-Repo`);
+  if (!token) throw new Error("GITHUB_TOKEN fehlt");
+  return (
+    (await fetchRef(ownerRepo, filePath, "dev", token, doFetch)) ??
+    (await fetchRef(ownerRepo, filePath, null, token, doFetch))
+  );
 }

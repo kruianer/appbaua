@@ -30,7 +30,7 @@ Das gilt für den Worker. Die App selbst wird davon nicht berührt.
 - [ ] Given eine neue Fassung des Workers, der ein benötigtes Werkzeug
       fehlt, when sie ausgerollt werden soll, then scheitert das
       Ausrollen.
-- [ ] Given das Ausrollen ist daran gescheitert, when ich das Ergebnis
+- [x] Given das Ausrollen ist daran gescheitert, when ich das Ergebnis
       ansehe, then steht dort der Name des fehlenden Werkzeugs.
 - [ ] Given das Ausrollen ist daran gescheitert, when ich die
       laufenden Dienste ansehe, then läuft die bisherige Fassung des
@@ -40,7 +40,7 @@ Das gilt für den Worker. Die App selbst wird davon nicht berührt.
 - [ ] Given eine Änderung betrifft nur die App und nicht den Worker,
       when sie ausgerollt wird, then wird sie durch diese Prüfung
       NICHT aufgehalten.
-- [ ] Given die Prüfung läuft, when ich ihr Ergebnis ansehe, then
+- [x] Given die Prüfung läuft, when ich ihr Ergebnis ansehe, then
       erkenne ich, welche Werkzeuge geprüft wurden.
 
 # Constraints

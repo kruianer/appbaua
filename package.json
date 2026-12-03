@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "worker": "tsx worker/index.ts",
-    "agent": "tsx agent/index.ts"
+    "agent": "tsx agent/index.ts",
+    "image-check": "tsx worker/image-check.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",
