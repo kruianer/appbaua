@@ -162,6 +162,36 @@ describe("Aktivität — laufende Repos als Tabs (req-062)", () => {
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
   });
 
+  const swipe = (el: Element, dx: number, dy = 0) => {
+    fireEvent.touchStart(el, { touches: [{ clientX: 200, clientY: 300 }] });
+    fireEvent.touchEnd(el, { changedTouches: [{ clientX: 200 + dx, clientY: 300 + dy }] });
+  };
+
+  it("AC2: nach links wischen zeigt den Lauf des nächsten Repos, nach rechts den vorigen", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard />);
+    const panel = await screen.findByRole("tabpanel");
+    swipe(panel, -120);
+    expect(screen.getByRole("tab", { name: "CellarVoice" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+    swipe(screen.getByRole("tabpanel"), -120);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Doku × appbaua");
+    // Am letzten Tab ist Schluss — er bleibt stehen, statt ins Leere zu laufen.
+    swipe(screen.getByRole("tabpanel"), -120);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Doku × appbaua");
+    swipe(screen.getByRole("tabpanel"), 120);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+  });
+
+  it("AC2: Scrollen nach unten oder ein kurzes Antippen wechselt den Tab nicht", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard />);
+    const panel = await screen.findByRole("tabpanel");
+    swipe(panel, -60, -200);
+    swipe(screen.getByRole("tabpanel"), -10);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Bugs × mitdenka");
+  });
+
   it("AC4: arbeitet der Worker an genau einem Repo, gibt es keine Tabs — die Anzeige wie bisher", async () => {
     stubStatus(running({ runs: [THREE[0]] }));
     render(<WorkerDashboard />);

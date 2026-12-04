@@ -34,7 +34,7 @@ dazu. Ich muss die Seite dafür nicht neu laden.
 - [x] Given der Worker arbeitet an drei Repos gleichzeitig, when ich
       die Aktivitätsanzeige öffne, then sehe ich drei Tabs mit den
       Namen der Repos.
-- [ ] Given drei Tabs sind sichtbar, when ich auf dem Telefon nach
+- [x] Given drei Tabs sind sichtbar, when ich auf dem Telefon nach
       links wische, then sehe ich den Lauf des nächsten Repos.
 - [x] Given ich sehe den Tab eines Repos, when ich ihn ansehe, then
       erkenne ich Repo, Aufgabe und seit wann der Lauf läuft.
