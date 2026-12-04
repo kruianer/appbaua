@@ -8,7 +8,16 @@ import {
   setMaxParallel,
   setWorkerEnabled,
 } from "./worker-state";
-import { setWorkerStatusStore, createMemoryWorkerStatusStore } from "./worker-status";
+import {
+  setWorkerStatusStore,
+  createMemoryWorkerStatusStore,
+  getWorkerStatusStore,
+  runsOf,
+  setRunningStep,
+  clearRunningStep,
+  setCurrentMd,
+  setCurrentOutput,
+} from "./worker-status";
 import {
   setRunLogStore,
   createMemoryRunLogStore,
@@ -239,5 +248,40 @@ describe("req-061: mehrere Repos gleichzeitig", () => {
     const r = rig(["A", "B", "C"]);
     await runOnce({ n: 0 }, r.deps);
     expect(r.started()).toEqual([]);
+  });
+});
+
+describe("req-061: die Aktivitätsanzeige zeigt alle laufenden", () => {
+  it("AC2: drei Läufe gleichzeitig → alle drei stehen mit Repo und Aufgabe im Status", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 3)));
+    setTaskStore(createMemoryTaskStore(urgentTypes().filter((t) => t.id === "requirement")));
+    const r = rig(["A", "B", "C"], {
+      // The real status mutators — what the Aktivität tab reads.
+      setRunningStep,
+      clearRunningStep,
+    });
+    const realRun = r.deps.runStep;
+    r.deps.runStep = async (repo, type, log) => {
+      // What a step publishes from deep inside lands on its own run.
+      await setCurrentMd(`req-${repo.name}.md`);
+      await setCurrentOutput(`Ausgabe ${repo.name}`);
+      return realRun(repo, type, log);
+    };
+
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+    const runs = runsOf(await getWorkerStatusStore().get());
+    expect(runs.map((x) => [x.taskType, x.repo, x.md, x.output])).toEqual([
+      ["Requirements", "A", "req-A.md", "Ausgabe A"],
+      ["Requirements", "B", "req-B.md", "Ausgabe B"],
+      ["Requirements", "C", "req-C.md", "Ausgabe C"],
+    ]);
+
+    r.finish("B");
+    await vi.waitFor(async () =>
+      expect(runsOf(await getWorkerStatusStore().get()).map((x) => x.repo)).toEqual(["A", "C"]),
+    );
+    await r.drain(pass);
+    expect(runsOf(await getWorkerStatusStore().get())).toEqual([]);
   });
 });

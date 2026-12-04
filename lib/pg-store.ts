@@ -22,6 +22,7 @@ import { type RunLogStore, isIdleSummary, isBudgetSkipSummary } from "./run-log-
 import {
   type WorkerStatus,
   type WorkerStatusStore,
+  type RunningStep,
   EMPTY_STATUS,
 } from "./worker-status";
 import type { PreviewStore } from "./preview-store";
@@ -457,9 +458,10 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
         current_output: string | null;
         pause_reason: string | null;
         current_model: string | null;
+        runs: RunningStep[] | null;
       }>(
         `SELECT current_repo, current_type, step_started_at, pause_until,
-                current_md, current_output, pause_reason, current_model
+                current_md, current_output, pause_reason, current_model, runs
          FROM worker_status WHERE id = 'worker'`,
       );
       if (res.rows.length === 0) return { ...EMPTY_STATUS };
@@ -473,13 +475,14 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
         stepStartedAt: iso(r.step_started_at),
         pauseUntil: iso(r.pause_until),
         pauseReason: r.pause_reason,
+        runs: Array.isArray(r.runs) ? r.runs : [],
       };
     },
     async set(status: WorkerStatus): Promise<WorkerStatus> {
       await ensureSchema();
       await getPool().query(
-        `INSERT INTO worker_status (id, current_repo, current_type, step_started_at, pause_until, current_md, current_output, pause_reason, current_model)
-         VALUES ('worker', $1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO worker_status (id, current_repo, current_type, step_started_at, pause_until, current_md, current_output, pause_reason, current_model, runs)
+         VALUES ('worker', $1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (id) DO UPDATE SET
            current_repo = EXCLUDED.current_repo,
            current_type = EXCLUDED.current_type,
@@ -488,7 +491,8 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
            current_md = EXCLUDED.current_md,
            current_output = EXCLUDED.current_output,
            pause_reason = EXCLUDED.pause_reason,
-           current_model = EXCLUDED.current_model`,
+           current_model = EXCLUDED.current_model,
+           runs = EXCLUDED.runs`,
         [
           status.currentRepo,
           status.currentType,
@@ -498,6 +502,7 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
           status.currentOutput,
           status.pauseReason,
           status.currentModel,
+          JSON.stringify(status.runs ?? []),
         ],
       );
       return status;

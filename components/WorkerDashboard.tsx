@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
 import { RECURRING_MD_LABEL } from "@/lib/run-log";
+import type { RunningStep } from "@/lib/worker-status";
 import { Tile } from "./Tile";
 
 /** DashboardData plus the "Nächste Aktivitäten" preview (req-022). */
@@ -68,6 +69,92 @@ const PHASE_META: Record<
   stopped: { label: "gestoppt", live: false },
 };
 
+/**
+ * One run in progress (req-061): "Typ × Repo · seit M:SS", the .md it works
+ * on (or the placeholder for recurring types, req-008), the model actually in
+ * use (req-027) and the live Claude output — the latter only while it runs;
+ * afterwards the result is in the Verlauf (req-004).
+ */
+function RunDetails({
+  run,
+  nowMs,
+  separated,
+}: {
+  run: RunningStep;
+  nowMs: number;
+  separated: boolean;
+}) {
+  return (
+    <div
+      data-run={run.repo}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--space-2)",
+        ...(separated
+          ? {
+              borderTop: `1px solid ${muted(12)}`,
+              paddingTop: "var(--space-2)",
+            }
+          : {}),
+      }}
+    >
+      <div style={{ fontSize: 15, lineHeight: 1.3 }}>
+        {`${run.taskType} × ${run.repo} · seit ${elapsed(run.startedAt, nowMs)}`}
+      </div>
+      <div
+        style={{
+          fontSize: 13,
+          lineHeight: 1.3,
+          color: muted(60),
+          wordBreak: "break-word",
+        }}
+      >
+        {run.md ?? RECURRING_LABEL}
+      </div>
+      {run.model && (
+        <div
+          style={{
+            display: "inline-flex",
+            alignSelf: "flex-start",
+            fontSize: 11,
+            fontWeight: 600,
+            color: "var(--color-accent-300)",
+            border: "1px solid var(--color-accent)",
+            padding: "1px 8px",
+            borderRadius: 999,
+          }}
+        >
+          {`Modell: ${run.model}`}
+        </div>
+      )}
+      {run.output && (
+        <pre
+          aria-label="Live-Ausgabe"
+          style={{
+            margin: "var(--space-2) 0 0",
+            // req-022: half as tall as before — the user wants to see THAT
+            // something is happening, not read it in detail.
+            maxHeight: 110,
+            overflow: "auto",
+            padding: "var(--space-2)",
+            borderRadius: "var(--radius-md)",
+            background: "color-mix(in srgb, var(--color-text) 8%, transparent)",
+            color: muted(72),
+            fontFamily: "var(--font-mono, ui-monospace, monospace)",
+            fontSize: 11,
+            lineHeight: 1.4,
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+          }}
+        >
+          {run.output}
+        </pre>
+      )}
+    </div>
+  );
+}
+
 export function WorkerDashboard() {
   const [data, setData] = useState<StatusResponse | null>(null);
   const [nowMs, setNowMs] = useState(() => 0);
@@ -105,23 +192,30 @@ export function WorkerDashboard() {
   const phase = data?.phase ?? "idle";
   const meta = PHASE_META[phase];
 
-  // Second line while a step runs: the .md being worked on, or the placeholder
-  // for recurring types that have no file (req-008).
-  const mdLine =
-    phase === "running" ? (data?.currentMd ?? RECURRING_LABEL) : null;
-  // Live Claude output — only while the step runs; afterwards the result is in
-  // the Verlauf log (req-004).
-  const liveOutput = phase === "running" ? (data?.currentOutput ?? "") : "";
-  // The model actually in use (req-027) — null until the run's own init event
-  // names it, and always null once the step is over.
-  const modelLine =
-    phase === "running" && data?.currentModel ? `Modell: ${data.currentModel}` : null;
+  // req-061: every run in progress, one below the other. A status from before
+  // req-061 carries only the single step; it then reads as one run.
+  const runs: RunningStep[] =
+    phase === "running" && data
+      ? data.runs && data.runs.length > 0
+        ? data.runs
+        : data.currentRepo && data.currentType
+          ? [
+              {
+                repo: data.currentRepo,
+                taskType: data.currentType,
+                md: data.currentMd,
+                output: data.currentOutput,
+                model: data.currentModel,
+                startedAt: data.stepStartedAt ?? new Date(nowMs).toISOString(),
+              },
+            ]
+          : []
+      : [];
 
   let statusLine = "…";
   if (data) {
-    if (phase === "running" && data.currentType && data.currentRepo) {
-      const dur = data.stepStartedAt ? elapsed(data.stepStartedAt, nowMs) : "0:00";
-      statusLine = `${data.currentType} × ${data.currentRepo} · seit ${dur}`;
+    if (phase === "running" && runs.length > 1) {
+      statusLine = `${runs.length} Läufe gleichzeitig`;
     } else if (phase === "pause" && data.pauseUntil) {
       // A rate-limit pause carries its own reason (req-029); the empty pause
       // shows the plain wait.
@@ -130,7 +224,7 @@ export function WorkerDashboard() {
         : `Pause bis ${hhmm(data.pauseUntil)}`;
     } else if (phase === "stopped") {
       statusLine = "Worker gestoppt";
-    } else {
+    } else if (phase !== "running") {
       statusLine = "Leerlauf — nichts zu tun";
     }
   }
@@ -196,58 +290,17 @@ export function WorkerDashboard() {
             {meta.label}
           </span>
         </div>
-        <div style={{ fontSize: 15, lineHeight: 1.3 }}>{statusLine}</div>
-        {mdLine && (
-          <div
-            style={{
-              fontSize: 13,
-              lineHeight: 1.3,
-              color: muted(60),
-              wordBreak: "break-word",
-            }}
-          >
-            {mdLine}
-          </div>
+        {(phase !== "running" || runs.length > 1) && (
+          <div style={{ fontSize: 15, lineHeight: 1.3 }}>{statusLine}</div>
         )}
-        {modelLine && (
-          <div
-            style={{
-              display: "inline-flex",
-              alignSelf: "flex-start",
-              fontSize: 11,
-              fontWeight: 600,
-              color: "var(--color-accent-300)",
-              border: "1px solid var(--color-accent)",
-              padding: "1px 8px",
-              borderRadius: 999,
-            }}
-          >
-            {modelLine}
-          </div>
-        )}
-        {liveOutput && (
-          <pre
-            aria-label="Live-Ausgabe"
-            style={{
-              margin: "var(--space-2) 0 0",
-              // req-022: half as tall as before — the user wants to see THAT
-              // something is happening, not read it in detail.
-              maxHeight: 110,
-              overflow: "auto",
-              padding: "var(--space-2)",
-              borderRadius: "var(--radius-md)",
-              background: "color-mix(in srgb, var(--color-text) 8%, transparent)",
-              color: muted(72),
-              fontFamily: "var(--font-mono, ui-monospace, monospace)",
-              fontSize: 11,
-              lineHeight: 1.4,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}
-          >
-            {liveOutput}
-          </pre>
-        )}
+        {runs.map((run, i) => (
+          <RunDetails
+            key={run.repo}
+            run={run}
+            nowMs={nowMs}
+            separated={i > 0 || runs.length > 1}
+          />
+        ))}
       </div>
 
       {/* Dashboard tiles */}

@@ -47,6 +47,59 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Aktivität — mehrere Läufe untereinander (req-061)", () => {
+  const run = (repo: string, taskType: string, md: string | null, output: string | null) => ({
+    repo,
+    taskType,
+    md,
+    output,
+    model: "sonnet",
+    startedAt: new Date().toISOString(),
+  });
+
+  it("AC2: drei gleichzeitige Läufe stehen alle untereinander, mit Repo und Aufgabe", async () => {
+    stubStatus(
+      running({
+        currentRepo: "mitdenka",
+        currentType: "Bugs",
+        runs: [
+          run("mitdenka", "Bugs", "bug-007-login.md", "Ausgabe M"),
+          run("cellarvoice", "Requirements", "req-012-export.md", "Ausgabe C"),
+          run("appbaua", "Doku", null, null),
+        ],
+      }),
+    );
+    const { container } = render(<WorkerDashboard />);
+
+    expect(await screen.findByText(/Bugs × mitdenka/)).toBeInTheDocument();
+    expect(screen.getByText(/Requirements × cellarvoice/)).toBeInTheDocument();
+    expect(screen.getByText(/Doku × appbaua/)).toBeInTheDocument();
+    expect(screen.getByText("3 Läufe gleichzeitig")).toBeInTheDocument();
+
+    // Untereinander, in der Reihenfolge, in der sie begonnen haben — jeder mit
+    // seinen eigenen Details.
+    const blocks = [...container.querySelectorAll("[data-run]")];
+    expect(blocks.map((b) => b.getAttribute("data-run"))).toEqual([
+      "mitdenka",
+      "cellarvoice",
+      "appbaua",
+    ]);
+    expect(blocks[0]).toHaveTextContent("bug-007-login.md");
+    expect(blocks[0]).toHaveTextContent("Ausgabe M");
+    expect(blocks[1]).toHaveTextContent("req-012-export.md");
+    expect(blocks[1]).toHaveTextContent("Ausgabe C");
+    expect(blocks[2]).toHaveTextContent("wiederkehrende Aufgabe");
+    expect(screen.getAllByLabelText("Live-Ausgabe")).toHaveLength(2);
+  });
+
+  it("ein einzelner Lauf sieht aus wie bisher — ohne Sammelzeile", async () => {
+    stubStatus(running({ runs: [run("appbaua", "Requirements", "req-001.md", null)] }));
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/Requirements × appbaua/)).toBeInTheDocument();
+    expect(screen.queryByText(/Läufe gleichzeitig/)).not.toBeInTheDocument();
+  });
+});
+
 describe("Aktivität — laufender Schritt (req-008)", () => {
   it("AC: shows the .md being worked on under 'Typ × Repo'", async () => {
     stubStatus(running({ currentMd: "req-042-beispiel.md" }));

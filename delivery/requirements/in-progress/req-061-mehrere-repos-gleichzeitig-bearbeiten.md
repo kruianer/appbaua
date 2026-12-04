@@ -40,7 +40,7 @@ Das Wochenbudget je Repo gilt unverändert weiter.
 - [x] Given drei Repos haben offene Arbeit und die Obergrenze steht auf
       3, when der Worker einen Durchgang beginnt, then arbeitet er an
       allen drei gleichzeitig.
-- [ ] Given der Worker arbeitet an drei Repos gleichzeitig, when ich
+- [x] Given der Worker arbeitet an drei Repos gleichzeitig, when ich
       die Aktivitätsanzeige öffne, then sehe ich alle drei untereinander
       mit Repo und Aufgabe.
 - [x] Given fünf Repos haben offene Arbeit und die Obergrenze steht auf

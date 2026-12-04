@@ -132,6 +132,10 @@ ALTER TABLE worker_status ADD COLUMN IF NOT EXISTS pause_reason TEXT;
 -- reported using, read from the event stream's own "init" event.
 ALTER TABLE worker_status ADD COLUMN IF NOT EXISTS current_model TEXT;
 
+-- Added with req-061: every run in progress — the worker can work on several
+-- repos at the same time. The current_* columns mirror the first of them.
+ALTER TABLE worker_status ADD COLUMN IF NOT EXISTS runs JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 -- The "Nächste Aktivitäten" preview (req-022). Single row keyed "worker",
 -- holding the whole list as JSON — it is rebuilt wholesale after every pass,
 -- never patched row by row, so one JSON blob is simpler than a table.

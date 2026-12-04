@@ -24,6 +24,7 @@ import { redact } from "./redact";
 import {
   clearRunningStep,
   getWorkerStatusStore,
+  inRunOf,
   setPauseUntil,
   setRunningStep,
 } from "./worker-status";
@@ -313,7 +314,11 @@ export async function runOnce(
         let decision: StepDecision;
         try {
           const recent = await log.list(0, 500);
-          decision = await deps.runStep(step.repo, step.taskType, recent);
+          // req-061: whatever the step publishes live (.md, output, model)
+          // lands on THIS repo's run, not on another one running alongside.
+          decision = await inRunOf(step.repo.name, () =>
+            deps.runStep(step.repo, step.taskType, recent),
+          );
         } catch (err) {
           decision = { kind: "error", message: `Schritt abgebrochen: ${String(err)}` };
         } finally {
