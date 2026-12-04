@@ -2,6 +2,7 @@ import type { DockerContainer } from "./health";
 import { checkReadOnlySql } from "./read-only-sql";
 import { cpuPercentFromSamples, formatCpuPercent, formatMemory } from "./container-overview";
 import type { ContainerStatsSample } from "./docker";
+import { type ContainerConfig, formatContainerConfig, maskConfig } from "./container-config";
 
 // Systemblick (req-055): wie Claude — nachts im Worker wie tagsüber im Chat —
 // nachsieht, wie es dem laufenden System geht, wenn es einen Fehler untersucht.
@@ -26,6 +27,8 @@ export interface InspectClient {
   logs(service: string, tail: number): Promise<string>;
   /** Speicher- und CPU-Momentaufnahme eines laufenden Dienstes. */
   stats(service: string): Promise<ContainerStatsSample>;
+  /** Die Konfiguration eines Dienstes — bereits maskiert vom health-agent. */
+  config(service: string): Promise<ContainerConfig>;
   /** Eine lesende Abfrage im Datenbank-Dienst `service`. */
   query(service: string, sql: string, database?: string): Promise<{ database: string; output: string }>;
 }
@@ -76,6 +79,9 @@ export function createInspectClient(
         cpuSystemUsage: data.cpuSystemUsage ?? 0,
         onlineCpus: data.onlineCpus ?? 1,
       };
+    },
+    async config(service) {
+      return (await call(`/containers/${encodeURIComponent(service)}/config`)) as ContainerConfig;
     },
     async query(service, sql, database) {
       const data = (await call(`/containers/${encodeURIComponent(service)}/query`, {
@@ -169,13 +175,14 @@ export function formatUsage(rows: ServiceUsage[], failed: string[] = []): string
 export const SYSTEM_LOOK_USAGE = [
   `${SYSTEM_LOOK_COMMAND} — sieht nach, wie es dem laufenden System geht (nur lesend).`,
   ``,
-  `  ${SYSTEM_LOOK_COMMAND} dienste                   welche Dienste (Container) es gibt und ob sie laufen`,
-  `  ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]    die letzten n Logzeilen eines Dienstes (Standard ${DEFAULT_LOG_LINES}, höchstens ${MAX_LOG_LINES})`,
-  `  ${SYSTEM_LOOK_COMMAND} speicher [dienst]          Speicher und CPU-Last der laufenden Dienste (oder eines)`,
-  `  ${SYSTEM_LOOK_COMMAND} erreichbar <adresse>        ob eine App unter ihrer Adresse antwortet (z.B. https://dev.appbaua.com)`,
-  `  ${SYSTEM_LOOK_COMMAND} tabellen <db-dienst> [--datenbank name]          die Tabellen einer Datenbank`,
-  `  ${SYSTEM_LOOK_COMMAND} abfrage <db-dienst> "<SELECT …>" [--datenbank name]`,
-  `                                              eine lesende Abfrage (SELECT/WITH/TABLE/SHOW/EXPLAIN/VALUES)`,
+  `  ${SYSTEM_LOOK_COMMAND} dienste                           welche Dienste (Container) es gibt und ob sie laufen`,
+  `  ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]            die letzten n Logzeilen eines Dienstes (Standard ${DEFAULT_LOG_LINES}, höchstens ${MAX_LOG_LINES})`,
+  `  ${SYSTEM_LOOK_COMMAND} konfiguration <dienst>            Abbild, Befehl, Eingehängtes, Umgebung (Passwörter/Schlüssel als ***)`,
+  `  ${SYSTEM_LOOK_COMMAND} speicher [dienst]                 Speicher und CPU-Last der laufenden Dienste (oder eines)`,
+  `  ${SYSTEM_LOOK_COMMAND} erreichbar <adresse>              ob eine App unter ihrer Adresse antwortet (z.B. https://dev.appbaua.com)`,
+  `  ${SYSTEM_LOOK_COMMAND} tabellen <db-dienst>              die Tabellen einer Datenbank`,
+  `  ${SYSTEM_LOOK_COMMAND} abfrage <db-dienst> "<SELECT …>"  eine lesende Abfrage (SELECT/WITH/TABLE/SHOW/EXPLAIN/VALUES)`,
+  `  (tabellen und abfrage nehmen --datenbank <name>, wenn es nicht die Standard-Datenbank sein soll)`,
   ``,
   `<dienst> ist der Name aus \`${SYSTEM_LOOK_COMMAND} dienste\`, z.B. lgt-prod-db.`,
 ].join("\n");
@@ -246,6 +253,14 @@ export async function runSystemLook(
         // über die öffentliche Adresse.
         if (!args[1]) return { code: 2, output: `Welche Adresse? ${SYSTEM_LOOK_COMMAND} erreichbar <adresse>` };
         return checkResponds(args[1], deps);
+      }
+      case "konfiguration": {
+        const service = args[1];
+        if (!service) return { code: 2, output: `Welcher Dienst? ${SYSTEM_LOOK_COMMAND} konfiguration <dienst>` };
+        if (!client) return needsClient();
+        // Der Agent hat schon maskiert; maskConfig hier noch einmal kostet
+        // nichts und hält, falls ein älterer Agent unmaskiert antwortet.
+        return { code: 0, output: formatContainerConfig(maskConfig(await client.config(service))) };
       }
       case "speicher": {
         if (!client) return needsClient();

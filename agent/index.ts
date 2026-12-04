@@ -25,7 +25,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { AGENT_KEY_HEADER, controlAllowed, createAgentKey } from "../lib/agent-key";
-import { createSocketDocker, isAllowedCommand } from "../lib/docker";
+import { createSocketDocker, isAllowedCommand, socketContainerConfig } from "../lib/docker";
 import { clampTail, handleInspect } from "./inspect";
 import { inspectRoute, route } from "./routes";
 
@@ -156,7 +156,7 @@ const inspectServer = http.createServer(async (req, res) => {
   try {
     send(
       200,
-      await handleInspect(docker, target, {
+      await handleInspect({ ...docker, config: (id) => socketContainerConfig(id) }, target, {
         tail: url.searchParams.get("tail"),
         body: target.kind === "query" ? await readBody(req) : undefined,
       }),

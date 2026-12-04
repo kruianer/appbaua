@@ -26,6 +26,9 @@ function fakeClient(overrides: Partial<InspectClient> = {}): InspectClient {
     list: async () => CONTAINERS,
     logs: async () => "",
     stats: async () => ({ memoryBytes: 0, cpuTotalUsage: 0, cpuSystemUsage: 0, onlineCpus: 1 }),
+    config: async () => {
+      throw new Error("keine Konfiguration im Test");
+    },
     query: async (_s, _sql, database) => ({ database: database ?? "app", output: "" }),
     ...overrides,
   };
@@ -383,7 +386,7 @@ describe("systemblick — AC8: es sieht nach, es greift nicht ein", () => {
         asked = true;
         throw new Error("darf nicht passieren");
       };
-      const client: InspectClient = { list: touch, logs: touch, stats: touch, query: touch };
+      const client: InspectClient = { list: touch, logs: touch, stats: touch, config: touch, query: touch };
       const res = await runSystemLook([command, "lgt-prod-app"], { client });
       expect(res.code).toBe(2);
       expect(asked).toBe(false);
@@ -391,8 +394,42 @@ describe("systemblick — AC8: es sieht nach, es greift nicht ein", () => {
   );
 
   it("das Werkzeug kennt nur Auskünfte — kein Aufruf am Client ändert etwas", () => {
-    // Die Schnittstelle selbst ist die Grenze: list, logs, stats, query.
+    // Die Schnittstelle selbst ist die Grenze: nur Auskünfte.
     const client: InspectClient = createInspectClient("http://x");
-    expect(Object.keys(client).sort()).toEqual(["list", "logs", "query", "stats"]);
+    expect(Object.keys(client).sort()).toEqual(["config", "list", "logs", "query", "stats"]);
+  });
+});
+
+describe("systemblick konfiguration (req-055 AC9)", () => {
+  it("AC9: zeigt die Konfiguration — ohne Passwort und Zugangsschlüssel, selbst wenn der Agent sie schickte", async () => {
+    const client = fakeClient({
+      config: async () => ({
+        name: "knipsa-prod-app",
+        image: "knipsa:latest",
+        state: "running",
+        startedAt: "2026-12-01T03:00:00Z",
+        restartCount: 0,
+        restartPolicy: "unless-stopped",
+        health: "healthy",
+        memoryLimitBytes: 512 * 1024 * 1024,
+        env: { NODE_ENV: "production", POSTGRES_PASSWORD: "geheim123", GITHUB_TOKEN: "ghp_abcdefghijklmnopqrstuvwxyz0123" },
+        command: ["node", "server.js"],
+        mounts: [{ source: "/srv/fotos", destination: "/data", readOnly: true }],
+        ports: [],
+      }),
+    });
+    const res = await runSystemLook(["konfiguration", "knipsa-prod-app"], { client });
+    expect(res.code).toBe(0);
+    expect(res.output).not.toContain("geheim123");
+    expect(res.output).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123");
+    expect(res.output).toContain("POSTGRES_PASSWORD=***");
+    expect(res.output).toContain("NODE_ENV=production");
+    expect(res.output).toContain("/srv/fotos -> /data (nur lesend)");
+    expect(res.output).toContain("Speichergrenze: 512 MB");
+    expect(res.output).toContain("running (healthy)");
+  });
+
+  it("weist einen fehlenden Dienst ab", async () => {
+    expect((await runSystemLook(["konfiguration"], { client: fakeClient() })).code).toBe(2);
   });
 });

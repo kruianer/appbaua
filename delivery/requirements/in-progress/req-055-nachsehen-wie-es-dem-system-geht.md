@@ -52,7 +52,7 @@ nachgesehen hat, und im Gespräch, wenn es der Chat war.
       Verlauf lese, then erkenne ich, was er dabei erfahren hat.
 - [x] Given Claude untersucht einen Fehler, when es dabei etwas am
       laufenden System ändern wollte, then geht das NICHT.
-- [ ] Given Claude sieht die Konfiguration eines fremden Dienstes an,
+- [x] Given Claude sieht die Konfiguration eines fremden Dienstes an,
       when ich das Ergebnis lese, then steht dort KEIN Passwort und
       kein Zugangsschlüssel.
 

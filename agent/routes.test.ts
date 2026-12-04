@@ -79,6 +79,14 @@ describe("inspectRoute — nur Auskünfte, nichts Steuerndes", () => {
     expect(inspectRoute("POST", "/containers/lgt-prod-db/stats")).toBeNull();
   });
 
+  it("AC9: kennt die Konfiguration eines Dienstes — nur lesend", () => {
+    expect(inspectRoute("GET", "/containers/lgt-prod-app/config")).toEqual({
+      kind: "config",
+      id: "lgt-prod-app",
+    });
+    expect(inspectRoute("POST", "/containers/lgt-prod-app/config")).toBeNull();
+  });
+
   it("kennt keinen Neustart, keinen Befehl und keine einzelne Umgebungsvariable", () => {
     expect(inspectRoute("POST", "/containers/abc/restart")).toBeNull();
     expect(inspectRoute("POST", "/containers/abc/exec")).toBeNull();

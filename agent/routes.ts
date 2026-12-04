@@ -38,15 +38,18 @@ export type InspectRoute =
   | { kind: "list" }
   | { kind: "logs"; id: string }
   | { kind: "query"; id: string }
-  | { kind: "stats"; id: string };
+  | { kind: "stats"; id: string }
+  | { kind: "config"; id: string };
 
 export function inspectRoute(method: string, pathname: string): InspectRoute | null {
   if (method === "GET" && pathname === "/containers") return { kind: "list" };
-  const m = pathname.match(/^\/containers\/([^/]+)\/(logs|query|stats)$/);
+  const m = pathname.match(/^\/containers\/([^/]+)\/(logs|query|stats|config)$/);
   if (!m) return null;
   const id = decodeURIComponent(m[1]);
   if (m[2] === "logs" && method === "GET") return { kind: "logs", id };
   if (m[2] === "stats" && method === "GET") return { kind: "stats", id };
+  // Die Konfiguration — maskiert, siehe agent/inspect.ts (req-055 AC9).
+  if (m[2] === "config" && method === "GET") return { kind: "config", id };
   // POST nur, weil die Abfrage im Rumpf steht — ändern kann sie nichts
   // (lib/read-only-sql.ts, agent/inspect.ts).
   if (m[2] === "query" && method === "POST") return { kind: "query", id };

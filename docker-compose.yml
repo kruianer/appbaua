@@ -221,6 +221,11 @@ services:
   # Umgebungsvariable lesen, einen erlaubten Befehl ausführen, einen Container
   # neu starten — und weist alles andere ab (agent/routes.ts, agent/index.ts).
   #
+  # Seit req-055 hört er zusätzlich auf einem zweiten, rein lesenden Port
+  # (3101) — für `systemblick`, mit dem Claude im Worker und im Chat nachsieht,
+  # wie es dem System geht. Der Steuerungs-Port (3100) verlangt seither einen
+  # Schlüssel, den nur die App hat (lib/agent-key.ts).
+  #
   # Er veröffentlicht keinen Port: erreichbar ist er nur über das
   # Compose-Netz, also aus der App heraus. Dieselbe Vertrauensgrenze wie beim
   # db-Dienst.

@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { DockerContainer } from "./health";
 import { AGENT_KEY_HEADER, readAgentKey } from "./agent-key";
+import { type ContainerConfig, type RawContainerJson, mapContainerConfig } from "./container-config";
 
 // Zugriff auf die Docker-Engine für die Zustandsübersicht (req-032): auflisten,
 // eine Umgebungsvariable lesen, einen Befehl ausführen, einen Container neu
@@ -296,6 +297,23 @@ export function createSocketDocker(
       };
     },
   };
+}
+
+/**
+ * Die Konfiguration eines Containers (req-055 AC9) — UNMASKIERT, so wie Docker
+ * sie liefert. Bewusst nicht Teil von DockerClient: nur der lesende Zugang des
+ * health-agent ruft das auf, und der maskiert, bevor etwas hinausgeht
+ * (agent/inspect.ts). Die App braucht es nicht.
+ */
+export async function socketContainerConfig(
+  id: string,
+  socketPath: string = process.env.DOCKER_SOCKET || DEFAULT_SOCKET_PATH,
+): Promise<ContainerConfig> {
+  const res = expectOk(
+    await request(socketPath, "GET", `/containers/${encodeURIComponent(id)}/json`),
+    "Container lesen",
+  );
+  return mapContainerConfig(JSON.parse(res.body) as RawContainerJson);
 }
 
 /**

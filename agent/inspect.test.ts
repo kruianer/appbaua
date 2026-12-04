@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import type { DockerClient } from "../lib/docker";
-import { clampTail, handleInspect } from "./inspect";
+import type { ContainerConfig } from "../lib/container-config";
+import { clampTail, handleInspect, type InspectDocker } from "./inspect";
 
 // req-055: was der lesende Zugang Claude antwortet.
 
-function fakeDocker(overrides: Partial<DockerClient> = {}): DockerClient {
+function fakeDocker(overrides: Partial<InspectDocker> = {}): InspectDocker {
   const refuse = async () => {
     throw new Error("darf am lesenden Zugang nie aufgerufen werden");
   };
@@ -15,6 +15,7 @@ function fakeDocker(overrides: Partial<DockerClient> = {}): DockerClient {
     logs: async () => "",
     restart: refuse,
     stats: refuse,
+    config: refuse,
     ...overrides,
   };
 }
@@ -129,5 +130,46 @@ describe("handleInspect — Speicher (AC5)", () => {
     const sample = { memoryBytes: 42, cpuTotalUsage: 1, cpuSystemUsage: 2, onlineCpus: 4 };
     const docker = fakeDocker({ stats: async () => sample });
     expect(await handleInspect(docker, { kind: "stats", id: "a" }, { tail: null })).toEqual(sample);
+  });
+});
+
+describe("handleInspect — Konfiguration (AC9)", () => {
+  const raw: ContainerConfig = {
+    name: "lgt-prod-app",
+    image: "lgt-prod-app:latest",
+    state: "running",
+    startedAt: "2026-12-01T03:00:00Z",
+    restartCount: 2,
+    restartPolicy: "unless-stopped",
+    health: "",
+    memoryLimitBytes: 0,
+    env: {
+      NODE_ENV: "production",
+      PGHOST: "db",
+      PGPASSWORD: "Sup3r+Geheim/=",
+      DATABASE_URL: "postgres://lgt:Sup3r@db:5432/lgt",
+      OPENAI_API_KEY: "sk-proj-abc",
+      CLOUDFLARE_TUNNEL_TOKEN: "eyJhIjoiYWJjIn0",
+      WEBHOOK: "https://user:pw@hooks.example.org/x",
+    },
+    command: ["tunnel", "run", "--token", "eyJhIjoiYWJjIn0", "--password=hunter2"],
+    mounts: [{ source: "lgt-prod_db-data", destination: "/var/lib/postgresql/data", readOnly: false }],
+    ports: ["3001 -> 3000/tcp"],
+  };
+
+  it("AC9: KEIN Passwort und KEIN Zugangsschlüssel verlässt den Agenten", async () => {
+    const docker = fakeDocker({ config: async () => raw });
+    const res = (await handleInspect(docker, { kind: "config", id: "lgt-prod-app" }, { tail: null })) as ContainerConfig;
+    const text = JSON.stringify(res);
+    for (const secret of ["Sup3r+Geheim/=", "Sup3r", "sk-proj-abc", "eyJhIjoiYWJjIn0", "hunter2", "user:pw"]) {
+      expect(text).not.toContain(secret);
+    }
+    // Das Harmlose bleibt lesbar — sonst nützt der Blick nichts.
+    expect(res.env.NODE_ENV).toBe("production");
+    expect(res.env.PGHOST).toBe("db");
+    expect(res.env.PGPASSWORD).toBe("***");
+    expect(res.command).toEqual(["tunnel", "run", "--token", "***", "--password=***"]);
+    expect(res.restartCount).toBe(2);
+    expect(res.mounts[0].destination).toBe("/var/lib/postgresql/data");
   });
 });

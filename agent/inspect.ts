@@ -7,6 +7,7 @@
 // Claude sieht, steht danach im Verlauf oder im Gespräch.
 
 import type { DockerClient } from "../lib/docker";
+import { type ContainerConfig, maskConfig } from "../lib/container-config";
 import { redact } from "../lib/redact";
 import { checkReadOnlySql, cleanQueryOutput, readOnlyPsql } from "../lib/read-only-sql";
 import type { InspectRoute } from "./routes";
@@ -32,8 +33,11 @@ export type InspectRequest = {
 /** Ein Datenbankname — und nicht etwa eine Verbindungsangabe zu einem anderen Rechner. */
 const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 
+/** Was der lesende Zugang von Docker braucht — samt der rohen Konfiguration. */
+export type InspectDocker = DockerClient & { config(id: string): Promise<ContainerConfig> };
+
 export async function handleInspect(
-  docker: DockerClient,
+  docker: InspectDocker,
   target: InspectRoute,
   req: InspectRequest,
 ): Promise<unknown> {
@@ -47,6 +51,10 @@ export async function handleInspect(
       return { logs: redact(await docker.logs(target.id, clampTail(req.tail))) };
     case "stats":
       return docker.stats(target.id);
+    case "config":
+      // AC9: KEIN Passwort, KEIN Zugangsschlüssel — maskiert hier, bevor die
+      // Antwort den Agenten verlässt, nicht erst beim Anzeigen.
+      return maskConfig(await docker.config(target.id));
     case "query": {
       const parsed = JSON.parse(req.body || "{}") as { sql?: unknown; database?: unknown };
       if (typeof parsed.sql !== "string") throw new Error("sql fehlt");
