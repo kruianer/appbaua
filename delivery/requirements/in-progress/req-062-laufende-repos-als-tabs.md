@@ -43,16 +43,16 @@ dazu. Ich muss die Seite dafür nicht neu laden.
 - [x] Given der Worker arbeitet an keinem Repo, when ich die
       Aktivitätsanzeige öffne, then sehe ich KEINE Tabs und einen
       Hinweis, dass gerade nichts läuft.
-- [ ] Given drei Läufe laufen und einer endet, when ich die geöffnete
+- [x] Given drei Läufe laufen und einer endet, when ich die geöffnete
       Anzeige ansehe, ohne sie neu zu laden, then sind nur noch zwei
       Tabs da.
-- [ ] Given zwei Läufe laufen und ein dritter beginnt, when ich die
+- [x] Given zwei Läufe laufen und ein dritter beginnt, when ich die
       geöffnete Anzeige ansehe, ohne sie neu zu laden, then ist ein
       dritter Tab dazugekommen.
-- [ ] Given ich habe den Tab des Repos "CellarVoice" ausgewählt und ein
+- [x] Given ich habe den Tab des Repos "CellarVoice" ausgewählt und ein
       anderer Lauf endet, when ich die Anzeige ansehe, then ist
       "CellarVoice" weiterhin ausgewählt.
-- [ ] Given ich habe einen Tab ausgewählt und dessen Lauf endet, when
+- [x] Given ich habe einen Tab ausgewählt und dessen Lauf endet, when
       ich die Anzeige ansehe, then ist ein noch laufender Tab
       ausgewählt und die Anzeige bleibt lesbar.
 - [ ] Given fünf Läufe laufen, when ich die Anzeige auf dem Telefon

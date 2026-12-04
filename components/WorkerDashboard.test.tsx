@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { WorkerDashboard } from "./WorkerDashboard";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
@@ -217,6 +217,109 @@ describe("Aktivität — laufende Repos als Tabs (req-062)", () => {
     expect(screen.getByText("bug-007-login.md")).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+});
+
+describe("Aktivität — Tabs kommen und gehen ohne Neuladen (req-062)", () => {
+  // The display polls /api/worker-status every 5s; `status` is what the next
+  // poll answers.
+  let status: DashboardData & { preview: PreviewRow[] };
+  const nextPoll = () => act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => status }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent);
+  const selected = () =>
+    screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")
+      ?.textContent;
+
+  it("AC6: drei Läufe, einer endet — ohne Neuladen sind nur noch zwei Tabs da", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    await screen.findAllByRole("tab");
+    expect(tabNames()).toHaveLength(3);
+
+    status = running({ runs: [THREE[0], THREE[2]] });
+    await nextPoll();
+    expect(tabNames()).toEqual(["mitdenka", "appbaua"]);
+  });
+
+  it("AC7: zwei Läufe, ein dritter beginnt — ohne Neuladen ist ein dritter Tab dazugekommen", async () => {
+    status = running({ runs: [THREE[0], THREE[1]] });
+    render(<WorkerDashboard />);
+    await screen.findAllByRole("tab");
+    expect(tabNames()).toEqual(["mitdenka", "CellarVoice"]);
+
+    status = running({ runs: THREE });
+    await nextPoll();
+    expect(tabNames()).toEqual(["mitdenka", "CellarVoice", "appbaua"]);
+  });
+
+  it("AC8: „CellarVoice“ ist ausgewählt und ein anderer Lauf endet — „CellarVoice“ bleibt ausgewählt", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "CellarVoice" }));
+
+    // The run before it ends: its position changes, the choice must not.
+    status = running({ runs: [THREE[1], THREE[2]] });
+    await nextPoll();
+    expect(tabNames()).toEqual(["CellarVoice", "appbaua"]);
+    expect(selected()).toBe("CellarVoice");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+
+    // A new one starting does not move it either.
+    status = running({ runs: [THREE[1], THREE[2], runOf("weinkeller", "Ideen", null, null)] });
+    await nextPoll();
+    expect(selected()).toBe("CellarVoice");
+  });
+
+  it("AC9: endet der Lauf des ausgewählten Tabs, ist ein noch laufender ausgewählt und die Anzeige lesbar", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "CellarVoice" }));
+
+    status = running({ runs: [THREE[0], THREE[2]] });
+    await nextPoll();
+    expect(["mitdenka", "appbaua"]).toContain(selected());
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(new RegExp(`× ${selected()} · seit`));
+
+    // Starts the ended repo again later, the shown tab does not jump back.
+    const shown = selected();
+    status = running({ runs: [THREE[0], THREE[2], THREE[1]] });
+    await nextPoll();
+    expect(selected()).toBe(shown);
+  });
+
+  it("AC9: endet der zuletzt stehende ausgewählte Lauf, rückt der davor nach", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "appbaua" }));
+    expect(selected()).toBe("appbaua");
+
+    status = running({ runs: [THREE[0], THREE[1]] });
+    await nextPoll();
+    expect(selected()).toBe("CellarVoice");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+  });
+
+  it("AC9: bleibt nur ein Lauf übrig, verschwinden die Tabs und er steht da wie bisher", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "CellarVoice" }));
+
+    status = running({ runs: [THREE[2]] });
+    await nextPoll();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getByText(/Doku × appbaua/)).toBeInTheDocument();
   });
 });
 

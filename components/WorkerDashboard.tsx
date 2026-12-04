@@ -153,19 +153,33 @@ function RunDetails({ run, nowMs }: { run: RunningStep; nowMs: number }) {
  * at its place (or the last one) takes over, so the panel never goes blank.
  */
 function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
-  const [chosen, setChosen] = useState<string | null>(null);
-  const lastIndex = useRef(0);
+  // The chosen repo and where its tab stood, so that a run that ends can hand
+  // over to the tab now at its place.
+  const [chosen, setChosen] = useState<{ repo: string; at: number } | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
-  let index = runs.findIndex((r) => r.repo === chosen);
-  if (index < 0) index = Math.min(lastIndex.current, runs.length - 1);
-  lastIndex.current = index;
+  let index = runs.findIndex((r) => r.repo === chosen?.repo);
+  if (index < 0) index = Math.min(chosen?.at ?? 0, runs.length - 1);
   const current = runs[index];
 
+  // Pin the selection to the repo now shown — also the first one nobody chose
+  // and the stand-in for a run that just ended — so it neither jumps when
+  // other runs come and go nor snaps back once an ended repo runs again.
+  // Derived from the latest choice, not from this render's: a click that
+  // lands while this is still pending must win.
+  useEffect(() => {
+    setChosen((prev) => {
+      const found = runs.findIndex((r) => r.repo === prev?.repo);
+      const at = found >= 0 ? found : Math.min(prev?.at ?? 0, runs.length - 1);
+      return prev?.repo === runs[at].repo && prev.at === at
+        ? prev
+        : { repo: runs[at].repo, at };
+    });
+  }, [runs]);
+
   const select = (i: number) => {
-    const next = runs[Math.max(0, Math.min(runs.length - 1, i))];
-    lastIndex.current = runs.indexOf(next);
-    setChosen(next.repo);
+    const at = Math.max(0, Math.min(runs.length - 1, i));
+    setChosen({ repo: runs[at].repo, at });
   };
 
   const SWIPE_PX = 40;
