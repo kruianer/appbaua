@@ -389,6 +389,11 @@ export function WorkerDashboard() {
         {(phase !== "running" || runs.length > 1) && (
           <div style={{ fontSize: 15, lineHeight: 1.3 }}>{statusLine}</div>
         )}
+        {/* req-062: with no run at all, say so — "Leerlauf" already does;
+            a pause or a stopped worker gets it spelled out. */}
+        {data && runs.length === 0 && (phase === "pause" || phase === "stopped") && (
+          <div style={{ fontSize: 12, color: muted(60) }}>Gerade läuft nichts.</div>
+        )}
         {phase === "pause" && runs.length > 0 && (
           <div style={{ fontSize: 12, color: muted(60) }}>
             Diese Läufe beenden noch ihren Schritt — ein neuer beginnt erst nach

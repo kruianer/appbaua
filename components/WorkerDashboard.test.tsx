@@ -192,6 +192,24 @@ describe("Aktivität — laufende Repos als Tabs (req-062)", () => {
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Bugs × mitdenka");
   });
 
+  it("AC5: arbeitet der Worker an keinem Repo, gibt es keine Tabs und einen Hinweis, dass nichts läuft", async () => {
+    stubStatus({ ...IDLE, runs: [] });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText("Leerlauf — nichts zu tun")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByText(/ × /)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["pausiert", { phase: "pause" as const, pauseUntil: new Date(Date.now() + 600_000).toISOString() }],
+    ["gestoppt", { phase: "stopped" as const }],
+  ])("AC5: auch %s und ohne Lauf sagt die Anzeige, dass gerade nichts läuft", async (_, over) => {
+    stubStatus({ ...IDLE, ...over, runs: [] });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText("Gerade läuft nichts.")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
   it("AC4: arbeitet der Worker an genau einem Repo, gibt es keine Tabs — die Anzeige wie bisher", async () => {
     stubStatus(running({ runs: [THREE[0]] }));
     render(<WorkerDashboard />);

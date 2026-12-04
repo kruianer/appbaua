@@ -40,7 +40,7 @@ dazu. Ich muss die Seite dafür nicht neu laden.
       erkenne ich Repo, Aufgabe und seit wann der Lauf läuft.
 - [x] Given der Worker arbeitet an genau einem Repo, when ich die
       Aktivitätsanzeige öffne, then sehe ich KEINE Tabs.
-- [ ] Given der Worker arbeitet an keinem Repo, when ich die
+- [x] Given der Worker arbeitet an keinem Repo, when ich die
       Aktivitätsanzeige öffne, then sehe ich KEINE Tabs und einen
       Hinweis, dass gerade nichts läuft.
 - [ ] Given drei Läufe laufen und einer endet, when ich die geöffnete
