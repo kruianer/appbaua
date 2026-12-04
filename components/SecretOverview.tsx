@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { type SecretEntry, describeSetAt } from "@/lib/secret-inventory";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type SecretEntry, describeSetAt, isOlderThanAYear } from "@/lib/secret-inventory";
 
 // Übersicht der Geheimnisse (req-056): dritte Ansicht des Zustands-Moduls.
 // Welche Geheimnisse es gibt, zu welcher App und Umgebung sie gehören. Ein
@@ -23,7 +23,29 @@ function groupByAppEnv(secrets: SecretEntry[]): { label: string; secrets: Secret
   return [...groups.entries()].map(([label, list]) => ({ label, secrets: list }));
 }
 
-export function SecretOverview() {
+/** Ein Hinweis an einem Geheimnis — farbig und mit Wort, nicht nur mit Farbe. */
+function Finding({ kind, children }: { kind: string; children: ReactNode }) {
+  return (
+    <span
+      data-secret-finding={kind}
+      style={{
+        alignSelf: "flex-start",
+        maxWidth: "100%",
+        fontSize: 12,
+        fontWeight: 600,
+        padding: "2px 8px",
+        borderRadius: "var(--radius-sm)",
+        color: "var(--color-bad)",
+        background: "color-mix(in srgb, var(--color-bad) 14%, transparent)",
+        overflowWrap: "anywhere",
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function SecretOverview({ now }: { now?: Date } = {}) {
   const [overview, setOverview] = useState<Overview | null>(null);
 
   const load = useCallback(async () => {
@@ -57,11 +79,22 @@ export function SecretOverview() {
     return <div style={{ fontSize: 13, color: muted(55) }}>Keine Geheimnisse gefunden.</div>;
   }
 
+  const today = now ?? new Date();
+  const old = overview.secrets.filter((s) => isOlderThanAYear(s.setAt, today)).length;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
       <div style={{ fontSize: 13, color: muted(55) }}>
         {overview.secrets.length} Geheimnisse. Gezeigt wird nur der Name — der Wert bleibt in der
         env-Datei.
+        {old > 0 && (
+          <>
+            {" "}
+            <strong data-secret-summary="alt" style={{ color: "var(--color-bad)" }}>
+              {old} älter als ein Jahr.
+            </strong>
+          </>
+        )}
       </div>
       {groupByAppEnv(overview.secrets).map((g) => (
         <div key={g.label} className="card elev-sm" data-secret-group={g.label} style={{ gap: 8 }}>
@@ -82,6 +115,7 @@ export function SecretOverview() {
                 <span data-secret-set-at style={{ fontSize: 12, color: muted(75) }}>
                   {describeSetAt(s)}
                 </span>
+                {isOlderThanAYear(s.setAt, today) && <Finding kind="alt">älter als ein Jahr</Finding>}
               </li>
             ))}
           </ul>

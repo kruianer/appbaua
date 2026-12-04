@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { type SecretId, type SecretSource, collectSecrets, isInventorySecret } from "./secret-inventory";
+import {
+  type SecretId,
+  type SecretSource,
+  collectSecrets,
+  describeSetAt,
+  isInventorySecret,
+  isOlderThanAYear,
+} from "./secret-inventory";
 
 // Welche Geheimnisse die Übersicht kennt (req-056) — ohne Docker, aus den
 // Umgebungen, die der health-agent einsammelt.
@@ -64,5 +71,28 @@ describe("collectSecrets — AC1: Name, App, Umgebung", () => {
       source("appbaua-dev", "a", { TELEGRAM_BOT_TOKEN: "" }),
     ]);
     expect(entries).toEqual([]);
+  });
+});
+
+describe("isOlderThanAYear — AC4", () => {
+  const now = new Date("2026-12-04T10:00:00.000Z");
+
+  it("älter als derselbe Tag ein Jahr zuvor: ja", () => {
+    expect(isOlderThanAYear("2025-12-04T09:59:59.000Z", now)).toBe(true);
+    expect(isOlderThanAYear("2019-01-01T00:00:00.000Z", now)).toBe(true);
+  });
+
+  it("genau ein Jahr oder jünger: nein", () => {
+    expect(isOlderThanAYear("2025-12-04T10:00:00.000Z", now)).toBe(false);
+    expect(isOlderThanAYear("2026-06-01T00:00:00.000Z", now)).toBe(false);
+  });
+});
+
+describe("describeSetAt", () => {
+  it("nennt das Datum, bei nicht beobachtetem Wechsel mit \"spätestens\"", () => {
+    expect(describeSetAt({ setAt: "2026-12-10T12:00:00.000Z", exact: true })).toBe("zuletzt gesetzt am 10.12.2026");
+    expect(describeSetAt({ setAt: "2025-06-01T08:00:00.000Z", exact: false })).toBe(
+      "zuletzt gesetzt spätestens am 01.06.2025",
+    );
   });
 });

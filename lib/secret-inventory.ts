@@ -119,3 +119,14 @@ export function describeSetAt(s: Pick<SecretEntry, "setAt" | "exact">): string {
     ? `zuletzt gesetzt am ${formatSecretDate(s.setAt)}`
     : `zuletzt gesetzt spätestens am ${formatSecretDate(s.setAt)}`;
 }
+
+/**
+ * Älter als ein Jahr? Gerechnet im Kalender (derselbe Tag ein Jahr zuvor),
+ * nicht in 365 Tagen. Bei "spätestens" ist das Geheimnis eher noch älter —
+ * ein Treffer stimmt also immer, nur ein Fehlen kann zu optimistisch sein.
+ */
+export function isOlderThanAYear(setAt: string, now: Date): boolean {
+  const yearAgo = new Date(now);
+  yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
+  return Date.parse(setAt) < yearAgo.getTime();
+}

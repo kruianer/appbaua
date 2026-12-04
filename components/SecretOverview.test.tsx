@@ -74,6 +74,25 @@ describe("Übersicht der Geheimnisse (req-056)", () => {
     expect(container.innerHTML).not.toMatch(/wert-\d-ghp_123/);
   });
 
+  it("AC4: ein Geheimnis älter als ein Jahr ist erkennbar — am Eintrag und in der Summe", async () => {
+    const now = new Date("2026-12-12T00:00:00.000Z");
+    const { container } = render(<SecretOverview now={now} />);
+    await screen.findByText(/3 Geheimnisse/);
+    const finding = (key: string) =>
+      container.querySelector(`[data-secret="${key}"] [data-secret-finding="alt"]`);
+    expect(finding("appbaua|prod|GITHUB_TOKEN")?.textContent).toBe("älter als ein Jahr");
+    expect(finding("appbaua|dev|GITHUB_TOKEN")).toBeNull();
+    expect(finding("lgt|prod|SESSION_SECRET")).toBeNull();
+    expect(container.querySelector('[data-secret-summary="alt"]')?.textContent).toBe("1 älter als ein Jahr.");
+  });
+
+  it("AC4: ist keines älter als ein Jahr, steht auch kein Hinweis da", async () => {
+    const { container } = render(<SecretOverview now={new Date("2026-03-01T00:00:00.000Z")} />);
+    await screen.findByText(/3 Geheimnisse/);
+    expect(container.querySelector("[data-secret-finding]")).toBeNull();
+    expect(container.querySelector("[data-secret-summary]")).toBeNull();
+  });
+
   it("ohne Agent sagt die Übersicht, warum sie nichts zeigt", async () => {
     overview = { available: false, reason: "Kein health-agent eingerichtet." };
     render(<SecretOverview />);

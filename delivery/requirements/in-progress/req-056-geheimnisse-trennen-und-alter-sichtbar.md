@@ -34,7 +34,7 @@ selbst steht dort nie — nur der Name und das Datum.
       ansehe, then steht dort, wann es zuletzt gesetzt wurde.
 - [x] Given ich sehe die Übersicht, when ich sie durchgehe, then steht
       dort KEIN Wert eines Geheimnisses.
-- [ ] Given ein Geheimnis ist älter als ein Jahr, when ich die
+- [x] Given ein Geheimnis ist älter als ein Jahr, when ich die
       Übersicht ansehe, then ist das erkennbar.
 - [ ] Given ein Wert wird von dev und prod geteilt, when ich die
       Übersicht ansehe, then ist das als Befund erkennbar.
