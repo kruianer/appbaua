@@ -210,6 +210,42 @@ describe("Aktivität — laufende Repos als Tabs (req-062)", () => {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
+  it("AC10: fünf Läufe am Telefon — alle Tabs erreichbar, die Namen ganz und lesbar", async () => {
+    const long = "ein-sehr-langer-repo-name-der-nicht-passt";
+    stubStatus(
+      running({
+        runs: [
+          ...THREE,
+          runOf("kruianer-home", "Security", null, null),
+          runOf(long, "Ideen", null, null),
+        ],
+      }),
+    );
+    render(<WorkerDashboard />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "mitdenka",
+      "CellarVoice",
+      "appbaua",
+      "kruianer-home",
+      long,
+    ]);
+    // Die Reihe bricht um, statt seitlich aus dem Bild zu laufen — alle Tabs
+    // stehen auf einen Blick da, ohne zu wischen oder zu scrollen.
+    const list = screen.getByRole("tablist");
+    expect(list.style.flexWrap).toBe("wrap");
+    expect(list.style.overflowX).toBe("");
+    for (const tab of tabs) {
+      // Kein Abschneiden mit „…“: ein langer Name bricht um, statt zu verschwinden.
+      expect(tab.style.textOverflow).not.toBe("ellipsis");
+      expect(tab.style.overflow).not.toBe("hidden");
+      expect(tab.style.whiteSpace).not.toBe("nowrap");
+      expect(tab.style.maxWidth).toBe("100%");
+      // Groß genug, um ihn mit dem Finger zu treffen.
+      expect(parseInt(tab.style.minHeight, 10)).toBeGreaterThanOrEqual(32);
+    }
+  });
+
   it("AC4: arbeitet der Worker an genau einem Repo, gibt es keine Tabs — die Anzeige wie bisher", async () => {
     stubStatus(running({ runs: [THREE[0]] }));
     render(<WorkerDashboard />);

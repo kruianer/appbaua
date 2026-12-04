@@ -55,7 +55,7 @@ dazu. Ich muss die Seite dafür nicht neu laden.
 - [x] Given ich habe einen Tab ausgewählt und dessen Lauf endet, when
       ich die Anzeige ansehe, then ist ein noch laufender Tab
       ausgewählt und die Anzeige bleibt lesbar.
-- [ ] Given fünf Läufe laufen, when ich die Anzeige auf dem Telefon
+- [x] Given fünf Läufe laufen, when ich die Anzeige auf dem Telefon
       öffne, then sind die Tabs erreichbar, ohne dass die Namen
       abgeschnitten unlesbar werden.
 - [x] Given ich sehe die Anzeige auf dem Laptop, when fünf Läufe
