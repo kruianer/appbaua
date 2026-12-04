@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS worker_state (
   enabled BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+-- Added with req-061: how many repos the worker may work on at the same time.
+-- 1 = strictly one after the other, as before.
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL DEFAULT 1;
+
 -- Worker run log (req-004). One row per executed step or "nichts zu tun".
 -- status: 'success' | 'error' | 'idle'. repo/task_type null for idle rows.
 -- Retention (>1 year OR >1M rows, oldest first) is enforced on write.

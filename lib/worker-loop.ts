@@ -10,7 +10,7 @@ import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
 import { getWorkerState } from "./worker-state";
 import { getRunLogStore, isIdleSummary } from "./run-log-store";
-import { planRun, isTaskDue } from "./scheduling";
+import { planRun, isTaskDue, type PlannedStep } from "./scheduling";
 import {
   BUDGET_SKIP_PREFIX,
   BUDGET_TASK_LABELS,
@@ -83,6 +83,20 @@ export type PassResult = {
   pauseReason?: string;
 };
 
+/**
+ * The planned steps cut into one group per repo, in repo order, each group
+ * keeping its task-type order (req-061). One group is what one run works off.
+ */
+export function groupByRepo(steps: PlannedStep[]): PlannedStep[][] {
+  const groups = new Map<string, PlannedStep[]>();
+  for (const step of steps) {
+    const group = groups.get(step.repo.id);
+    if (group) group.push(step);
+    else groups.set(step.repo.id, [step]);
+  }
+  return [...groups.values()];
+}
+
 /** "DD.MM. HH:MM" for the idle-summary message (req-021). */
 function stampDe(iso: string): string {
   const d = new Date(iso);
@@ -110,7 +124,8 @@ export type LoopDeps = {
     recentLog: RunLogEntry[],
   ) => Promise<StepDecision>;
   setRunningStep: (repo: string, taskType: string, startedAt: string) => Promise<void>;
-  clearRunningStep: () => Promise<void>;
+  /** Ends the shown step of `repo`; without a repo, of every run (req-061). */
+  clearRunningStep: (repo?: string) => Promise<void>;
   setPauseUntil: (iso: string | null, reason?: string | null) => Promise<void>;
   /**
    * Rebuild and store "Nächste Aktivitäten" (req-022). Called both at the
@@ -185,170 +200,221 @@ export async function runOnce(
    */
   let pauseUntilMs: number | null = null;
   let pauseReason: string | null = null;
-  for (const step of steps) {
-    // Stop if the switch was flipped off mid-run (after finishing current step
-    // is handled by the loop; here we simply stop starting new steps).
-    const live = await getWorkerState();
-    if (!live.enabled) break;
+  /**
+   * req-061: Set as soon as one run hit a rate limit, an expired login or a
+   * network abort — or blew up entirely. No run starts another step after
+   * that, and no further repo gets a run.
+   */
+  let halted = false;
+  /** The first unexpected failure of a run, rethrown once all runs ended. */
+  let failure: unknown = null;
 
-    // Re-check due-ness live, so a repo deactivated or a window that ended
-    // mid-run causes the step to be skipped.
-    const freshRepos = await listRepos();
-    const freshTypes = await listTaskTypes();
-    const repoActive = freshRepos.some(
-      (r) => r.id === step.repo.id && r.active,
-    );
-    const typeNow = freshTypes.find((t) => t.id === step.taskType.id);
-    if (!repoActive || !typeNow || !isTaskDue(typeNow, deps.now())) {
-      continue;
-    }
-
-    // req-044: a repo's weekly budget covers Bugs+Requirements together. Once
-    // it is used up, this repo's bug/requirement steps are skipped for the
-    // rest of the week — other repos, and this repo's recurring task types,
-    // are untouched (isBudgetGoverned only matches "bug"/"requirement").
-    if (isBudgetGoverned(step.taskType.id) && step.repo.weeklyBudget != null) {
-      const usedThisWeek = await log.countSuccessSince(
-        step.repo.name,
-        BUDGET_TASK_LABELS,
-        startOfWeek(deps.now()).toISOString(),
-      );
-      if (isBudgetExhausted(step.repo.weeklyBudget, usedThisWeek)) {
-        const at = deps.now().toISOString();
-        await log.upsertBudgetSkip({
-          startedAt: at,
-          endedAt: at,
-          repo: step.repo.name,
-          taskType: null,
-          status: "idle", // not "error": nothing failed, the budget just ran out
-          message:
-            `${BUDGET_SKIP_PREFIX} (${usedThisWeek}/${step.repo.weeklyBudget}) — ` +
-            "Bugs und Requirements werden übersprungen, bis die Woche vorbei ist.",
-          md: null,
-        });
-        logged += 1; // this pass had a reason, not nothing to do (req-020)
-        continue;
-      }
-    }
-
-    // req-047 AC: Selbstauftrag reads the SAME weekly budget (still only
-    // Bugs+Requirements usage, via BUDGET_TASK_LABELS) to decide whether to
-    // author a new Requirement at all — a repo that cannot work off what it
-    // already has this week does not need another one piling up. This is
-    // deliberately a SEPARATE check from the one above: Selbstauftrag's own
-    // successes must never count AGAINST that budget (its label is not in
-    // BUDGET_TASK_LABELS), only read it. Silent, like the due-ness check
-    // above — unlike the Bugs/Requirements skip, there is no "used up" row to
-    // show, since the day is simply not spent yet and the step tries again
-    // on the next pass.
-    if (
-      step.taskType.id === SELF_ASSIGN_TASK_ID &&
-      step.repo.weeklyBudget != null
-    ) {
-      const usedThisWeek = await log.countSuccessSince(
-        step.repo.name,
-        BUDGET_TASK_LABELS,
-        startOfWeek(deps.now()).toISOString(),
-      );
-      if (isBudgetExhausted(step.repo.weeklyBudget, usedThisWeek)) {
-        continue;
-      }
-    }
-
-    // req-060: the Business Requirements task has a weekly quota of its OWN —
-    // counted on its own successes, never on the Bugs+Requirements budget
-    // above, and never counted against it. Used up, the step is skipped
-    // silently; this repo's bugs and requirements carry on unchanged.
-    if (step.taskType.id === BUSINESS_REQUIREMENTS_TASK_ID) {
-      const usedThisWeek = await log.countSuccessSince(
-        step.repo.name,
-        [step.taskType.label],
-        startOfWeek(deps.now()).toISOString(),
-      );
-      if (isBudgetExhausted(BUSINESS_REQUIREMENTS_WEEKLY_RUNS, usedThisWeek)) {
-        continue;
-      }
-    }
-
-    const startedAt = deps.now().toISOString();
-    await deps.setRunningStep(step.repo.name, step.taskType.label, startedAt);
-    stepCounter.n += 1;
-
-    // A step must never crash the whole loop or leave the status stuck on
-    // "running": any thrown error becomes a logged "error" entry, and the
-    // running step is always cleared afterwards.
-    let decision: StepDecision;
+  /**
+   * One run: works off ONE repo's due steps in task-type order (req-061). Two
+   * runs never share a repo — they would share its working copy and branch.
+   */
+  const runRepo = async (repoSteps: PlannedStep[]): Promise<void> => {
     try {
-      const recent = await log.list(0, 500);
-      decision = await deps.runStep(step.repo, step.taskType, recent);
+      for (const step of repoSteps) {
+        // Stop if the switch was flipped off mid-run (after finishing current step
+        // is handled by the loop; here we simply stop starting new steps).
+        // req-061: once any run hit a rate limit or an expired login, the
+        // whole worker pauses — no run starts another step.
+        if (halted) break;
+        const live = await getWorkerState();
+        if (!live.enabled) break;
+
+        // Re-check due-ness live, so a repo deactivated or a window that ended
+        // mid-run causes the step to be skipped.
+        const freshRepos = await listRepos();
+        const freshTypes = await listTaskTypes();
+        const repoActive = freshRepos.some(
+          (r) => r.id === step.repo.id && r.active,
+        );
+        const typeNow = freshTypes.find((t) => t.id === step.taskType.id);
+        if (!repoActive || !typeNow || !isTaskDue(typeNow, deps.now())) {
+          continue;
+        }
+
+        // req-044: a repo's weekly budget covers Bugs+Requirements together. Once
+        // it is used up, this repo's bug/requirement steps are skipped for the
+        // rest of the week — other repos, and this repo's recurring task types,
+        // are untouched (isBudgetGoverned only matches "bug"/"requirement").
+        if (isBudgetGoverned(step.taskType.id) && step.repo.weeklyBudget != null) {
+          const usedThisWeek = await log.countSuccessSince(
+            step.repo.name,
+            BUDGET_TASK_LABELS,
+            startOfWeek(deps.now()).toISOString(),
+          );
+          if (isBudgetExhausted(step.repo.weeklyBudget, usedThisWeek)) {
+            const at = deps.now().toISOString();
+            await log.upsertBudgetSkip({
+              startedAt: at,
+              endedAt: at,
+              repo: step.repo.name,
+              taskType: null,
+              status: "idle", // not "error": nothing failed, the budget just ran out
+              message:
+                `${BUDGET_SKIP_PREFIX} (${usedThisWeek}/${step.repo.weeklyBudget}) — ` +
+                "Bugs und Requirements werden übersprungen, bis die Woche vorbei ist.",
+              md: null,
+            });
+            logged += 1; // this pass had a reason, not nothing to do (req-020)
+            continue;
+          }
+        }
+
+        // req-047 AC: Selbstauftrag reads the SAME weekly budget (still only
+        // Bugs+Requirements usage, via BUDGET_TASK_LABELS) to decide whether to
+        // author a new Requirement at all — a repo that cannot work off what it
+        // already has this week does not need another one piling up. This is
+        // deliberately a SEPARATE check from the one above: Selbstauftrag's own
+        // successes must never count AGAINST that budget (its label is not in
+        // BUDGET_TASK_LABELS), only read it. Silent, like the due-ness check
+        // above — unlike the Bugs/Requirements skip, there is no "used up" row to
+        // show, since the day is simply not spent yet and the step tries again
+        // on the next pass.
+        if (
+          step.taskType.id === SELF_ASSIGN_TASK_ID &&
+          step.repo.weeklyBudget != null
+        ) {
+          const usedThisWeek = await log.countSuccessSince(
+            step.repo.name,
+            BUDGET_TASK_LABELS,
+            startOfWeek(deps.now()).toISOString(),
+          );
+          if (isBudgetExhausted(step.repo.weeklyBudget, usedThisWeek)) {
+            continue;
+          }
+        }
+
+        // req-060: the Business Requirements task has a weekly quota of its OWN —
+        // counted on its own successes, never on the Bugs+Requirements budget
+        // above, and never counted against it. Used up, the step is skipped
+        // silently; this repo's bugs and requirements carry on unchanged.
+        if (step.taskType.id === BUSINESS_REQUIREMENTS_TASK_ID) {
+          const usedThisWeek = await log.countSuccessSince(
+            step.repo.name,
+            [step.taskType.label],
+            startOfWeek(deps.now()).toISOString(),
+          );
+          if (isBudgetExhausted(BUSINESS_REQUIREMENTS_WEEKLY_RUNS, usedThisWeek)) {
+            continue;
+          }
+        }
+
+        const startedAt = deps.now().toISOString();
+        await deps.setRunningStep(step.repo.name, step.taskType.label, startedAt);
+        stepCounter.n += 1;
+
+        // A step must never crash the whole loop or leave the status stuck on
+        // "running": any thrown error becomes a logged "error" entry, and the
+        // running step is always cleared afterwards.
+        let decision: StepDecision;
+        try {
+          const recent = await log.list(0, 500);
+          decision = await deps.runStep(step.repo, step.taskType, recent);
+        } catch (err) {
+          decision = { kind: "error", message: `Schritt abgebrochen: ${String(err)}` };
+        } finally {
+          await deps.clearRunningStep(step.repo.name);
+        }
+        const endedAt = deps.now().toISOString();
+
+        if (decision.kind === "skip") {
+          // Nothing to do for this repo x type (e.g. empty ready/, or already ran
+          // today): no log entry, does not count as work done.
+          continue;
+        }
+
+        if (
+          decision.kind === "rate-limited" ||
+          decision.kind === "auth-expired" ||
+          decision.kind === "network-abort"
+        ) {
+          // A rate limit, an expired login, or a network abort hit (req-029,
+          // bug-019, req-038): the .md is untouched in ready/, and every other step
+          // this pass would likely hit the same wall. Record it as its own
+          // (non-error) row, then stop the pass and hand the resume time up so the
+          // loop pauses until it resolves — not the usual 5-minute empty pause.
+          await log.append({
+            startedAt,
+            endedAt,
+            repo: step.repo.name,
+            taskType: step.taskType.label,
+            status: "idle", // not "error": nothing failed, we are waiting
+            message: redact(decision.message),
+            md: decision.md ?? null,
+            diagnostics: seenFor(decision),
+          });
+          // req-061: the limit belongs to the account, not to this repo — every
+          // other run would hit the same wall, so the whole worker stops
+          // starting work. The latest resume time among them wins.
+          halted = true;
+          if (pauseUntilMs !== null && pauseUntilMs > decision.pauseUntil) break;
+          pauseUntilMs = decision.pauseUntil;
+          pauseReason =
+            decision.kind === "rate-limited"
+              ? RATE_LIMIT_PAUSE_PREFIX
+              : decision.kind === "auth-expired"
+                ? AUTH_EXPIRED_PAUSE_PREFIX
+                : NETWORK_ABORT_PAUSE_PREFIX;
+          break;
+        }
+
+        await log.append({
+          startedAt,
+          endedAt,
+          repo: step.repo.name,
+          taskType: step.taskType.label,
+          status: decision.kind === "success" ? "success" : "error",
+          // Last stop before the message becomes a durable, UI-visible log row: no
+          // credential gets past here, whichever tool put one into it (bug-003).
+          message: redact(decision.message),
+          // The .md the step worked off, so the Verlauf can name it (req-015).
+          md: decision.md ?? null,
+          // req-037: Die Art des Fehlers als eigenes Merkmal, damit sich Haeufungen
+          // filtern lassen, statt im Text zu suchen. Nur bei Fehlern — ein
+          // erfolgreicher Lauf hat keine Art.
+          errorKind:
+            decision.kind === "success" ? null : errorKindOf(decision.message),
+          // req-055 AC7: was Claude dabei per `systemblick` nachgesehen hat.
+          diagnostics: seenFor(decision),
+        });
+        logged += 1;
+        // Only success is progress. Counting errors here would keep the loop from
+        // ever pausing while a step fails on every single pass (bug-002).
+        if (decision.kind === "success") succeeded += 1;
+      }
     } catch (err) {
-      decision = { kind: "error", message: `Schritt abgebrochen: ${String(err)}` };
-    } finally {
-      await deps.clearRunningStep();
+      halted = true;
+      if (failure === null) failure = err;
     }
-    const endedAt = deps.now().toISOString();
+  };
 
-    if (decision.kind === "skip") {
-      // Nothing to do for this repo x type (e.g. empty ready/, or already ran
-      // today): no log entry, does not count as work done.
-      continue;
+  // req-061: up to `maxParallel` runs at the same time, one per repo. The repo
+  // order decides who gets a free slot; when a run ends, the next repo in line
+  // moves up. The limit and the main switch are re-read before every new run,
+  // so changing either takes effect on the next free slot.
+  const pending = groupByRepo(steps);
+  const running = new Set<Promise<void>>();
+  while (pending.length > 0 || running.size > 0) {
+    while (pending.length > 0 && !halted) {
+      const live = await getWorkerState();
+      if (!live.enabled) {
+        pending.length = 0; // switched off: start no further run
+        break;
+      }
+      if (running.size >= live.maxParallel) break;
+      const group = pending.shift() as PlannedStep[];
+      const run: Promise<void> = runRepo(group).finally(() => running.delete(run));
+      running.add(run);
     }
-
-    if (
-      decision.kind === "rate-limited" ||
-      decision.kind === "auth-expired" ||
-      decision.kind === "network-abort"
-    ) {
-      // A rate limit, an expired login, or a network abort hit (req-029,
-      // bug-019, req-038): the .md is untouched in ready/, and every other step
-      // this pass would likely hit the same wall. Record it as its own
-      // (non-error) row, then stop the pass and hand the resume time up so the
-      // loop pauses until it resolves — not the usual 5-minute empty pause.
-      await log.append({
-        startedAt,
-        endedAt,
-        repo: step.repo.name,
-        taskType: step.taskType.label,
-        status: "idle", // not "error": nothing failed, we are waiting
-        message: redact(decision.message),
-        md: decision.md ?? null,
-        diagnostics: seenFor(decision),
-      });
-      pauseUntilMs = decision.pauseUntil;
-      pauseReason =
-        decision.kind === "rate-limited"
-          ? RATE_LIMIT_PAUSE_PREFIX
-          : decision.kind === "auth-expired"
-            ? AUTH_EXPIRED_PAUSE_PREFIX
-            : NETWORK_ABORT_PAUSE_PREFIX;
-      break;
-    }
-
-    await log.append({
-      startedAt,
-      endedAt,
-      repo: step.repo.name,
-      taskType: step.taskType.label,
-      status: decision.kind === "success" ? "success" : "error",
-      // Last stop before the message becomes a durable, UI-visible log row: no
-      // credential gets past here, whichever tool put one into it (bug-003).
-      message: redact(decision.message),
-      // The .md the step worked off, so the Verlauf can name it (req-015).
-      md: decision.md ?? null,
-      // req-037: Die Art des Fehlers als eigenes Merkmal, damit sich Haeufungen
-      // filtern lassen, statt im Text zu suchen. Nur bei Fehlern — ein
-      // erfolgreicher Lauf hat keine Art.
-      errorKind:
-        decision.kind === "success" ? null : errorKindOf(decision.message),
-      // req-055 AC7: was Claude dabei per `systemblick` nachgesehen hat.
-      diagnostics: seenFor(decision),
-    });
-    logged += 1;
-    // Only success is progress. Counting errors here would keep the loop from
-    // ever pausing while a step fails on every single pass (bug-002).
-    if (decision.kind === "success") succeeded += 1;
+    if (running.size === 0) break;
+    await Promise.race(running);
   }
   await deps.clearRunningStep(); // no step running after the pass
+  if (failure !== null) throw failure;
 
   // A pass that wrote nothing is about to pause, and a pause nobody can explain
   // is what req-020 is about: say so once. This covers both ways a pass can end

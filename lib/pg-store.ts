@@ -5,7 +5,12 @@ import { type Repo, DEFAULT_REPO_MODEL } from "./repos";
 import type { RepoStore } from "./store";
 import { type TaskType, defaultTaskTypes } from "./task-types";
 import type { TaskTypeStore } from "./task-store";
-import type { WorkerState, WorkerStateStore } from "./worker-state";
+import {
+  type WorkerState,
+  type WorkerStateStore,
+  DEFAULT_WORKER_STATE,
+  normalizeMaxParallel,
+} from "./worker-state";
 import {
   type NewRunLogEntry,
   type RunLogEntry,
@@ -238,18 +243,23 @@ export function createPgWorkerStore(): WorkerStateStore {
   return {
     async get(): Promise<WorkerState> {
       await ensureSchema();
-      const res = await getPool().query<{ enabled: boolean }>(
-        "SELECT enabled FROM worker_state WHERE id = 'worker'",
+      const res = await getPool().query<{ enabled: boolean; max_parallel: number | null }>(
+        "SELECT enabled, max_parallel FROM worker_state WHERE id = 'worker'",
       );
-      if (res.rows.length === 0) return { enabled: true }; // default on
-      return { enabled: res.rows[0].enabled };
+      if (res.rows.length === 0) return { ...DEFAULT_WORKER_STATE }; // default on
+      return {
+        enabled: res.rows[0].enabled,
+        maxParallel: normalizeMaxParallel(res.rows[0].max_parallel),
+      };
     },
     async set(state: WorkerState): Promise<WorkerState> {
       await ensureSchema();
       await getPool().query(
-        `INSERT INTO worker_state (id, enabled) VALUES ('worker', $1)
-         ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled`,
-        [state.enabled],
+        `INSERT INTO worker_state (id, enabled, max_parallel) VALUES ('worker', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET
+           enabled = EXCLUDED.enabled,
+           max_parallel = EXCLUDED.max_parallel`,
+        [state.enabled, state.maxParallel],
       );
       return state;
     },

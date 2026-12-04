@@ -5,8 +5,29 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DEFAULT_MAX_PARALLEL, normalizeMaxParallel } from "./parallel-limit";
 
-export type WorkerState = { enabled: boolean };
+export {
+  DEFAULT_MAX_PARALLEL,
+  MAX_PARALLEL,
+  MIN_PARALLEL,
+  normalizeMaxParallel,
+} from "./parallel-limit";
+
+export type WorkerState = {
+  enabled: boolean;
+  /**
+   * How many repos the worker may work on at the same time (req-061) — one
+   * run per repo, never more runs than repos with work. Defaults to 1, the
+   * strictly sequential behaviour from before.
+   */
+  maxParallel: number;
+};
+
+export const DEFAULT_WORKER_STATE: WorkerState = {
+  enabled: true,
+  maxParallel: DEFAULT_MAX_PARALLEL,
+};
 
 export interface WorkerStateStore {
   get(): Promise<WorkerState>;
@@ -22,9 +43,12 @@ export function createFileWorkerStore(): WorkerStateStore {
       try {
         const raw = await fs.readFile(DATA_FILE, "utf8");
         const parsed = JSON.parse(raw);
-        return { enabled: parsed.enabled !== false };
+        return {
+          enabled: parsed.enabled !== false,
+          maxParallel: normalizeMaxParallel(parsed.maxParallel),
+        };
       } catch {
-        return { enabled: true }; // default: worker on
+        return { ...DEFAULT_WORKER_STATE }; // default: worker on
       }
     },
     async set(state) {
@@ -36,9 +60,9 @@ export function createFileWorkerStore(): WorkerStateStore {
 }
 
 export function createMemoryWorkerStore(
-  initial: WorkerState = { enabled: true },
+  initial: Partial<WorkerState> = {},
 ): WorkerStateStore {
-  let state = { ...initial };
+  let state: WorkerState = { ...DEFAULT_WORKER_STATE, ...initial };
   return {
     async get() {
       return { ...state };
@@ -75,5 +99,12 @@ export async function getWorkerState(): Promise<WorkerState> {
 }
 
 export async function setWorkerEnabled(enabled: boolean): Promise<WorkerState> {
-  return getWorkerStore().set({ enabled });
+  const current = await getWorkerStore().get();
+  return getWorkerStore().set({ ...current, enabled });
+}
+
+/** Set how many repos may run at the same time (req-061). */
+export async function setMaxParallel(value: unknown): Promise<WorkerState> {
+  const current = await getWorkerStore().get();
+  return getWorkerStore().set({ ...current, maxParallel: normalizeMaxParallel(value) });
 }

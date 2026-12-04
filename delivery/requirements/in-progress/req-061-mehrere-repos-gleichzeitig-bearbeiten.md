@@ -37,27 +37,27 @@ Das Wochenbudget je Repo gilt unverändert weiter.
 
 # Acceptance Criteria
 
-- [ ] Given drei Repos haben offene Arbeit und die Obergrenze steht auf
+- [x] Given drei Repos haben offene Arbeit und die Obergrenze steht auf
       3, when der Worker einen Durchgang beginnt, then arbeitet er an
       allen drei gleichzeitig.
 - [ ] Given der Worker arbeitet an drei Repos gleichzeitig, when ich
       die Aktivitätsanzeige öffne, then sehe ich alle drei untereinander
       mit Repo und Aufgabe.
-- [ ] Given fünf Repos haben offene Arbeit und die Obergrenze steht auf
+- [x] Given fünf Repos haben offene Arbeit und die Obergrenze steht auf
       3, when der Worker einen Durchgang beginnt, then laufen genau 3.
-- [ ] Given fünf Repos haben offene Arbeit, die Obergrenze steht auf 3
+- [x] Given fünf Repos haben offene Arbeit, die Obergrenze steht auf 3
       und einer der drei Läufe ist fertig, when ich kurz danach
       nachsehe, then arbeitet der Worker am vierten Repo.
-- [ ] Given die Repos haben die Reihenfolge A, B, C, D und die
+- [x] Given die Repos haben die Reihenfolge A, B, C, D und die
       Obergrenze steht auf 2, when der Worker einen Durchgang beginnt,
       then laufen A und B, NICHT C oder D.
-- [ ] Given nur ein Repo hat offene Arbeit, when der Worker einen
+- [x] Given nur ein Repo hat offene Arbeit, when der Worker einen
       Durchgang beginnt, then läuft genau einer.
-- [ ] Given kein Repo hat offene Arbeit, when der Worker einen
+- [x] Given kein Repo hat offene Arbeit, when der Worker einen
       Durchgang beginnt, then läuft KEIN Lauf.
-- [ ] Given ein Repo hat drei offene Requirements, when der Worker es
+- [x] Given ein Repo hat drei offene Requirements, when der Worker es
       bearbeitet, then läuft für dieses Repo genau EIN Lauf, nicht drei.
-- [ ] Given ich setze die Obergrenze von 3 auf 1, when der Worker den
+- [x] Given ich setze die Obergrenze von 3 auf 1, when der Worker den
       nächsten Durchgang beginnt, then läuft genau einer.
 - [ ] Given einer von drei gleichzeitigen Läufen trifft das
       Rate-Limit, when ich die App ansehe, then pausiert der Worker
