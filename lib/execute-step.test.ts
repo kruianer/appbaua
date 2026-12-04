@@ -4330,6 +4330,43 @@ describe("executeStep — Freigegebene Ideen (req-058)", () => {
     expect(prompt).toContain(`delivery/idea/done/${IDEA}`);
   });
 
+  it("AC5: the idea leaves the open ones — it moves to done/ within the same commit", async () => {
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        moveMd,
+        commitAndPush,
+      }),
+    );
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/done/${IDEA}`,
+    );
+    expect(moveMd.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      commitAndPush.mock.invocationCallOrder[0],
+    );
+    expect(commitAndPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC5: Claude is told to leave the idea alone — moving it is the worker's job", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("Verschiebe, ändere oder lösche die Idee NICHT");
+  });
+
   it("AC8: no approved idea -> no Claude run, no Requirement, no Verlauf entry", async () => {
     const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
     const writeRepoFile = writerFake();

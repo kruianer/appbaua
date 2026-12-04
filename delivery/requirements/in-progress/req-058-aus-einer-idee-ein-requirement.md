@@ -44,7 +44,7 @@ schreibt der Worker kein Requirement, sondern vermerkt das.
 - [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich ins Repo sehe, then liegt es dort, wo es auf meine
       Freigabe wartet.
-- [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
+- [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich die offenen Ideen ansehe, then ist diese Idee NICHT
       mehr dabei.
 - [ ] Given eine freigegebene Idee widerspricht der Vision des Repos,
