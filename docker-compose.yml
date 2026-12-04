@@ -82,6 +82,9 @@ services:
       # Zustandsübersicht (req-032): der Weg zur Docker-Engine führt über den
       # health-agent, NICHT über einen Socket in diesem Container (siehe dort).
       HEALTH_AGENT_URL: http://health-agent:3100
+      # Systemblick für den Chat (req-055): dessen Claude sieht über den
+      # LESENDEN Zugang des Agenten nach, nicht über den obigen.
+      SYSTEM_INSPECT_URL: http://health-agent:3101
       # Telegram (req-033): Bot-Schlüssel und die EINE zugelassene Chat-Kennung.
       # Beide optional — fehlen sie, meldet appbaua nichts und nimmt keine
       # Befehle entgegen; die Überwachung selbst läuft unverändert weiter.

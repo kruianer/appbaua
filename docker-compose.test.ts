@@ -267,6 +267,10 @@ describe("docker-compose.yml — Systemblick (req-055)", () => {
     expect(serviceBlock("health-agent")).toContain('HEALTH_AGENT_INSPECT_PORT: "3101"');
   });
 
+  it("AC2: auch der Chat im App-Container sieht über den lesenden Zugang nach", () => {
+    expect(serviceBlock("app")).toContain("SYSTEM_INSPECT_URL: http://health-agent:3101");
+  });
+
   it("der Worker bekommt weder den Socket noch den Steuerungs-Zugang", () => {
     expect(serviceBlock("worker")).not.toContain("docker.sock");
     expect(serviceBlock("worker")).not.toContain("health-agent:3100");

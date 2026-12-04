@@ -38,7 +38,7 @@ nachgesehen hat, und im Gespräch, wenn es der Chat war.
 
 - [x] Given der Worker untersucht einen Fehler, when er wissen will,
       welche Dienste laufen, then kann er das feststellen.
-- [ ] Given ich frage im Chat, welche Dienste gerade laufen, when
+- [x] Given ich frage im Chat, welche Dienste gerade laufen, when
       Claude antwortet, then nennt es sie.
 - [ ] Given ein Dienst verhält sich auffällig, when Claude seine
       letzten Meldungen braucht, then kann es sie lesen.

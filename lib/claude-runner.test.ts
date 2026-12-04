@@ -856,6 +856,26 @@ describe("runClaude — Hinweis auf systemblick (req-055)", () => {
     expect(seen.args[seen.args.indexOf("-p") + 1]).toBe("der Auftrag");
   });
 
+  it("AC2: ohne ausdrückliche Angabe entscheidet SYSTEM_INSPECT_URL — so erreicht es auch den Chat", async () => {
+    // Der Chat (chat-session-manager) ruft runClaude ohne systemLook auf; im
+    // App-Container ist SYSTEM_INSPECT_URL gesetzt (docker-compose.yml).
+    const before = process.env.SYSTEM_INSPECT_URL;
+    try {
+      process.env.SYSTEM_INSPECT_URL = "http://health-agent:3101";
+      const withUrl = capture();
+      await runClaude("/chat-work/repo", "welche Dienste laufen?", { runImpl: withUrl.runImpl });
+      expect(withUrl.seen.args).toContain("--append-system-prompt");
+
+      delete process.env.SYSTEM_INSPECT_URL;
+      const without = capture();
+      await runClaude("/chat-work/repo", "welche Dienste laufen?", { runImpl: without.runImpl });
+      expect(without.seen.args).not.toContain("--append-system-prompt");
+    } finally {
+      if (before === undefined) delete process.env.SYSTEM_INSPECT_URL;
+      else process.env.SYSTEM_INSPECT_URL = before;
+    }
+  });
+
   it("ohne Zugang kein Hinweis auf ein Kommando, das nichts erreicht", async () => {
     const { seen, runImpl } = capture();
     await runClaude("/repo", "der Auftrag", { runImpl, systemLook: false });

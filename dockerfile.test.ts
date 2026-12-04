@@ -66,3 +66,12 @@ describe("Dockerfile — Chat-Sitzungen koennen gespeichert werden (bug-032)", (
     expect(DOCKERFILE).toMatch(/chown -R nextjs:nodejs .*\/claude-home/);
   });
 });
+
+describe("Dockerfile — systemblick auch für den Chat (req-055)", () => {
+  it("AC2: das Kommando wird gebündelt und liegt im Pfad des App-Containers", () => {
+    // Dem Laufzeit-Abbild fehlen tsx und lib/ — darum eine fertige Datei.
+    expect(DOCKERFILE).toMatch(/esbuild worker\/systemblick\.ts --bundle --platform=node/);
+    expect(DOCKERFILE).toContain("chmod 755 /app/systemblick");
+    expect(DOCKERFILE).toContain("COPY --from=builder /app/systemblick /usr/local/bin/systemblick");
+  });
+});
