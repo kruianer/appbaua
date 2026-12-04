@@ -4,6 +4,7 @@ import {
   type SecretSource,
   collectSecrets,
   describeSetAt,
+  findShared,
   isInventorySecret,
   isOlderThanAYear,
 } from "./secret-inventory";
@@ -94,5 +95,25 @@ describe("describeSetAt", () => {
     expect(describeSetAt({ setAt: "2025-06-01T08:00:00.000Z", exact: false })).toBe(
       "zuletzt gesetzt spätestens am 01.06.2025",
     );
+  });
+});
+
+describe("findShared — AC5", () => {
+  const d = (app: string, env: "dev" | "prod", name: string, fp: string) => ({ app, env, name, fp });
+
+  it("gleicher Abdruck in dev und prod ist geteilt — auch über Apps hinweg", () => {
+    const shared = findShared([
+      d("appbaua", "dev", "GITHUB_TOKEN", "f1"),
+      d("lgt", "prod", "GH_TOKEN", "f1"),
+      d("appbaua", "prod", "GITHUB_TOKEN", "f2"),
+    ]);
+    expect(shared.get("appbaua|dev|GITHUB_TOKEN")).toEqual([{ app: "lgt", env: "prod", name: "GH_TOKEN" }]);
+    expect(shared.get("lgt|prod|GH_TOKEN")).toEqual([{ app: "appbaua", env: "dev", name: "GITHUB_TOKEN" }]);
+    expect(shared.get("appbaua|prod|GITHUB_TOKEN")).toEqual([]);
+  });
+
+  it("gleicher Wert innerhalb EINER Umgebung ist kein Befund", () => {
+    const shared = findShared([d("appbaua", "dev", "PGPASSWORD", "f"), d("appbaua", "dev", "POSTGRES_PASSWORD", "f")]);
+    expect(shared.get("appbaua|dev|PGPASSWORD")).toEqual([]);
   });
 });

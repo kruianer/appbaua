@@ -1,6 +1,6 @@
 import { AGENT_KEY_HEADER, readAgentKey } from "./agent-key";
 import { DOCKER_TIMEOUT_MS } from "./docker";
-import type { SecretEntry } from "./secret-inventory";
+import type { SecretEntry, SecretId } from "./secret-inventory";
 
 // Anwendungsdienst der Übersicht der Geheimnisse (req-056). Die App fragt den
 // health-agent — nur er sieht die Umgebungen der Container — und bekommt
@@ -26,12 +26,27 @@ function defaultDeps(): SecretOverviewDeps {
   };
 }
 
+function pickId(raw: unknown): SecretId | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { app, env, name } = raw as Record<string, unknown>;
+  if (typeof app !== "string" || typeof name !== "string") return null;
+  if (env !== "dev" && env !== "prod") return null;
+  return { app, env, name };
+}
+
 /** Nur die bekannten Felder übernehmen — was der Agent sonst schickt, bleibt draußen. */
 function pickEntry(raw: Record<string, unknown>): SecretEntry | null {
-  const { app, env, name, setAt, exact } = raw;
-  if (typeof app !== "string" || typeof name !== "string" || typeof setAt !== "string") return null;
-  if (env !== "dev" && env !== "prod") return null;
-  return { app, env, name, setAt, exact: exact === true };
+  const id = pickId(raw);
+  const { setAt, exact, sharedWith } = raw;
+  if (!id || typeof setAt !== "string") return null;
+  return {
+    ...id,
+    setAt,
+    exact: exact === true,
+    sharedWith: (Array.isArray(sharedWith) ? sharedWith : [])
+      .map(pickId)
+      .filter((s): s is SecretId => s !== null),
+  };
 }
 
 export async function readSecretOverview(

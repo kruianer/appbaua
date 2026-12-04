@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { type SecretEntry, describeSetAt, isOlderThanAYear } from "@/lib/secret-inventory";
+import { type SecretEntry, describeSetAt, isOlderThanAYear, secretLabel } from "@/lib/secret-inventory";
 
 // Übersicht der Geheimnisse (req-056): dritte Ansicht des Zustands-Moduls.
 // Welche Geheimnisse es gibt, zu welcher App und Umgebung sie gehören. Ein
@@ -81,6 +81,7 @@ export function SecretOverview({ now }: { now?: Date } = {}) {
 
   const today = now ?? new Date();
   const old = overview.secrets.filter((s) => isOlderThanAYear(s.setAt, today)).length;
+  const shared = overview.secrets.filter((s) => s.sharedWith.length > 0).length;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
@@ -92,6 +93,14 @@ export function SecretOverview({ now }: { now?: Date } = {}) {
             {" "}
             <strong data-secret-summary="alt" style={{ color: "var(--color-bad)" }}>
               {old} älter als ein Jahr.
+            </strong>
+          </>
+        )}
+        {shared > 0 && (
+          <>
+            {" "}
+            <strong data-secret-summary="geteilt" style={{ color: "var(--color-bad)" }}>
+              {shared} mit gleichem Wert in dev und prod.
             </strong>
           </>
         )}
@@ -116,6 +125,11 @@ export function SecretOverview({ now }: { now?: Date } = {}) {
                   {describeSetAt(s)}
                 </span>
                 {isOlderThanAYear(s.setAt, today) && <Finding kind="alt">älter als ein Jahr</Finding>}
+                {s.sharedWith.length > 0 && (
+                  <Finding kind="geteilt">
+                    gleicher Wert wie {s.sharedWith.map(secretLabel).join(", ")}
+                  </Finding>
+                )}
               </li>
             ))}
           </ul>

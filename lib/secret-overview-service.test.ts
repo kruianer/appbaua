@@ -26,7 +26,9 @@ describe("readSecretOverview", () => {
     expect(calls[0].headers["x-agent-key"]).toBe("k1");
     expect(overview).toEqual({
       available: true,
-      secrets: [{ app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-01-02T00:00:00.000Z", exact: false }],
+      secrets: [
+        { app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-01-02T00:00:00.000Z", exact: false, sharedWith: [] },
+      ],
     });
   });
 
@@ -64,6 +66,23 @@ describe("readSecretOverview", () => {
     const overview = await readSecretOverview({ agentUrl: "http://x", agentKey: () => null, fetchImpl });
     expect(JSON.stringify(overview)).not.toContain("ghp_durchgerutscht");
     expect(JSON.stringify(overview)).not.toContain('"fp"');
+  });
+
+  it("AC5: reicht den Befund \"geteilt\" mit Gegenstück durch", async () => {
+    const { fetchImpl } = agentReturning({
+      secrets: [
+        {
+          app: "a",
+          env: "dev",
+          name: "X_TOKEN",
+          setAt: "2025-01-02T00:00:00.000Z",
+          exact: true,
+          sharedWith: [{ app: "a", env: "prod", name: "X_TOKEN", value: "nicht weiter" }, "kaputt"],
+        },
+      ],
+    });
+    const overview = await readSecretOverview({ agentUrl: "http://x", agentKey: () => null, fetchImpl });
+    expect(overview.available && overview.secrets[0].sharedWith).toEqual([{ app: "a", env: "prod", name: "X_TOKEN" }]);
   });
 
   it("verwirft Einträge mit unbekannter Umgebung", async () => {

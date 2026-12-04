@@ -36,7 +36,7 @@ selbst steht dort nie — nur der Name und das Datum.
       dort KEIN Wert eines Geheimnisses.
 - [x] Given ein Geheimnis ist älter als ein Jahr, when ich die
       Übersicht ansehe, then ist das erkennbar.
-- [ ] Given ein Wert wird von dev und prod geteilt, when ich die
+- [x] Given ein Wert wird von dev und prod geteilt, when ich die
       Übersicht ansehe, then ist das als Befund erkennbar.
 - [ ] Given ich sehe die Übersicht auf dem iPhone, when ich sie
       durchgehe, then muss ich nicht seitlich schieben.

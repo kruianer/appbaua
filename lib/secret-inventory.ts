@@ -35,6 +35,11 @@ export type SecretEntry = SecretId & {
   setAt: string;
   /** false: setAt ist nur "spätestens" — der Wechsel selbst wurde nicht beobachtet. */
   exact: boolean;
+  /**
+   * Geheimnisse der JEWEILS ANDEREN Umgebung mit demselben Wert (Befund:
+   * kein Wert darf von dev und prod geteilt werden). Leer = getrennt.
+   */
+  sharedWith: SecretId[];
 };
 
 /**
@@ -96,8 +101,41 @@ export function compareEntries(a: SecretId, b: SecretId): number {
 }
 
 /** Was hinausgeht: genau die Felder von SecretEntry, kein Wert. */
-export function toEntries(dated: (SecretId & { setAt: string; exact: boolean })[]): SecretEntry[] {
-  return dated.map(({ app, env, name, setAt, exact }) => ({ app, env, name, setAt, exact }));
+/**
+ * Je Geheimnis die der anderen Umgebung mit gleichem Abdruck (fp). Verglichen
+ * wird über alle Apps hinweg: ein Schlüssel, den App A in dev und App B in
+ * prod benutzt, ist genauso geteilt.
+ */
+export function findShared(dated: (SecretId & { fp: string })[]): Map<string, SecretId[]> {
+  const byFp = new Map<string, SecretId[]>();
+  for (const d of dated) byFp.set(d.fp, [...(byFp.get(d.fp) ?? []), d]);
+  const shared = new Map<string, SecretId[]>();
+  for (const d of dated) {
+    const others = (byFp.get(d.fp) ?? [])
+      .filter((o) => o.env !== d.env)
+      .map(({ app, env, name }) => ({ app, env, name }))
+      .sort(compareEntries);
+    shared.set(secretKey(d), others);
+  }
+  return shared;
+}
+
+/** Was hinausgeht: genau die Felder von SecretEntry — kein Wert, kein Abdruck. */
+export function toEntries(dated: (SecretId & { setAt: string; exact: boolean; fp: string })[]): SecretEntry[] {
+  const shared = findShared(dated);
+  return dated.map(({ app, env, name, setAt, exact }) => ({
+    app,
+    env,
+    name,
+    setAt,
+    exact,
+    sharedWith: shared.get(secretKey({ app, env, name })) ?? [],
+  }));
+}
+
+/** "appbaua · prod · GITHUB_TOKEN" */
+export function secretLabel(s: SecretId): string {
+  return `${s.app} · ${s.env} · ${s.name}`;
 }
 
 /** "03.02.2025" — Tag, wie der Betreiber ihn liest (deutsche Zeit). */

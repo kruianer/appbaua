@@ -34,7 +34,14 @@ describe("handleSecrets", () => {
       }),
     );
     expect(res.secrets).toEqual([
-      { app: "appbaua", env: "dev", name: "GITHUB_TOKEN", setAt: "2025-06-01T00:00:00.000Z", exact: false },
+      {
+        app: "appbaua",
+        env: "dev",
+        name: "GITHUB_TOKEN",
+        setAt: "2025-06-01T00:00:00.000Z",
+        exact: false,
+        sharedWith: [],
+      },
     ]);
   });
 
@@ -64,8 +71,23 @@ describe("handleSecrets", () => {
     const body = JSON.stringify(res);
     for (const v of values) expect(body).not.toContain(v);
     for (const s of res.secrets) {
-      expect(Object.keys(s).sort()).toEqual(["app", "env", "exact", "name", "setAt"]);
+      expect(Object.keys(s).sort()).toEqual(["app", "env", "exact", "name", "setAt", "sharedWith"]);
     }
+  });
+
+  it("AC5: ein Wert, den dev und prod teilen, ist ein Befund — ohne den Wert zu nennen", async () => {
+    const res = await handleSecrets(
+      deps((): SecretSource[] => [
+        { project: "appbaua-dev", container: "a", env: { GITHUB_TOKEN: "ghp_gleich", PGPASSWORD: "dev-pw" } },
+        { project: "appbaua-prod", container: "b", env: { GITHUB_TOKEN: "ghp_gleich", PGPASSWORD: "prod-pw" } },
+      ]),
+    );
+    const byKey = Object.fromEntries(res.secrets.map((s) => [`${s.env}|${s.name}`, s.sharedWith]));
+    expect(byKey["dev|GITHUB_TOKEN"]).toEqual([{ app: "appbaua", env: "prod", name: "GITHUB_TOKEN" }]);
+    expect(byKey["prod|GITHUB_TOKEN"]).toEqual([{ app: "appbaua", env: "dev", name: "GITHUB_TOKEN" }]);
+    expect(byKey["dev|PGPASSWORD"]).toEqual([]);
+    expect(byKey["prod|PGPASSWORD"]).toEqual([]);
+    expect(JSON.stringify(res)).not.toContain("ghp_gleich");
   });
 
   it("gleichzeitige Aufrufe überschreiben das Merkbuch nicht gegeneinander", async () => {

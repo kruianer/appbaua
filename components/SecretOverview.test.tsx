@@ -10,9 +10,9 @@ let overview: unknown;
 
 beforeEach(() => {
   secrets = [
-    { app: "appbaua", env: "dev", name: "GITHUB_TOKEN", setAt: "2026-12-10T12:00:00.000Z", exact: true },
-    { app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-06-01T08:00:00.000Z", exact: false },
-    { app: "lgt", env: "prod", name: "SESSION_SECRET", setAt: "2026-11-30T23:30:00.000Z", exact: true },
+    { app: "appbaua", env: "dev", name: "GITHUB_TOKEN", setAt: "2026-12-10T12:00:00.000Z", exact: true, sharedWith: [] },
+    { app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-06-01T08:00:00.000Z", exact: false, sharedWith: [] },
+    { app: "lgt", env: "prod", name: "SESSION_SECRET", setAt: "2026-11-30T23:30:00.000Z", exact: true, sharedWith: [] },
   ];
   overview = undefined;
   vi.stubGlobal("fetch", async () => ({
@@ -91,6 +91,24 @@ describe("Übersicht der Geheimnisse (req-056)", () => {
     await screen.findByText(/3 Geheimnisse/);
     expect(container.querySelector("[data-secret-finding]")).toBeNull();
     expect(container.querySelector("[data-secret-summary]")).toBeNull();
+  });
+
+  it("AC5: ein von dev und prod geteilter Wert ist als Befund erkennbar — mit Gegenstück", async () => {
+    secrets = secrets.map((s) =>
+      s.app === "appbaua"
+        ? { ...s, sharedWith: [{ app: "appbaua", env: s.env === "dev" ? "prod" : "dev", name: "GITHUB_TOKEN" }] }
+        : s,
+    );
+    const { container } = render(<SecretOverview now={new Date("2026-12-12T00:00:00.000Z")} />);
+    await screen.findByText(/3 Geheimnisse/);
+    const finding = (key: string) =>
+      container.querySelector(`[data-secret="${key}"] [data-secret-finding="geteilt"]`)?.textContent;
+    expect(finding("appbaua|dev|GITHUB_TOKEN")).toBe("gleicher Wert wie appbaua · prod · GITHUB_TOKEN");
+    expect(finding("appbaua|prod|GITHUB_TOKEN")).toBe("gleicher Wert wie appbaua · dev · GITHUB_TOKEN");
+    expect(finding("lgt|prod|SESSION_SECRET")).toBeUndefined();
+    expect(container.querySelector('[data-secret-summary="geteilt"]')?.textContent).toBe(
+      "2 mit gleichem Wert in dev und prod.",
+    );
   });
 
   it("ohne Agent sagt die Übersicht, warum sie nichts zeigt", async () => {
