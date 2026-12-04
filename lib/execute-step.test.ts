@@ -4367,6 +4367,118 @@ describe("executeStep — Freigegebene Ideen (req-058)", () => {
     expect(prompt).toContain("Verschiebe, ändere oder lösche die Idee NICHT");
   });
 
+  it("AC6: an idea against the vision -> no Requirement, the Verlauf says why", async () => {
+    const writeRepoFile = writerFake();
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [] }),
+        runClaude: vi.fn(async () => ({
+          ok: true,
+          summary: "VERWORFEN: Nicht-Ziel 'keine Optik-Spielereien'",
+          report: "Geprüft gegen die Vision.\nVERWORFEN: Nicht-Ziel 'keine Optik-Spielereien'",
+        })),
+        writeRepoFile,
+        moveMd,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(`Kein Requirement aus Idee ${IDEA}`);
+    expect(d.message).toContain("widerspricht der Vision");
+    expect(d.message).toContain("keine Optik-Spielereien");
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    // Set aside, not counted as implemented — and no longer approved either.
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/verworfen/${IDEA}`,
+    );
+    expect(commitAndPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC6: the prompt makes the vision binding even for an approved idea", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("Vision");
+    expect(prompt).toContain("VERWORFEN:");
+    expect(prompt).toContain("auch wenn die Idee freigegeben ist");
+  });
+
+  it("AC7: an idea that is already built -> no Requirement, the Verlauf says why", async () => {
+    const writeRepoFile = writerFake();
+    const moveMd = vi.fn(async () => {});
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [] }),
+        runClaude: vi.fn(async () => ({
+          ok: true,
+          summary: "fertig",
+          report: "SCHON GEBAUT: req-041 Dunkelmodus, app/globals.css",
+        })),
+        writeRepoFile,
+        moveMd,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("ist bereits gebaut");
+    expect(d.message).toContain("req-041 Dunkelmodus");
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/done/${IDEA}`,
+    );
+  });
+
+  it("AC7: the prompt asks Claude to check against what is already built", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("delivery/requirements/done/");
+    expect(prompt).toContain("SCHON GEBAUT:");
+  });
+
+  it("no Requirement and no reason -> an error, the idea is parked under failed/", async () => {
+    const moveMd = vi.fn(async () => {});
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [] }),
+        runClaude: vi.fn(async () => ({ ok: true, summary: "keine Lust", report: "" })),
+        moveMd,
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/failed/${IDEA}`,
+    );
+  });
+
   it("AC8: no approved idea -> no Claude run, no Requirement, no Verlauf entry", async () => {
     const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
     const writeRepoFile = writerFake();

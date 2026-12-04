@@ -3,6 +3,7 @@ import { describeEvent, finalResultText, modelFromEvent } from "./claude-events"
 import { SECURITY_OK_MESSAGE } from "./security-report";
 import { RELEASE_INFO_MARKER } from "./release-info";
 import { SYSTEM_LOOK_HINT, systemLookUrl } from "./system-look";
+import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
 // CLI runs non-interactively with permissions skipped so it never asks. Auth is
@@ -338,6 +339,11 @@ export function ideaReleasePrompt(paths: {
     `Die id ist die nächste freie req-NNN-Nummer über ALLE Unterordner von`,
     `delivery/requirements/ hinweg (draft, ready, in-progress, done); der`,
     `Dateiname ist req-NNN-<slug>.md.`,
+    `Schreibe KEIN Requirement, wenn die Idee der Vision widerspricht (die Vision`,
+    `ist bindend, auch wenn die Idee freigegeben ist) — antworte dann mit einer`,
+    `Zeile "${AGAINST_VISION_MARKER} <Grund>". Schreibe auch keines, wenn das,`,
+    `was die Idee beschreibt, bereits gebaut ist — antworte dann mit einer Zeile`,
+    `"${ALREADY_BUILT_MARKER} <Grund, mit dem Requirement oder der Stelle im Code>".`,
     `Verschiebe, ändere oder lösche die Idee NICHT — das übernimmt der Worker.`,
     `Ändere sonst NICHTS in diesem Repo — kein Code, keine andere Datei.`,
     `Committe/pushe NICHT selbst. Arbeite vollständig autonom; frage nichts.`,

@@ -22,7 +22,16 @@ them exactly.
 
 Der Worker schlägt einmal pro Tag genau eine neue Idee für dieses Repo
 vor und legt sie als .md-Datei in [delivery/idea/](delivery/idea) ab;
-umgesetzte Ideen liegen in `delivery/idea/done/`. Die inhaltliche
+umgesetzte Ideen liegen in `delivery/idea/done/`.
+
+Eine Idee gibt der Betreiber frei, indem er sie nach `delivery/idea/ready/`
+verschiebt (Task-Typ "Freigegebene Ideen", req-058). Der Worker macht
+daraus ein Requirement in `delivery/requirements/draft/` — dort wartet es
+auf die Freigabe wie ein von Hand geschriebenes — und legt die Idee nach
+`delivery/idea/done/`. Widerspricht sie der Vision, entsteht keines und
+die Idee wandert nach `delivery/idea/verworfen/`; ist sie längst gebaut,
+entsteht ebenfalls keines und sie gilt als umgesetzt. Der Grund steht im
+Verlauf. Die inhaltliche
 Richtung dafür steht — falls vorhanden — in
 [delivery/idea-direction.md](delivery/idea-direction.md) und wird vom
 Nutzer gepflegt. Ohne diese Datei schlägt der Worker frei vor.
@@ -114,7 +123,8 @@ ergänzt.
 - **Worker-Ausführung** — Laufzeitverhalten des Workers: das Durchgehen
   von Repos × Task-Typen, Protokollierung der Schritte und deren Anzeige.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
-  req-022, req-025, req-026, req-027, req-029, req-055, req-057)
+  req-022, req-025, req-026, req-027, req-029, req-055, req-057,
+  req-058)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

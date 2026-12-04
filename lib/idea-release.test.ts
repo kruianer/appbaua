@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hasCriteria, withOrigin } from "./idea-release";
+import { hasCriteria, ideaVerdict, verdictText, withOrigin } from "./idea-release";
 
 const CLAIMED = "delivery/idea/in-progress/dunkelmodus.md";
 const ORIGIN = "delivery/idea/done/dunkelmodus.md";
@@ -33,5 +33,35 @@ describe("withOrigin (req-058 AC3)", () => {
     expect(out).toBe(
       `# Goal (Why)\n\nAbends blendet die App.\n\n# Herkunft\n\nIdee \`${ORIGIN}\`.\n`,
     );
+  });
+});
+
+describe("ideaVerdict (req-058 AC6, AC7)", () => {
+  it("reads a vision conflict with its reason", () => {
+    expect(ideaVerdict("Geprüft.\nVERWORFEN: Nicht-Ziel 'kein Multi-User'")).toEqual({
+      kind: "against-vision",
+      reason: "Nicht-Ziel 'kein Multi-User'",
+    });
+  });
+
+  it("reads 'already built' with its reason, also in bold", () => {
+    expect(ideaVerdict("**SCHON GEBAUT:** req-044 Wochenbudget")).toEqual({
+      kind: "already-built",
+      reason: "req-044 Wochenbudget",
+    });
+  });
+
+  it("is null without either marker", () => {
+    expect(ideaVerdict("Hat nicht geklappt.")).toBeNull();
+    expect(ideaVerdict("")).toBeNull();
+  });
+
+  it("names the idea and the reason for the Verlauf", () => {
+    expect(
+      verdictText("multi-user.md", { kind: "against-vision", reason: "Nicht-Ziel" }),
+    ).toBe("Kein Requirement aus Idee multi-user.md: widerspricht der Vision — Nicht-Ziel");
+    expect(
+      verdictText("budget.md", { kind: "already-built", reason: "req-044" }),
+    ).toBe("Kein Requirement aus Idee budget.md: ist bereits gebaut — req-044");
   });
 });

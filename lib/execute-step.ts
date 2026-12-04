@@ -65,8 +65,11 @@ import {
 } from "./idea-reminder";
 import {
   NO_CRITERIA_MESSAGE,
+  REJECTED_IDEA_DIR,
   REQUIREMENT_FROM_IDEA_LABEL,
   hasCriteria,
+  ideaVerdict,
+  verdictText,
   withOrigin,
 } from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
@@ -789,10 +792,27 @@ async function runStep(
       await d.listReady(dir, DRAFT_REQUIREMENTS_DIR),
     );
     if (created.length === 0) {
-      const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+      // No Requirement is a valid answer only with a reason (AC6, AC7): an idea
+      // against the vision is set aside, one that is already built counts as
+      // implemented. Without either, Claude neither delivered nor declined.
+      const verdict = ideaVerdict(`${outcome.report}\n${outcome.summary}`);
+      if (!verdict) {
+        const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+        return {
+          kind: "error",
+          message: `Kein Requirement aus Idee ${mdName}: ${outcome.summary}${parked}`,
+          md: runMd(),
+        };
+      }
+      await d.discardChanges(dir).catch(() => {});
+      const target =
+        verdict.kind === "against-vision" ? REJECTED_IDEA_DIR : doneDir(src.base);
+      await d.moveMd(dir, `${readyDir(src.base)}/${mdName}`, `${target}/${mdName}`);
+      const pushed = await push(`worker: kein Requirement aus Idee ${mdName}`);
+      if (pushFailed(pushed)) return pushError(pushed);
       return {
-        kind: "error",
-        message: `Kein Requirement aus Idee ${mdName}: ${outcome.summary}${parked}`,
+        kind: "success",
+        message: `${verdictText(mdName, verdict)} (Idee nach ${target}/) — ${pushed.detail}`,
         md: runMd(),
       };
     }

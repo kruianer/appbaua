@@ -47,10 +47,10 @@ schreibt der Worker kein Requirement, sondern vermerkt das.
 - [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich die offenen Ideen ansehe, then ist diese Idee NICHT
       mehr dabei.
-- [ ] Given eine freigegebene Idee widerspricht der Vision des Repos,
+- [x] Given eine freigegebene Idee widerspricht der Vision des Repos,
       when der Worker sie bearbeitet, then entsteht KEIN Requirement
       und der Verlauf sagt warum.
-- [ ] Given eine freigegebene Idee beschreibt etwas, das bereits
+- [x] Given eine freigegebene Idee beschreibt etwas, das bereits
       gebaut ist, when der Worker sie bearbeitet, then entsteht KEIN
       Requirement und der Verlauf sagt warum.
 - [x] Given ich habe keine Idee freigegeben, when der Worker das Repo
