@@ -45,6 +45,8 @@ export async function handleInspect(
       // ein fremder Dienst in sein Log schreibt, soll weder im Verlauf noch im
       // Gespräch landen.
       return { logs: redact(await docker.logs(target.id, clampTail(req.tail))) };
+    case "stats":
+      return docker.stats(target.id);
     case "query": {
       const parsed = JSON.parse(req.body || "{}") as { sql?: unknown; database?: unknown };
       if (typeof parsed.sql !== "string") throw new Error("sql fehlt");

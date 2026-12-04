@@ -1,5 +1,7 @@
 import type { DockerContainer } from "./health";
 import { checkReadOnlySql } from "./read-only-sql";
+import { cpuPercentFromSamples, formatCpuPercent, formatMemory } from "./container-overview";
+import type { ContainerStatsSample } from "./docker";
 
 // Systemblick (req-055): wie Claude — nachts im Worker wie tagsüber im Chat —
 // nachsieht, wie es dem laufenden System geht, wenn es einen Fehler untersucht.
@@ -22,6 +24,8 @@ export interface InspectClient {
   list(): Promise<DockerContainer[]>;
   /** Die letzten `tail` Logzeilen eines Dienstes, bereits bereinigt. */
   logs(service: string, tail: number): Promise<string>;
+  /** Speicher- und CPU-Momentaufnahme eines laufenden Dienstes. */
+  stats(service: string): Promise<ContainerStatsSample>;
   /** Eine lesende Abfrage im Datenbank-Dienst `service`. */
   query(service: string, sql: string, database?: string): Promise<{ database: string; output: string }>;
 }
@@ -62,6 +66,17 @@ export function createInspectClient(
       )) as { logs?: string };
       return data.logs ?? "";
     },
+    async stats(service) {
+      const data = (await call(
+        `/containers/${encodeURIComponent(service)}/stats`,
+      )) as Partial<ContainerStatsSample>;
+      return {
+        memoryBytes: data.memoryBytes ?? 0,
+        cpuTotalUsage: data.cpuTotalUsage ?? 0,
+        cpuSystemUsage: data.cpuSystemUsage ?? 0,
+        onlineCpus: data.onlineCpus ?? 1,
+      };
+    },
     async query(service, sql, database) {
       const data = (await call(`/containers/${encodeURIComponent(service)}/query`, {
         method: "POST",
@@ -78,13 +93,39 @@ export type SystemLookResult = { code: number; output: string };
 export type SystemLookDeps = {
   /** null, wenn kein lesender Zugang eingerichtet ist (SYSTEM_INSPECT_URL). */
   client: InspectClient | null;
+  /**
+   * Wartet zwischen den zwei Messungen, aus denen sich die CPU-Last ergibt
+   * (req-042: eine einzelne Aufnahme reicht dafür nicht). Für Tests ersetzbar.
+   */
+  sleep?: (ms: number) => Promise<void>;
 };
+
+/** Abstand der zwei CPU-Messungen. */
+export const CPU_SAMPLE_GAP_MS = 1_000;
+
+export type ServiceUsage = { name: string; memoryBytes: number; cpuPercent: number | null };
+
+/** Die Dienste nach Speicher absteigend, mit Summe — der größte zuerst. */
+export function formatUsage(rows: ServiceUsage[], failed: string[] = []): string {
+  if (rows.length === 0 && failed.length === 0) return "kein laufender Dienst";
+  const sorted = [...rows].sort((a, b) => b.memoryBytes - a.memoryBytes);
+  const width = Math.max(0, ...sorted.map((r) => r.name.length));
+  const total = sorted.reduce((sum, r) => sum + r.memoryBytes, 0);
+  const lines = sorted.map((r) => {
+    const cpu = r.cpuPercent === null ? "CPU ?" : `CPU ${formatCpuPercent(r.cpuPercent)}`;
+    return `${r.name.padEnd(width)}  ${formatMemory(r.memoryBytes).padStart(8)}  ${cpu}`;
+  });
+  const out = [`Speicher der Dienste, zusammen ${formatMemory(total)}:`, ...lines];
+  if (failed.length > 0) out.push(`nicht messbar: ${failed.join(", ")}`);
+  return out.join("\n");
+}
 
 export const SYSTEM_LOOK_USAGE = [
   `${SYSTEM_LOOK_COMMAND} — sieht nach, wie es dem laufenden System geht (nur lesend).`,
   ``,
   `  ${SYSTEM_LOOK_COMMAND} dienste                   welche Dienste (Container) es gibt und ob sie laufen`,
   `  ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]    die letzten n Logzeilen eines Dienstes (Standard ${DEFAULT_LOG_LINES}, höchstens ${MAX_LOG_LINES})`,
+  `  ${SYSTEM_LOOK_COMMAND} speicher [dienst]          Speicher und CPU-Last der laufenden Dienste (oder eines)`,
   `  ${SYSTEM_LOOK_COMMAND} tabellen <db-dienst> [--datenbank name]          die Tabellen einer Datenbank`,
   `  ${SYSTEM_LOOK_COMMAND} abfrage <db-dienst> "<SELECT …>" [--datenbank name]`,
   `                                              eine lesende Abfrage (SELECT/WITH/TABLE/SHOW/EXPLAIN/VALUES)`,
@@ -152,6 +193,36 @@ export async function runSystemLook(
         if (!client) return needsClient();
         const lines = (await client.logs(service, Math.min(asked, MAX_LOG_LINES))).trimEnd();
         return { code: 0, output: lines || `${service} hat keine Meldungen geschrieben` };
+      }
+      case "speicher": {
+        if (!client) return needsClient();
+        const only = args[1];
+        const names = only
+          ? [only]
+          : (await client.list()).filter((c) => c.state === "running").map((c) => c.name);
+        const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+        const sample = (name: string) => client.stats(name).catch(() => null);
+        const first = await Promise.all(names.map(sample));
+        await sleep(CPU_SAMPLE_GAP_MS);
+        const second = await Promise.all(names.map(sample));
+        const rows: ServiceUsage[] = [];
+        const failed: string[] = [];
+        names.forEach((name, i) => {
+          const a = first[i];
+          const b = second[i];
+          const latest = b ?? a;
+          if (!latest) {
+            failed.push(name);
+            return;
+          }
+          rows.push({
+            name,
+            memoryBytes: latest.memoryBytes,
+            cpuPercent: a && b ? cpuPercentFromSamples(a, b) : null,
+          });
+        });
+        if (only && rows.length === 0) return fail(`${only}: nicht messbar (läuft der Dienst?)`);
+        return { code: 0, output: formatUsage(rows, failed) };
       }
       case "tabellen":
       case "abfrage": {

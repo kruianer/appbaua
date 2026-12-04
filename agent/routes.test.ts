@@ -71,6 +71,14 @@ describe("inspectRoute — nur Auskünfte, nichts Steuerndes", () => {
     expect(inspectRoute("GET", "/containers/lgt-prod-db/query")).toBeNull();
   });
 
+  it("AC5: kennt die Speicher-Messung eines Dienstes — nur lesend", () => {
+    expect(inspectRoute("GET", "/containers/lgt-prod-db/stats")).toEqual({
+      kind: "stats",
+      id: "lgt-prod-db",
+    });
+    expect(inspectRoute("POST", "/containers/lgt-prod-db/stats")).toBeNull();
+  });
+
   it("kennt keinen Neustart, keinen Befehl und keine einzelne Umgebungsvariable", () => {
     expect(inspectRoute("POST", "/containers/abc/restart")).toBeNull();
     expect(inspectRoute("POST", "/containers/abc/exec")).toBeNull();

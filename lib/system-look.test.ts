@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   createInspectClient,
   formatServices,
+  formatUsage,
   runSystemLook,
   systemLookUrl,
   SYSTEM_LOOK_HINT,
@@ -23,6 +24,7 @@ function fakeClient(overrides: Partial<InspectClient> = {}): InspectClient {
   return {
     list: async () => CONTAINERS,
     logs: async () => "",
+    stats: async () => ({ memoryBytes: 0, cpuTotalUsage: 0, cpuSystemUsage: 0, onlineCpus: 1 }),
     query: async (_s, _sql, database) => ({ database: database ?? "app", output: "" }),
     ...overrides,
   };
@@ -250,5 +252,70 @@ describe("systemblick abfrage / tabellen (req-055 AC4)", () => {
         body: JSON.stringify({ sql: "SELECT 1" }),
       },
     ]);
+  });
+});
+
+describe("systemblick speicher (req-055 AC5)", () => {
+  const MB = 1024 * 1024;
+  // Zwei Messungen je Dienst: erst die erste Runde, dann die zweite.
+  function sampling(perService: Record<string, { mem: number; cpu: [number, number] }>) {
+    const round: Record<string, number> = {};
+    return fakeClient({
+      stats: async (name) => {
+        const spec = perService[name];
+        if (!spec) throw new Error("not running");
+        const i = round[name] ?? 0;
+        round[name] = i + 1;
+        return {
+          memoryBytes: spec.mem,
+          cpuTotalUsage: spec.cpu[i],
+          cpuSystemUsage: i === 0 ? 1_000 : 2_000,
+          onlineCpus: 2,
+        };
+      },
+    });
+  }
+
+  it("AC5: erfährt, wie viel Speicher die laufenden Dienste verbrauchen — größter zuerst", async () => {
+    const client = sampling({
+      "lgt-prod-app": { mem: 300 * MB, cpu: [0, 100] },
+      "lgt-prod-db": { mem: 1200 * MB, cpu: [0, 50] },
+    });
+    const slept: number[] = [];
+    const res = await runSystemLook(["speicher"], {
+      client,
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    expect(res.code).toBe(0);
+    const lines = res.output.split("\n");
+    expect(lines[0]).toBe("Speicher der Dienste, zusammen 1500 MB:");
+    expect(lines[1]).toMatch(/^lgt-prod-db\s+1200 MB\s+CPU 10\.0 %$/);
+    expect(lines[2]).toMatch(/^lgt-prod-app\s+300 MB\s+CPU 20\.0 %$/);
+    // Der beendete Dienst (knipsa-dev-app) wird gar nicht erst gemessen.
+    expect(res.output).not.toContain("knipsa-dev-app");
+    // Zwei Messungen im Abstand — eine allein ergibt keine CPU-Last.
+    expect(slept).toEqual([1000]);
+  });
+
+  it("misst auf Wunsch nur einen Dienst", async () => {
+    const client = sampling({ "lgt-prod-db": { mem: 64 * MB, cpu: [0, 0] } });
+    const res = await runSystemLook(["speicher", "lgt-prod-db"], { client, sleep: async () => {} });
+    expect(res.output).toContain("lgt-prod-db");
+    expect(res.output).toContain("64 MB");
+    expect(res.output).not.toContain("lgt-prod-app");
+  });
+
+  it("nennt Dienste, die sich nicht messen ließen, statt sie zu verschweigen", () => {
+    expect(formatUsage([{ name: "a", memoryBytes: MB, cpuPercent: null }], ["b"])).toBe(
+      "Speicher der Dienste, zusammen 1 MB:\na      1 MB  CPU ?\nnicht messbar: b",
+    );
+  });
+
+  it("ein einzelner Dienst, der nicht messbar ist, ist ein Fehler", async () => {
+    const res = await runSystemLook(["speicher", "weg"], { client: sampling({}), sleep: async () => {} });
+    expect(res.code).toBe(1);
+    expect(res.output).toMatch(/weg: nicht messbar/);
   });
 });

@@ -123,3 +123,11 @@ describe("handleInspect — Abfrage (AC4)", () => {
     ).rejects.toThrow(/gibtsnicht/);
   });
 });
+
+describe("handleInspect — Speicher (AC5)", () => {
+  it("AC5: gibt die Momentaufnahme eines Dienstes heraus", async () => {
+    const sample = { memoryBytes: 42, cpuTotalUsage: 1, cpuSystemUsage: 2, onlineCpus: 4 };
+    const docker = fakeDocker({ stats: async () => sample });
+    expect(await handleInspect(docker, { kind: "stats", id: "a" }, { tail: null })).toEqual(sample);
+  });
+});
