@@ -27,6 +27,7 @@ import type {
   NetworkAbortCounts,
   NetworkAbortStore,
 } from "./network-abort-store";
+import type { IdeaMentions, IdeaReminderStore } from "./idea-reminder-store";
 import {
   type HeartbeatStatus,
   EMPTY_HEARTBEAT_STATUS,
@@ -529,6 +530,26 @@ export function createPgNetworkAbortStore(): NetworkAbortStore {
         `INSERT INTO network_abort_counts (id, counts) VALUES ('worker', $1)
          ON CONFLICT (id) DO UPDATE SET counts = EXCLUDED.counts`,
         [JSON.stringify(counts)],
+      );
+    },
+  };
+}
+
+export function createPgIdeaReminderStore(): IdeaReminderStore {
+  return {
+    async get(): Promise<IdeaMentions> {
+      await ensureSchema();
+      const res = await getPool().query<{ mentions: IdeaMentions }>(
+        "SELECT mentions FROM idea_mentions WHERE id = 'worker'",
+      );
+      return res.rows[0]?.mentions ?? {};
+    },
+    async set(mentions: IdeaMentions): Promise<void> {
+      await ensureSchema();
+      await getPool().query(
+        `INSERT INTO idea_mentions (id, mentions) VALUES ('worker', $1)
+         ON CONFLICT (id) DO UPDATE SET mentions = EXCLUDED.mentions`,
+        [JSON.stringify(mentions)],
       );
     },
   };

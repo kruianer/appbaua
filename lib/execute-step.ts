@@ -55,6 +55,7 @@ import {
 } from "./test-gate";
 import { giveUpNote, nextRepair } from "./repair-loop";
 import {
+  type LastMentioned,
   type OpenIdea,
   ideaReminder,
   parseIdea,
@@ -106,6 +107,11 @@ import {
   getNetworkAbortStore,
   type NetworkAbortCounts,
 } from "./network-abort-store";
+import {
+  type IdeaMentions,
+  getIdeaReminderStore,
+  ideaMentionKey,
+} from "./idea-reminder-store";
 
 // Orchestrates one real execution step (req-006). Returns a decision the loop
 // logs. "skip" means no log entry (nothing to do); "success"/"error" produce a
@@ -271,6 +277,10 @@ export type ExecuteDeps = {
   getNetworkAbortCounts: () => Promise<NetworkAbortCounts>;
   /** Persist the network-abort counter (req-038) — must survive a restart. */
   setNetworkAbortCounts: (counts: NetworkAbortCounts) => Promise<void>;
+  /** When each idea was last named in a reminder (req-057) — outside the repo. */
+  getIdeaMentions: () => Promise<IdeaMentions>;
+  /** Remember which ideas this reminder named (req-057). */
+  setIdeaMentions: (mentions: IdeaMentions) => Promise<void>;
   now: () => Date;
   token: string | undefined;
 };
@@ -313,11 +323,13 @@ async function keepStages(
 /**
  * The Verlauf addition reminding of open ideas older than 30 days (req-057),
  * or "" when there is none. Reads the ideas' own frontmatter for their age —
- * never the file date — and touches nothing in the repo.
+ * never the file date — and touches nothing in the repo. Which ideas it names
+ * is remembered outside the repo, so each of them rests for 30 days.
  */
 async function remindOfOldIdeas(
   d: ExecuteDeps,
   dir: string,
+  repoName: string,
   ideaDir: string,
   files: string[],
 ): Promise<string> {
@@ -326,8 +338,22 @@ async function remindOfOldIdeas(
     const content = await d.readRepoFile(dir, `${ideaDir}/${file}`).catch(() => null);
     if (content) ideas.push(parseIdea(file, content));
   }
-  const reminder = ideaReminder(ideas, d.now());
-  return reminder ? ` — ${reminderText(reminder)}` : "";
+  const now = d.now();
+  const mentions = await d.getIdeaMentions().catch((): IdeaMentions => ({}));
+  const lastMentioned: LastMentioned = {};
+  for (const idea of ideas) {
+    const at = mentions[ideaMentionKey(repoName, idea.file)];
+    if (at) lastMentioned[idea.file] = at;
+  }
+  const reminder = ideaReminder(ideas, now, lastMentioned);
+  if (!reminder) return "";
+  const next: IdeaMentions = { ...mentions };
+  for (const idea of reminder.named) {
+    next[ideaMentionKey(repoName, idea.file)] = now.toISOString();
+  }
+  // Failing to remember costs a repeat tomorrow, not today's reminder.
+  await d.setIdeaMentions(next).catch(() => {});
+  return ` — ${reminderText(reminder)}`;
 }
 
 const defaultDeps = (): ExecuteDeps => ({
@@ -350,6 +376,8 @@ const defaultDeps = (): ExecuteDeps => ({
   setCurrentModel,
   getNetworkAbortCounts: () => getNetworkAbortStore().get(),
   setNetworkAbortCounts: (counts) => getNetworkAbortStore().set(counts),
+  getIdeaMentions: () => getIdeaReminderStore().get(),
+  setIdeaMentions: (mentions) => getIdeaReminderStore().set(mentions),
   now: () => new Date(),
   token: process.env.GITHUB_TOKEN,
 });
@@ -708,9 +736,13 @@ async function runStep(
     // The reminder of ideas left lying (req-057) rides along in this very
     // entry — no run of its own. It only reads; a reminder that cannot be put
     // together costs the reminder and never the proposal.
-    const reminder = await remindOfOldIdeas(d, dir, src.base, ideasAfter).catch(
-      () => "",
-    );
+    const reminder = await remindOfOldIdeas(
+      d,
+      dir,
+      repo.name,
+      src.base,
+      ideasAfter,
+    ).catch(() => "");
     return {
       kind: "success",
       message: `Neue Idee: ${created.join(", ")} — ${pushed.detail}${reminder}`,

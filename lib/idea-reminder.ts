@@ -70,18 +70,42 @@ export function daysBetween(from: Date, to: Date): number {
 }
 
 /**
- * Which ideas to remind of, or null when there is nothing to say. Due is every
- * open idea older than REMINDER_AGE_DAYS; the oldest REMINDER_NAMED of those
- * are named, and `total` counts all of them.
+ * When each idea of a repo was last named in a reminder: file name -> ISO
+ * timestamp. Kept by the worker (see idea-reminder-store.ts), never in the
+ * repo — reminding must not touch the repo.
  */
-export function ideaReminder(ideas: OpenIdea[], now: Date): Reminder | null {
+export type LastMentioned = Record<string, string>;
+
+/** Was this idea named within the last REMINDER_AGE_DAYS days? */
+function recentlyMentioned(iso: string | undefined, now: Date): boolean {
+  if (!iso) return false;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return false;
+  return daysBetween(at, now) < REMINDER_AGE_DAYS;
+}
+
+/**
+ * Which ideas to remind of, or null when there is nothing to say. Due is every
+ * open idea older than REMINDER_AGE_DAYS, and `total` counts all of them. Of
+ * those, an idea named within the last REMINDER_AGE_DAYS days rests; the
+ * oldest REMINDER_NAMED of the rest are named. With nothing left to name there
+ * is no reminder — a bare number would only repeat yesterday's entry.
+ */
+export function ideaReminder(
+  ideas: OpenIdea[],
+  now: Date,
+  lastMentioned: LastMentioned = {},
+): Reminder | null {
   const due = ideas
     .filter((i): i is OpenIdea & { date: Date } => i.date !== null)
     .map((i) => ({ file: i.file, title: i.title, ageDays: daysBetween(i.date, now) }))
     .filter((i) => i.ageDays > REMINDER_AGE_DAYS)
     .sort((a, b) => b.ageDays - a.ageDays || a.file.localeCompare(b.file));
-  if (due.length === 0) return null;
-  return { named: due.slice(0, REMINDER_NAMED), total: due.length };
+  const named = due
+    .filter((i) => !recentlyMentioned(lastMentioned[i.file], now))
+    .slice(0, REMINDER_NAMED);
+  if (named.length === 0) return null;
+  return { named, total: due.length };
 }
 
 /** The reminder as it reads in the Verlauf entry. */
@@ -93,6 +117,6 @@ export function reminderText(r: Reminder): string {
   const names = r.named
     .map((i) => `„${i.title}“ (${i.file}, ${i.ageDays} Tage alt)`)
     .join(", ");
-  const lead = r.named.length < r.total ? "die ältesten" : "nämlich";
+  const lead = r.named.length < r.total ? "darunter" : "nämlich";
   return `${REMINDER_LABEL}: ${count} — ${lead}: ${names}`;
 }

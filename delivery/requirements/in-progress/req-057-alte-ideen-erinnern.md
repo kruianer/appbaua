@@ -37,10 +37,10 @@ Entscheidung trifft der Betreiber im Repo.
       then steht bei jeder, wie alt sie ist.
 - [x] Given in einem Repo sind 12 Ideen älter als 30 Tage, when der
       Worker erinnert, then nennt er drei mit Namen und die Zahl 12.
-- [ ] Given eine Idee wurde heute im Verlauf genannt, when der Worker
+- [x] Given eine Idee wurde heute im Verlauf genannt, when der Worker
       morgen erneut eine Idee vorschlägt, then wird sie NICHT erneut
       genannt.
-- [ ] Given eine Idee wurde vor 31 Tagen genannt und ist noch offen,
+- [x] Given eine Idee wurde vor 31 Tagen genannt und ist noch offen,
       when der Worker eine Idee vorschlägt, then wird sie wieder
       genannt.
 - [x] Given alle offenen Ideen eines Repos sind jünger als 30 Tage,

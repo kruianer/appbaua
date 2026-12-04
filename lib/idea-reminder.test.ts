@@ -100,3 +100,40 @@ describe("ideaReminder (req-057)", () => {
     expect(text).toContain("1 offene Idee liegt");
   });
 });
+
+describe("ideaReminder — named ideas rest for 30 days (req-057)", () => {
+  const at = (daysAgo: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, 9).toISOString();
+
+  it("AC: an idea named yesterday is not named again", () => {
+    const r = ideaReminder([idea("a.md", 40), idea("b.md", 50)], now, { "b.md": at(1) });
+    expect(r?.named.map((i) => i.file)).toEqual(["a.md"]);
+    expect(r?.total).toBe(2);
+  });
+
+  it("AC: an idea named 31 days ago is named again", () => {
+    const r = ideaReminder([idea("a.md", 80)], now, { "a.md": at(31) });
+    expect(r?.named.map((i) => i.file)).toEqual(["a.md"]);
+  });
+
+  it("rests exactly 30 days: day 29 still quiet, day 30 back", () => {
+    expect(ideaReminder([idea("a.md", 80)], now, { "a.md": at(29) })).toBeNull();
+    expect(ideaReminder([idea("a.md", 80)], now, { "a.md": at(30) })).not.toBeNull();
+  });
+
+  it("a resting idea makes room for the next-oldest one", () => {
+    const ideas = [idea("a.md", 90), idea("b.md", 80), idea("c.md", 70), idea("d.md", 60)];
+    const r = ideaReminder(ideas, now, { "a.md": at(2) });
+    expect(r?.named.map((i) => i.file)).toEqual(["b.md", "c.md", "d.md"]);
+    expect(r?.total).toBe(4);
+    expect(reminderText(r!)).toContain("darunter");
+  });
+
+  it("all due ideas resting -> no reminder", () => {
+    expect(ideaReminder([idea("a.md", 90)], now, { "a.md": at(0) })).toBeNull();
+  });
+
+  it("an unreadable timestamp does not silence an idea", () => {
+    expect(ideaReminder([idea("a.md", 90)], now, { "a.md": "kaputt" })).not.toBeNull();
+  });
+});

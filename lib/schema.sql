@@ -159,6 +159,15 @@ CREATE TABLE IF NOT EXISTS network_abort_counts (
   counts JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
+-- When each open idea was last named in a reminder (req-057). Single row
+-- keyed "worker", one JSON blob mapping "<repo>::<idea file>" -> ISO
+-- timestamp. A named idea rests for 30 days, longer than the run log a step
+-- sees, so this has to be kept on its own; never in the target repo.
+CREATE TABLE IF NOT EXISTS idea_mentions (
+  id       TEXT PRIMARY KEY,
+  mentions JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
 -- Passkey authentication (req-023). Person ≠ operator context: a user signs
 -- in with a passkey; the app itself is worked in a single operator's context
 -- (n:m-capable in shape, not built out — one operator, one-or-more users).

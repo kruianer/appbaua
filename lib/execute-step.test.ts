@@ -39,6 +39,7 @@ import {
   networkAbortKey,
 } from "./network-abort";
 import type { NetworkAbortCounts } from "./network-abort-store";
+import type { IdeaMentions } from "./idea-reminder-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
 import {
@@ -146,6 +147,20 @@ function networkAbortCountsFake(initial: NetworkAbortCounts = {}) {
   };
 }
 
+/**
+ * In-memory fake for "when was this idea last named" (req-057), so a test can
+ * run the Ideen task on several days in a row against the same memory.
+ */
+function ideaMentionsFake(initial: IdeaMentions = {}) {
+  let mentions = { ...initial };
+  return {
+    get: vi.fn(async () => ({ ...mentions })),
+    set: vi.fn(async (next: IdeaMentions) => {
+      mentions = { ...next };
+    }),
+  };
+}
+
 function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
   return {
     token: "tok",
@@ -175,6 +190,10 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     ...(() => {
       const fake = networkAbortCountsFake();
       return { getNetworkAbortCounts: fake.get, setNetworkAbortCounts: fake.set };
+    })(),
+    ...(() => {
+      const fake = ideaMentionsFake();
+      return { getIdeaMentions: fake.get, setIdeaMentions: fake.set };
     })(),
     ...over,
   };
@@ -1652,6 +1671,75 @@ describe("executeStep — Erinnerung an alte Ideen (req-057)", () => {
     );
     if (d.kind !== "success") throw new Error(d.kind);
     expect(d.message).not.toContain("Erinnerung");
+  });
+
+  /** The same repo on another day, sharing one memory of what was named. */
+  function onDay(day: Date, mentions: ReturnType<typeof ideaMentionsFake>) {
+    return deps({
+      ...repoWithIdeas(OLD),
+      now: () => day,
+      getIdeaMentions: mentions.get,
+      setIdeaMentions: mentions.set,
+    });
+  }
+
+  it("AC: an idea named today is NOT named again tomorrow", async () => {
+    const mentions = ideaMentionsFake();
+    const today = await executeStep(repo, ideen, [], onDay(now, mentions));
+    if (today.kind !== "success") throw new Error(today.kind);
+    expect(today.message).toContain("„CSV-Export“");
+
+    const tomorrow = new Date(2026, 6, 25, 15, 0);
+    const next = await executeStep(repo, ideen, [], onDay(tomorrow, mentions));
+    if (next.kind !== "success") throw new Error(next.kind);
+    expect(next.message).not.toContain("Erinnerung");
+    expect(next.message).not.toContain("CSV-Export");
+  });
+
+  it("AC: an idea named 31 days ago and still open is named again", async () => {
+    const mentions = ideaMentionsFake({
+      "appbaua::csv-export.md": new Date(2026, 5, 23, 15, 0).toISOString(), // 31 Tage
+      "appbaua::dark-mode.md": new Date(2026, 6, 20, 15, 0).toISOString(), // 4 Tage
+    });
+    const d = await executeStep(repo, ideen, [], onDay(now, mentions));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("„CSV-Export“ (csv-export.md, 84 Tage alt)");
+    expect(d.message).not.toContain("Dark Mode");
+    expect(d.message).toContain("„Volltextsuche“");
+    // The count still says how many are due, resting ones included.
+    expect(d.message).toContain("3 offene Ideen liegen länger als 30 Tage");
+  });
+
+  it("remembers what it named, per repo, with today's date", async () => {
+    const mentions = ideaMentionsFake();
+    await executeStep(repo, ideen, [], onDay(now, mentions));
+    const saved = mentions.set.mock.calls.at(-1)![0];
+    expect(Object.keys(saved).sort()).toEqual([
+      "appbaua::csv-export.md",
+      "appbaua::dark-mode.md",
+      "appbaua::suche.md",
+    ]);
+    expect(saved["appbaua::csv-export.md"]).toBe(now.toISOString());
+  });
+
+  it("a memory that cannot be read or written costs no proposal", async () => {
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps({
+        ...repoWithIdeas(OLD),
+        getIdeaMentions: vi.fn(async () => {
+          throw new Error("db weg");
+        }),
+        setIdeaMentions: vi.fn(async () => {
+          throw new Error("db weg");
+        }),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("„CSV-Export“");
   });
 
   it("no reminder when no new idea was proposed", async () => {
