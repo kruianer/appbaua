@@ -11,6 +11,7 @@ import {
   DEFAULT_WORKER_STATE,
   normalizeMaxParallel,
 } from "./worker-state";
+import { normalizeRunTimeout } from "./run-timeout";
 import {
   type NewRunLogEntry,
   type RunLogEntry,
@@ -244,23 +245,30 @@ export function createPgWorkerStore(): WorkerStateStore {
   return {
     async get(): Promise<WorkerState> {
       await ensureSchema();
-      const res = await getPool().query<{ enabled: boolean; max_parallel: number | null }>(
-        "SELECT enabled, max_parallel FROM worker_state WHERE id = 'worker'",
+      const res = await getPool().query<{
+        enabled: boolean;
+        max_parallel: number | null;
+        run_timeout_minutes: number | null;
+      }>(
+        "SELECT enabled, max_parallel, run_timeout_minutes FROM worker_state WHERE id = 'worker'",
       );
       if (res.rows.length === 0) return { ...DEFAULT_WORKER_STATE }; // default on
       return {
         enabled: res.rows[0].enabled,
         maxParallel: normalizeMaxParallel(res.rows[0].max_parallel),
+        runTimeoutMinutes: normalizeRunTimeout(res.rows[0].run_timeout_minutes),
       };
     },
     async set(state: WorkerState): Promise<WorkerState> {
       await ensureSchema();
       await getPool().query(
-        `INSERT INTO worker_state (id, enabled, max_parallel) VALUES ('worker', $1, $2)
+        `INSERT INTO worker_state (id, enabled, max_parallel, run_timeout_minutes)
+         VALUES ('worker', $1, $2, $3)
          ON CONFLICT (id) DO UPDATE SET
            enabled = EXCLUDED.enabled,
-           max_parallel = EXCLUDED.max_parallel`,
-        [state.enabled, state.maxParallel],
+           max_parallel = EXCLUDED.max_parallel,
+           run_timeout_minutes = EXCLUDED.run_timeout_minutes`,
+        [state.enabled, state.maxParallel, state.runTimeoutMinutes],
       );
       return state;
     },

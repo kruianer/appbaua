@@ -237,3 +237,13 @@ describe("Einstellungen — Backup-Codes neu erzeugen (req-031)", () => {
     ).toBeInTheDocument();
   });
 });
+
+// req-063 AC1: das Zeitlimit eines Laufs steht in den Einstellungen.
+describe("Einstellungen — Zeitlimit eines Laufs", () => {
+  it("zeigt das Zeitlimit als änderbares Feld", async () => {
+    render(<Settings />);
+    expect(screen.getByText("Zeitlimit eines Laufs")).toBeInTheDocument();
+    expect(screen.getByLabelText("Zeitlimit")).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Speichern" })).toBeInTheDocument();
+  });
+});

@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS worker_state (
 -- 1 = strictly one after the other, as before.
 ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL DEFAULT 1;
 
+-- Added with req-063: how long one Claude run may last, in minutes (10..720).
+-- Default four hours; a row from before simply gets the default.
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS run_timeout_minutes INTEGER NOT NULL DEFAULT 240;
+
 -- Worker run log (req-004). One row per executed step or "nichts zu tun".
 -- status: 'success' | 'error' | 'idle'. repo/task_type null for idle rows.
 -- Retention (>1 year OR >1M rows, oldest first) is enforced on write.

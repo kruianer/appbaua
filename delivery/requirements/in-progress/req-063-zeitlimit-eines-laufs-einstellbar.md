@@ -34,12 +34,12 @@ Woran ein Lauf gescheitert ist, bleibt im Verlauf erkennbar wie bisher
 
 # Acceptance Criteria
 
-- [ ] Given ich öffne die Einstellungen, when ich nach dem Zeitlimit
+- [x] Given ich öffne die Einstellungen, when ich nach dem Zeitlimit
       eines Laufs sehe, then kann ich es dort ändern.
-- [ ] Given appbaua wurde neu aufgesetzt und ich habe nichts
+- [x] Given appbaua wurde neu aufgesetzt und ich habe nichts
       eingestellt, when ich das Zeitlimit ansehe, then steht dort
       4 Stunden.
-- [ ] Given das Zeitlimit stand bisher auf 2 Stunden aus einer
+- [x] Given das Zeitlimit stand bisher auf 2 Stunden aus einer
       früheren Fassung, when ich nach der Umstellung nachsehe, then
       steht dort 4 Stunden.
 - [ ] Given ich setze das Zeitlimit auf 6 Stunden, when ein Lauf
@@ -48,17 +48,17 @@ Woran ein Lauf gescheitert ist, bleibt im Verlauf erkennbar wie bisher
 - [ ] Given ich setze das Zeitlimit auf 6 Stunden, when ich im Chat
       eine Frage stelle, then gilt für diesen Lauf ebenfalls
       6 Stunden.
-- [ ] Given ich trage als Zeitlimit 0 ein, when ich speichere, then
+- [x] Given ich trage als Zeitlimit 0 ein, when ich speichere, then
       wird der Wert abgelehnt, der bisherige bleibt stehen, und ich
       sehe einen Hinweis.
-- [ ] Given ich trage als Zeitlimit 500 Stunden ein, when ich
+- [x] Given ich trage als Zeitlimit 500 Stunden ein, when ich
       speichere, then wird der Wert abgelehnt, der bisherige bleibt
       stehen, und ich sehe einen Hinweis.
-- [ ] Given ich lasse das Feld leer, when ich speichere, then wird der
+- [x] Given ich lasse das Feld leer, when ich speichere, then wird der
       Wert abgelehnt und der bisherige bleibt stehen.
-- [ ] Given ich trage 10 Minuten ein, when ich speichere, then wird
+- [x] Given ich trage 10 Minuten ein, when ich speichere, then wird
       der Wert übernommen.
-- [ ] Given ich trage 12 Stunden ein, when ich speichere, then wird
+- [x] Given ich trage 12 Stunden ein, when ich speichere, then wird
       der Wert übernommen.
 - [ ] Given ein Lauf läuft gerade mit dem alten Limit, when ich das
       Limit ändere, then wird dieser Lauf NICHT abgebrochen und
@@ -66,7 +66,7 @@ Woran ein Lauf gescheitert ist, bleibt im Verlauf erkennbar wie bisher
 - [ ] Given ein Lauf ist an der Zeitgrenze gescheitert, when ich den
       Verlauf lese, then erkenne ich die Zeitüberschreitung als Grund
       und welche Grenze dabei galt.
-- [ ] Given ich habe das Limit geändert, when ich appbaua neu starte,
+- [x] Given ich habe das Limit geändert, when ich appbaua neu starte,
       then gilt der geänderte Wert weiter.
 
 # Constraints
