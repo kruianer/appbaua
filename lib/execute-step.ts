@@ -1,3 +1,4 @@
+import { runBusinessRequirements } from "./business-requirements-step";
 import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
@@ -21,6 +22,7 @@ import {
 import {
   NO_CHANGES_DETAIL,
   commitAndPush,
+  commitLocal,
   discardChanges,
   pushStages,
   headCommit,
@@ -269,6 +271,8 @@ export type ExecuteDeps = {
   listReady: typeof listReady;
   runClaude: typeof runClaude;
   commitAndPush: typeof commitAndPush;
+  /** Commit without pushing — one per finished draft (req-060). */
+  commitLocal: typeof commitLocal;
   moveMd: typeof moveMd;
   /** Drop what a failed run left in the working copy (bug-002). */
   discardChanges: typeof discardChanges;
@@ -394,6 +398,7 @@ const defaultDeps = (): ExecuteDeps => ({
   listReady,
   runClaude,
   commitAndPush,
+  commitLocal,
   moveMd,
   discardChanges,
   pushStages,
@@ -672,6 +677,12 @@ async function runStep(
     await outputWrites;
     return res;
   };
+  // The Business Requirements task (req-060) runs Claude once per Business
+  // Requirement and decides itself which ones are due — its own loop, below.
+  if (src.kind === "business-requirements") {
+    return runBusinessRequirements({ d, dir, branch, token, claude });
+  }
+
   const outcome = await claude(prompt);
 
   if (!outcome.ok) {

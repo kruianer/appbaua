@@ -4,6 +4,12 @@ import { SECURITY_OK_MESSAGE } from "./security-report";
 import { RELEASE_INFO_MARKER } from "./release-info";
 import { SYSTEM_LOOK_HINT, systemLookUrl } from "./system-look";
 import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
+import {
+  BR_AGAINST_VISION_MARKER,
+  BR_ALREADY_BUILT_MARKER,
+  BR_DOC_FIELD,
+  BR_KEY_FIELD,
+} from "./business-requirements";
 import { DEV_PROOF_MARKER, RUNTIME_MARKER } from "./dev-proof";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
@@ -395,6 +401,68 @@ export function ideaReleasePrompt(paths: {
     `Ändere sonst NICHTS in diesem Repo — kein Code, keine andere Datei.`,
     `Committe/pushe NICHT selbst. Arbeite vollständig autonom; frage nichts.`,
   ].join(" ");
+}
+
+/**
+ * The prompt for ONE Business Requirement of the "Business Requirements" task
+ * (req-060). The worker has already cut the document into BRs and picked this
+ * one; Claude only writes its draft(s). The BR text travels inside the prompt,
+ * so Claude does not have to find it again — and cannot drift to a neighbour.
+ * Assumptions, splitting, the already-built and the vision are named here,
+ * because this prompt is the only place that can ask for them.
+ */
+export function businessRequirementPrompt(args: {
+  docPath: string;
+  key: string;
+  text: string;
+  draftDir: string;
+  doneRequirementsDir: string;
+  visionFile: string;
+}): string {
+  return [
+    `Schreibe aus dem Business Requirement "${args.key}" des Dokuments`,
+    `${args.docPath} einen Requirement-Entwurf. Das Business Requirement lautet:`,
+    ``,
+    `<<<`,
+    args.text,
+    `>>>`,
+    ``,
+    [
+      `Lies dazu ${args.visionFile} (einschließlich ihrer Nicht-Ziele), die bereits`,
+      `umgesetzten Requirements in ${args.doneRequirementsDir}/, den Code und die`,
+      `CLAUDE.md dieses Repos. Das Business Requirement beschreibt, WAS die App tun`,
+      `soll — der Entwurf legt das prüfbare Verhalten fest und grenzt es ab.`,
+      `Lege den Entwurf als neue .md-Datei direkt in ${args.draftDir}/ ab (NICHT in`,
+      `ready/ — er wartet dort auf die Freigabe des Betreibers), in genau derselben`,
+      `Form wie ein von Hand geschriebenes Requirement: Frontmatter (id, title, app,`,
+      `area, priority, created, ${BR_DOC_FIELD}, ${BR_KEY_FIELD}), danach die`,
+      `Abschnitte "# Goal (Why)", "# Function (What)", "# Acceptance Criteria" (als`,
+      `Given/when/then-Kästchen "- [ ] ..." — mindestens eines, sonst ist es kein`,
+      `Requirement), "# Out of Scope", "# Annahmen" und "# Herkunft" mit dem Satz`,
+      `"Business Requirement \"${args.key}\" aus \`${args.docPath}\`.".`,
+      `Frage nicht nach: Wo das Business Requirement eine Frage offen lässt, triff`,
+      `die beste Annahme im Sinne der Vision und schreibe JEDE solche Annahme in den`,
+      `Abschnitt "# Annahmen", jede als eigenen Punkt, der mit "Annahme:" beginnt —`,
+      `der Betreiber muss sie beim Durchsehen als Annahme erkennen. Gibt es keine,`,
+      `steht dort "Keine — das Business Requirement lässt keine Frage offen.".`,
+      `Die id ist die nächste freie req-NNN-Nummer über ALLE Unterordner von`,
+      `delivery/requirements/ hinweg (draft, ready, in-progress, done, failed); der`,
+      `Dateiname ist req-NNN-<slug>.md.`,
+      `Enthält das Business Requirement mehrere Funktionen, die sich unabhängig`,
+      `voneinander abnehmen lassen, schreibe für jede einen eigenen Entwurf (jeweils`,
+      `mit eigener Nummer und denselben Herkunftsangaben). Fasse es NICHT mit`,
+      `anderen Business Requirements zusammen.`,
+      `Ist das, was das Business Requirement beschreibt, in diesem Repo bereits`,
+      `gebaut, schreibe KEINEN Entwurf und antworte mit einer Zeile`,
+      `"${BR_ALREADY_BUILT_MARKER} <Grund, mit dem Requirement oder der Stelle im Code>".`,
+      `Widerspricht es der Vision, schreibe den Entwurf TROTZDEM, benenne den`,
+      `Widerspruch darin unter "# Annahmen" und antworte zusätzlich mit einer Zeile`,
+      `"${BR_AGAINST_VISION_MARKER} <worin der Widerspruch besteht>".`,
+      `Ändere das Business-Requirements-Dokument NICHT, und ändere sonst NICHTS in`,
+      `diesem Repo — kein Code, keine andere Datei. Committe/pushe NICHT selbst.`,
+      `Arbeite vollständig autonom; frage nichts.`,
+    ].join(" "),
+  ].join("\n");
 }
 
 /**

@@ -41,52 +41,52 @@ nichts mehr.
 
 # Acceptance Criteria
 
-- [ ] Given ein Business-Requirements-Dokument mit 208 Business
+- [x] Given ein Business-Requirements-Dokument mit 208 Business
       Requirements liegt im Repo und keines ist bearbeitet, when der
       Worker den Task ausführt, then entstehen 10 Requirement-Entwürfe.
-- [ ] Given ein Requirement-Entwurf ist entstanden, when ich ihn lese,
+- [x] Given ein Requirement-Entwurf ist entstanden, when ich ihn lese,
       then hat er Abnahmekriterien.
-- [ ] Given ein Requirement-Entwurf ist entstanden, when ich ihn lese,
+- [x] Given ein Requirement-Entwurf ist entstanden, when ich ihn lese,
       then steht darin, aus welchem Business Requirement er stammt.
-- [ ] Given ein Requirement-Entwurf ist entstanden, when ich ins Repo
+- [x] Given ein Requirement-Entwurf ist entstanden, when ich ins Repo
       sehe, then liegt er dort, wo er auf meine Freigabe wartet.
-- [ ] Given der Worker hat beim Schreiben eines Entwurfs eine Annahme
+- [x] Given der Worker hat beim Schreiben eines Entwurfs eine Annahme
       getroffen, weil das Business Requirement die Frage offen lässt,
       when ich den Entwurf lese, then ist diese Annahme als solche
       erkennbar.
-- [ ] Given 10 Business Requirements sind bearbeitet und 198 offen,
+- [x] Given 10 Business Requirements sind bearbeitet und 198 offen,
       when der Worker den Task das nächste Mal ausführt, then
       bearbeitet er das elfte bis zwanzigste und KEIN bereits
       bearbeitetes erneut.
-- [ ] Given ein Lauf endete vorzeitig, nachdem er 4 von 10 Entwürfen
+- [x] Given ein Lauf endete vorzeitig, nachdem er 4 von 10 Entwürfen
       geschrieben hatte, when der Worker den Task das nächste Mal
       ausführt, then bleiben diese 4 erhalten und er setzt beim
       fünften unbearbeiteten fort.
-- [ ] Given ein Lauf ist beendet, when ich den Verlauf lese, then
+- [x] Given ein Lauf ist beendet, when ich den Verlauf lese, then
       erkenne ich, wie viele Entwürfe entstanden sind und wie viele
       Business Requirements noch offen sind.
-- [ ] Given ein Business Requirement beschreibt etwas, das in diesem
+- [x] Given ein Business Requirement beschreibt etwas, das in diesem
       Repo bereits gebaut ist, when der Worker es bearbeitet, then
       entsteht KEIN Entwurf und der Verlauf sagt warum.
-- [ ] Given ein Business Requirement widerspricht der Vision des Repos,
+- [x] Given ein Business Requirement widerspricht der Vision des Repos,
       when der Worker es bearbeitet, then entsteht ein Entwurf UND der
       Verlauf nennt den Widerspruch.
-- [ ] Given ein Business Requirement enthält mehrere voneinander
+- [x] Given ein Business Requirement enthält mehrere voneinander
       unabhängig abnehmbare Funktionen, when der Worker es bearbeitet,
       then entstehen mehrere Entwürfe, die alle auf dasselbe Business
       Requirement verweisen.
-- [ ] Given alle Business Requirements des Dokuments sind bearbeitet,
+- [x] Given alle Business Requirements des Dokuments sind bearbeitet,
       when der Worker den Task ausführt, then entsteht KEIN Entwurf.
-- [ ] Given im Repo liegt kein Business-Requirements-Dokument, when der
+- [x] Given im Repo liegt kein Business-Requirements-Dokument, when der
       Worker den Task ausführt, then entsteht KEIN Entwurf und KEIN
       Fehler.
 - [ ] Given die Umsetzung ist fertig, when ich ins Repo sehe, then
       existiert der Ordner für Business-Requirements-Dokumente und es
       steht beschrieben, wie ein Dokument darin abgelegt wird.
-- [ ] Given im Repo liegen zwei Business-Requirements-Dokumente, when
+- [x] Given im Repo liegen zwei Business-Requirements-Dokumente, when
       der Worker den Task ausführt, then arbeitet er sie in einer
       festen, nachvollziehbaren Reihenfolge ab.
-- [ ] Given der Task hat sein Wochenkontingent aufgebraucht, when der
+- [x] Given der Task hat sein Wochenkontingent aufgebraucht, when der
       Worker das Repo an die Reihe nimmt, then entsteht KEIN Entwurf
       und die Arbeit an Bugs und Requirements dieses Repos läuft
       unverändert weiter.

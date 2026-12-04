@@ -1,5 +1,10 @@
 import type { Repo } from "./repos";
-import { SELF_ASSIGN_TASK_ID, type TaskType } from "./task-types";
+import {
+  BUSINESS_REQUIREMENTS_TASK_ID,
+  SELF_ASSIGN_TASK_ID,
+  type TaskType,
+} from "./task-types";
+import { BUSINESS_REQUIREMENTS_WEEKLY_RUNS } from "./business-requirements";
 import type { RunLogEntry } from "./run-log";
 import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
@@ -246,6 +251,21 @@ export async function runOnce(
         startOfWeek(deps.now()).toISOString(),
       );
       if (isBudgetExhausted(step.repo.weeklyBudget, usedThisWeek)) {
+        continue;
+      }
+    }
+
+    // req-060: the Business Requirements task has a weekly quota of its OWN —
+    // counted on its own successes, never on the Bugs+Requirements budget
+    // above, and never counted against it. Used up, the step is skipped
+    // silently; this repo's bugs and requirements carry on unchanged.
+    if (step.taskType.id === BUSINESS_REQUIREMENTS_TASK_ID) {
+      const usedThisWeek = await log.countSuccessSince(
+        step.repo.name,
+        [step.taskType.label],
+        startOfWeek(deps.now()).toISOString(),
+      );
+      if (isBudgetExhausted(BUSINESS_REQUIREMENTS_WEEKLY_RUNS, usedThisWeek)) {
         continue;
       }
     }

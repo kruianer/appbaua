@@ -31,6 +31,7 @@ import { RECURRING_MD, mdLabel } from "./run-log";
 import type { Repo } from "./repos";
 import { executeStep, type ExecuteDeps, type StepDecision } from "./execute-step";
 import { BUDGET_TASK_LABELS } from "./budget";
+import { BUSINESS_REQUIREMENTS_WEEKLY_RUNS } from "./business-requirements";
 
 const WED_18 = new Date(2026, 6, 22, 18, 0, 0);
 
@@ -939,6 +940,87 @@ describe("worker loop — Wochenbudget je Repo (req-044)", () => {
     const done = await runOnce({ n: 0 }, deps()); // Bugs noch gar nicht abgearbeitet
 
     expect(done.succeeded).toBe(1); // der Bug lief trotzdem — Budget war noch frei
+  });
+});
+
+describe("worker loop — Wochenkontingent der Business Requirements (req-060)", () => {
+  async function seedSuccess(repoName: string, taskLabel: string, at: Date) {
+    await logStore.append({
+      startedAt: at.toISOString(),
+      endedAt: at.toISOString(),
+      repo: repoName,
+      taskType: taskLabel,
+      status: "success",
+      message: "ok",
+    });
+  }
+
+  const onlyBugsAndBr = () =>
+    defaultTaskTypes().filter((t) => ["bug", "requirement", "business-requirements"].includes(t.id));
+
+  function recordingStep() {
+    const calledFor: string[] = [];
+    const runStep = async (repo: Repo, taskType: { label: string }): Promise<StepDecision> => {
+      calledFor.push(`${repo.name}:${taskType.label}`);
+      return { kind: "success", message: "ok" };
+    };
+    return { calledFor, runStep };
+  }
+
+  it(`AC16: aufgebrauchtes Kontingent (${BUSINESS_REQUIREMENTS_WEEKLY_RUNS} Läufe) → kein Lauf, Bugs und Requirements laufen unverändert`, async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS; i++) {
+      await seedSuccess("appbaua", "Business Requirements", new Date(2026, 6, 20, 10, i));
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(calledFor).toEqual(["appbaua:Bugs", "appbaua:Requirements"]);
+    // still: kein "aufgebraucht"-Eintrag, kein Fehler
+    const rows = await logStore.list(0, 20);
+    expect(rows.some((r) => r.status === "error")).toBe(false);
+  });
+
+  it("AC16: ein Lauf weniger als das Kontingent → der Task läuft noch", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS - 1; i++) {
+      await seedSuccess("appbaua", "Business Requirements", new Date(2026, 6, 20, 10, i));
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+    expect(calledFor).toContain("appbaua:Business Requirements");
+  });
+
+  it("das Kontingent ist eigenes: es zählt nicht gegen das Wochenbudget und das Budget nicht gegen es", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    // Budget 1 für Bugs+Requirements, schon verbraucht
+    setStore(createMemoryStore([{ ...repos[0], weeklyBudget: 1 }, repos[1]]));
+    await seedSuccess("appbaua", "Bugs", new Date(2026, 6, 21, 10, 0));
+    // worker: Kontingent voll, Budget unberührt
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS; i++) {
+      await seedSuccess("worker", "Business Requirements", new Date(2026, 6, 20, 10, i));
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(calledFor).toContain("appbaua:Business Requirements"); // Budget aufgebraucht, Kontingent frei
+    expect(calledFor).not.toContain("appbaua:Bugs");
+    expect(calledFor).toContain("worker:Bugs"); // Kontingent voll, Bugs laufen
+    expect(calledFor).not.toContain("worker:Business Requirements");
+    expect(BUDGET_TASK_LABELS).not.toContain("Business Requirements");
+  });
+
+  it("eine neue Woche gibt das Kontingent wieder frei", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS; i++) {
+      await seedSuccess("appbaua", "Business Requirements", new Date(2026, 6, 13, 10, i)); // Vorwoche
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+    expect(calledFor).toContain("appbaua:Business Requirements");
   });
 });
 

@@ -99,6 +99,16 @@ describe("runsOncePerDay", () => {
     expect(runsOncePerDay(sourceFor("selbstauftrag"))).toBe(true);
     // req-058: a queue — every approved idea gets its turn, not one per day.
     expect(runsOncePerDay(sourceFor("idee-freigabe"))).toBe(false);
+    // req-060: ten Business Requirements a day, not a queue.
+    expect(runsOncePerDay(sourceFor("business-requirements"))).toBe(true);
+  });
+
+  it("maps business-requirements to the operator's documents folder (req-060)", () => {
+    expect(sourceFor("business-requirements")).toEqual({
+      base: "delivery/business-requirements",
+      kind: "business-requirements",
+    });
+    expect(isQueueDriven("business-requirements")).toBe(false);
   });
 });
 

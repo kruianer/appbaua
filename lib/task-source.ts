@@ -36,6 +36,13 @@ import type { RunLogEntry } from "./run-log";
 // for approval like a hand-written one; the idea itself goes on to done/. It
 // never touches app code. See idea-release.ts for what the step decides.
 
+// req-060 adds the ninth shape, "business-requirements": once per repo and
+// calendar day like the idea type, fed by the operator's documents in
+// delivery/business-requirements/. Each run turns the next ten open Business
+// Requirements into drafts in delivery/requirements/draft/; which ones are open
+// is read off the drafts themselves. It never touches app code, and it has a
+// weekly quota of its own (see business-requirements.ts and worker-loop.ts).
+
 export type TaskKind =
   | "file"
   | "recurring"
@@ -44,7 +51,8 @@ export type TaskKind =
   | "doc"
   | "feedback"
   | "self-assign"
-  | "idea-release";
+  | "idea-release"
+  | "business-requirements";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -112,6 +120,12 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   // The ideas' own folder is the queue base (req-058): approved ones wait in
   // delivery/idea/ready/, and done/ is where implemented ideas already live.
   "idee-freigabe": { base: IDEA_DIR, kind: "idea-release" },
+  // base is where the operator's documents lie (req-060); the drafts go to
+  // DRAFT_REQUIREMENTS_DIR like those of "idee-freigabe".
+  "business-requirements": {
+    base: "delivery/business-requirements",
+    kind: "business-requirements",
+  },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {
