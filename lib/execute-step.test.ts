@@ -1560,6 +1560,111 @@ describe("executeStep — Ideen-Task (req-011)", () => {
   });
 });
 
+// req-057: whenever the Ideen task proposes a new idea, the same Verlauf entry
+// reminds of the repo's open ideas older than 30 days. `now` is 2026-07-24.
+describe("executeStep — Erinnerung an alte Ideen (req-057)", () => {
+  /** Idea markdown as the Ideen prompt asks for it: frontmatter with titel + datum. */
+  const ideaMd = (titel: string, datum: string) =>
+    ["---", `titel: "${titel}"`, `datum: ${datum}`, "---", "", "## Problem/Nutzen"].join("\n");
+
+  /**
+   * A repo whose idea folder holds `open` (file -> markdown) before the run and
+   * additionally `new-idea.md` (dated today) after it.
+   */
+  function repoWithIdeas(open: Record<string, string>) {
+    const files = { ...open, "new-idea.md": ideaMd("Neu", "2026-07-24") };
+    let calls = 0;
+    const listReady = vi.fn(async (_dir: string, rel: string) => {
+      if (rel !== "delivery/idea") return [];
+      calls += 1;
+      const before = ["done", ...Object.keys(open)];
+      return calls === 1 ? before : [...before, "new-idea.md"];
+    });
+    const readRepoFile = vi.fn(async (_dir: string, rel: string) => {
+      const name = rel.replace(/^delivery\/idea\//, "");
+      return rel.startsWith("delivery/idea/") && name in files
+        ? files[name as keyof typeof files]
+        : null;
+    });
+    return { listReady, readRepoFile };
+  }
+
+  const OLD = {
+    "csv-export.md": ideaMd("CSV-Export", "2026-05-01"), // 84 Tage
+    "dark-mode.md": ideaMd("Dark Mode", "2026-06-01"), // 53 Tage
+    "suche.md": ideaMd("Volltextsuche", "2026-06-20"), // 34 Tage
+    "jung.md": ideaMd("Jung", "2026-07-10"), // 14 Tage
+  };
+
+  it("AC: names the three oldest ideas older than 30 days, by name", async () => {
+    const d = await executeStep(repo, ideen, [], deps(repoWithIdeas(OLD)));
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("Neue Idee: new-idea.md — auf dev gepusht — Erinnerung:");
+    expect(d.message).toContain("„CSV-Export“");
+    expect(d.message).toContain("„Dark Mode“");
+    expect(d.message).toContain("„Volltextsuche“");
+    expect(d.message).not.toContain("Jung");
+    expect(d.message).not.toContain("„Neu“");
+  });
+
+  it("AC: every named idea says how old it is", async () => {
+    const d = await executeStep(repo, ideen, [], deps(repoWithIdeas(OLD)));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("csv-export.md, 84 Tage alt");
+    expect(d.message).toContain("dark-mode.md, 53 Tage alt");
+    expect(d.message).toContain("suche.md, 34 Tage alt");
+  });
+
+  it("AC: 12 ideas older than 30 days -> three by name and the number 12", async () => {
+    const open: Record<string, string> = {};
+    for (let n = 1; n <= 12; n++) {
+      open[`idee-${String(n).padStart(2, "0")}.md`] = ideaMd(
+        `Idee ${n}`,
+        `2026-05-${String(n).padStart(2, "0")}`,
+      );
+    }
+    const d = await executeStep(repo, ideen, [], deps(repoWithIdeas(open)));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("12 offene Ideen liegen länger als 30 Tage");
+    const named = d.message.match(/„[^“]+“/g) ?? [];
+    expect(named).toEqual(["„Idee 1“", "„Idee 2“", "„Idee 3“"]);
+  });
+
+  it("AC: all open ideas younger than 30 days -> no reminder at all", async () => {
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps(repoWithIdeas({ "jung.md": ideaMd("Jung", "2026-07-10") })),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toBe("Neue Idee: new-idea.md — auf dev gepusht");
+  });
+
+  it("the age comes from the idea's datum, not from the file", async () => {
+    // A freshly cloned file without datum has no age to remind of.
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps(repoWithIdeas({ "ohne-datum.md": "# Alte Idee ohne Frontmatter" })),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).not.toContain("Erinnerung");
+  });
+
+  it("no reminder when no new idea was proposed", async () => {
+    const { readRepoFile } = repoWithIdeas(OLD);
+    const listReady = vi.fn(async (_dir: string, rel: string) =>
+      rel === "delivery/idea" ? Object.keys(OLD) : [],
+    );
+    const d = await executeStep(repo, ideen, [], deps({ listReady, readRepoFile }));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toBe("keine neue Idee gefunden");
+  });
+});
+
 // req-047: the Selbstauftrag task. Once per repo and calendar day, Claude
 // proposes exactly one new Requirement straight into
 // delivery/requirements/ready/ — same mechanics as the Ideen task (req-011):

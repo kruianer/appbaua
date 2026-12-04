@@ -30,12 +30,12 @@ Entscheidung trifft der Betreiber im Repo.
 
 # Acceptance Criteria
 
-- [ ] Given in einem Repo liegen offene Ideen, die älter als 30 Tage
+- [x] Given in einem Repo liegen offene Ideen, die älter als 30 Tage
       sind, when der Worker dort eine neue Idee vorschlägt, then nennt
       der Verlaufseintrag die drei ältesten mit Namen.
-- [ ] Given der Verlaufseintrag nennt alte Ideen, when ich ihn lese,
+- [x] Given der Verlaufseintrag nennt alte Ideen, when ich ihn lese,
       then steht bei jeder, wie alt sie ist.
-- [ ] Given in einem Repo sind 12 Ideen älter als 30 Tage, when der
+- [x] Given in einem Repo sind 12 Ideen älter als 30 Tage, when der
       Worker erinnert, then nennt er drei mit Namen und die Zahl 12.
 - [ ] Given eine Idee wurde heute im Verlauf genannt, when der Worker
       morgen erneut eine Idee vorschlägt, then wird sie NICHT erneut
@@ -43,7 +43,7 @@ Entscheidung trifft der Betreiber im Repo.
 - [ ] Given eine Idee wurde vor 31 Tagen genannt und ist noch offen,
       when der Worker eine Idee vorschlägt, then wird sie wieder
       genannt.
-- [ ] Given alle offenen Ideen eines Repos sind jünger als 30 Tage,
+- [x] Given alle offenen Ideen eines Repos sind jünger als 30 Tage,
       when der Worker dort eine neue vorschlägt, then enthält der
       Verlaufseintrag KEINE Erinnerung.
 - [ ] Given der Worker hat an alte Ideen erinnert, when ich ins Repo

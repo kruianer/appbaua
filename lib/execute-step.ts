@@ -54,6 +54,12 @@ import {
   type TestGateResult,
 } from "./test-gate";
 import { giveUpNote, nextRepair } from "./repair-loop";
+import {
+  type OpenIdea,
+  ideaReminder,
+  parseIdea,
+  reminderText,
+} from "./idea-reminder";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
   extractReleaseInfo,
@@ -302,6 +308,26 @@ async function keepStages(
     .catch(() => ({ pushed: 0, detail: "" }));
   await d.discardChanges(dir).catch(() => {});
   return res.detail ? ` — ${res.detail}` : "";
+}
+
+/**
+ * The Verlauf addition reminding of open ideas older than 30 days (req-057),
+ * or "" when there is none. Reads the ideas' own frontmatter for their age —
+ * never the file date — and touches nothing in the repo.
+ */
+async function remindOfOldIdeas(
+  d: ExecuteDeps,
+  dir: string,
+  ideaDir: string,
+  files: string[],
+): Promise<string> {
+  const ideas: OpenIdea[] = [];
+  for (const file of files.filter((f) => f.toLowerCase().endsWith(".md"))) {
+    const content = await d.readRepoFile(dir, `${ideaDir}/${file}`).catch(() => null);
+    if (content) ideas.push(parseIdea(file, content));
+  }
+  const reminder = ideaReminder(ideas, d.now());
+  return reminder ? ` — ${reminderText(reminder)}` : "";
 }
 
 const defaultDeps = (): ExecuteDeps => ({
@@ -669,7 +695,8 @@ async function runStep(
   // none does (req-011). Either way the day counts as used, which is what the
   // 'success' decision records in the run log.
   if (src.kind === "idea" && src.base) {
-    const created = newMdFiles(ideasBefore, await d.listReady(dir, src.base));
+    const ideasAfter = await d.listReady(dir, src.base);
+    const created = newMdFiles(ideasBefore, ideasAfter);
     if (created.length === 0) {
       // Nothing was proposed, so nothing of this run belongs on dev — whatever
       // it touched along the way is dropped rather than committed.
@@ -678,9 +705,15 @@ async function runStep(
     }
     const pushed = await push(`worker: neue Idee ${created.join(", ")}`);
     if (pushFailed(pushed)) return pushError(pushed);
+    // The reminder of ideas left lying (req-057) rides along in this very
+    // entry — no run of its own. It only reads; a reminder that cannot be put
+    // together costs the reminder and never the proposal.
+    const reminder = await remindOfOldIdeas(d, dir, src.base, ideasAfter).catch(
+      () => "",
+    );
     return {
       kind: "success",
-      message: `Neue Idee: ${created.join(", ")} — ${pushed.detail}`,
+      message: `Neue Idee: ${created.join(", ")} — ${pushed.detail}${reminder}`,
       md: runMd(),
     };
   }
