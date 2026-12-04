@@ -34,13 +34,19 @@ export function route(method: string, pathname: string): AgentRoute | null {
 // keinen Befehl, keine Umgebungsvariable im Klartext. Was hier fehlt, gibt es
 // auf diesem Weg nicht, egal was Claude schickt.
 
-export type InspectRoute = { kind: "list" } | { kind: "logs"; id: string };
+export type InspectRoute =
+  | { kind: "list" }
+  | { kind: "logs"; id: string }
+  | { kind: "query"; id: string };
 
 export function inspectRoute(method: string, pathname: string): InspectRoute | null {
   if (method === "GET" && pathname === "/containers") return { kind: "list" };
-  const m = pathname.match(/^\/containers\/([^/]+)\/(logs)$/);
-  if (!m || method !== "GET") return null;
+  const m = pathname.match(/^\/containers\/([^/]+)\/(logs|query)$/);
+  if (!m) return null;
   const id = decodeURIComponent(m[1]);
-  if (m[2] === "logs") return { kind: "logs", id };
+  if (m[2] === "logs" && method === "GET") return { kind: "logs", id };
+  // POST nur, weil die Abfrage im Rumpf steht — ändern kann sie nichts
+  // (lib/read-only-sql.ts, agent/inspect.ts).
+  if (m[2] === "query" && method === "POST") return { kind: "query", id };
   return null;
 }

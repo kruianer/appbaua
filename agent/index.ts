@@ -133,7 +133,13 @@ const inspectServer = http.createServer(async (req, res) => {
   }
 
   try {
-    send(200, await handleInspect(docker, target, { tail: url.searchParams.get("tail") }));
+    send(
+      200,
+      await handleInspect(docker, target, {
+        tail: url.searchParams.get("tail"),
+        body: target.kind === "query" ? await readBody(req) : undefined,
+      }),
+    );
   } catch (err) {
     send(400, { error: err instanceof Error ? err.message : String(err) });
   }

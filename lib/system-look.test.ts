@@ -5,6 +5,7 @@ import {
   runSystemLook,
   systemLookUrl,
   SYSTEM_LOOK_HINT,
+  TABLES_SQL,
   type InspectClient,
 } from "./system-look";
 import type { DockerContainer } from "./health";
@@ -22,6 +23,7 @@ function fakeClient(overrides: Partial<InspectClient> = {}): InspectClient {
   return {
     list: async () => CONTAINERS,
     logs: async () => "",
+    query: async (_s, _sql, database) => ({ database: database ?? "app", output: "" }),
     ...overrides,
   };
 }
@@ -159,5 +161,94 @@ describe("systemblick meldungen (req-055 AC3)", () => {
     const client = createInspectClient("http://health-agent:3101", fetchImpl);
     expect(await client.logs("lgt-prod-app", 20)).toBe("zeile");
     expect(seen).toBe("http://health-agent:3101/containers/lgt-prod-app/logs?tail=20");
+  });
+});
+
+describe("systemblick abfrage / tabellen (req-055 AC4)", () => {
+  it("AC4: nennt den Inhalt einer Tabelle einer überwachten App", async () => {
+    const asked: { service: string; sql: string; database?: string }[] = [];
+    const client = fakeClient({
+      query: async (service, sql, database) => {
+        asked.push({ service, sql, database });
+        return {
+          database: "lgt",
+          output: " id | name\n----+------\n  1 | Eiche\n(1 row)",
+        };
+      },
+    });
+    const res = await runSystemLook(
+      ["abfrage", "lgt-prod-db", "SELECT id, name FROM baeume LIMIT 5;"],
+      { client },
+    );
+    expect(res.code).toBe(0);
+    expect(res.output).toBe("lgt-prod-db / lgt:\n id | name\n----+------\n  1 | Eiche\n(1 row)");
+    // Das abschließende Semikolon ist weg, sonst unverändert.
+    expect(asked).toEqual([
+      { service: "lgt-prod-db", sql: "SELECT id, name FROM baeume LIMIT 5", database: undefined },
+    ]);
+  });
+
+  it("nimmt eine abweichende Datenbank mit --datenbank", async () => {
+    let db: string | undefined;
+    const client = fakeClient({
+      query: async (_s, _sql, database) => {
+        db = database;
+        return { database: database ?? "", output: "x" };
+      },
+    });
+    await runSystemLook(["abfrage", "lgt-prod-db", "--datenbank", "auswertung", "SELECT 1"], {
+      client,
+    });
+    expect(db).toBe("auswertung");
+  });
+
+  it("tabellen: zeigt, welche Tabellen es gibt", async () => {
+    let seenSql = "";
+    const client = fakeClient({
+      query: async (_s, sql) => {
+        seenSql = sql;
+        return { database: "lgt", output: "public | baeume" };
+      },
+    });
+    const res = await runSystemLook(["tabellen", "lgt-prod-db"], { client });
+    expect(res.code).toBe(0);
+    expect(res.output).toContain("public | baeume");
+    expect(seenSql).toBe(TABLES_SQL);
+  });
+
+  it("eine ändernde Abfrage wird schon hier abgewiesen und erreicht den Agenten nicht", async () => {
+    let called = false;
+    const client = fakeClient({
+      query: async () => {
+        called = true;
+        return { database: "", output: "" };
+      },
+    });
+    const res = await runSystemLook(["abfrage", "lgt-prod-db", "DELETE FROM baeume"], { client });
+    expect(res.code).toBe(1);
+    expect(res.output).toMatch(/^Abfrage abgewiesen: nur lesende Abfragen/);
+    expect(called).toBe(false);
+  });
+
+  it("weist einen unvollständigen Aufruf ab", async () => {
+    expect((await runSystemLook(["abfrage", "lgt-prod-db"], { client: fakeClient() })).code).toBe(2);
+    expect((await runSystemLook(["tabellen"], { client: fakeClient() })).code).toBe(2);
+  });
+
+  it("der Client schickt die Abfrage als POST an /containers/<dienst>/query", async () => {
+    const seen: { url: string; method?: string; body?: string }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, method: init?.method, body: init?.body as string });
+      return new Response(JSON.stringify({ database: "lgt", output: "1" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = createInspectClient("http://health-agent:3101", fetchImpl);
+    expect(await client.query("lgt-prod-db", "SELECT 1")).toEqual({ database: "lgt", output: "1" });
+    expect(seen).toEqual([
+      {
+        url: "http://health-agent:3101/containers/lgt-prod-db/query",
+        method: "POST",
+        body: JSON.stringify({ sql: "SELECT 1" }),
+      },
+    ]);
   });
 });

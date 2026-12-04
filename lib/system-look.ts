@@ -1,4 +1,5 @@
 import type { DockerContainer } from "./health";
+import { checkReadOnlySql } from "./read-only-sql";
 
 // Systemblick (req-055): wie Claude — nachts im Worker wie tagsüber im Chat —
 // nachsieht, wie es dem laufenden System geht, wenn es einen Fehler untersucht.
@@ -21,7 +22,14 @@ export interface InspectClient {
   list(): Promise<DockerContainer[]>;
   /** Die letzten `tail` Logzeilen eines Dienstes, bereits bereinigt. */
   logs(service: string, tail: number): Promise<string>;
+  /** Eine lesende Abfrage im Datenbank-Dienst `service`. */
+  query(service: string, sql: string, database?: string): Promise<{ database: string; output: string }>;
 }
+
+/** Die Tabellen einer Datenbank — der übliche erste Blick vor einer Abfrage. */
+export const TABLES_SQL =
+  "SELECT table_schema AS schema, table_name AS tabelle FROM information_schema.tables " +
+  "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2";
 
 /** Wie viele Meldungen ohne Angabe gelesen werden — und höchstens. */
 export const DEFAULT_LOG_LINES = 100;
@@ -54,6 +62,14 @@ export function createInspectClient(
       )) as { logs?: string };
       return data.logs ?? "";
     },
+    async query(service, sql, database) {
+      const data = (await call(`/containers/${encodeURIComponent(service)}/query`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(database ? { sql, database } : { sql }),
+      })) as { database?: string; output?: string };
+      return { database: data.database ?? database ?? "", output: data.output ?? "" };
+    },
   };
 }
 
@@ -69,6 +85,11 @@ export const SYSTEM_LOOK_USAGE = [
   ``,
   `  ${SYSTEM_LOOK_COMMAND} dienste                   welche Dienste (Container) es gibt und ob sie laufen`,
   `  ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]    die letzten n Logzeilen eines Dienstes (Standard ${DEFAULT_LOG_LINES}, höchstens ${MAX_LOG_LINES})`,
+  `  ${SYSTEM_LOOK_COMMAND} tabellen <db-dienst> [--datenbank name]          die Tabellen einer Datenbank`,
+  `  ${SYSTEM_LOOK_COMMAND} abfrage <db-dienst> "<SELECT …>" [--datenbank name]`,
+  `                                              eine lesende Abfrage (SELECT/WITH/TABLE/SHOW/EXPLAIN/VALUES)`,
+  ``,
+  `<dienst> ist der Name aus \`${SYSTEM_LOOK_COMMAND} dienste\`, z.B. lgt-prod-db.`,
 ].join("\n");
 
 /** Ein Dienst als eine Zeile: Name, Zustand, seit wann, Compose-Projekt. */
@@ -81,6 +102,14 @@ export function formatServices(containers: DockerContainer[]): string {
     return `${c.name.padEnd(width)}  ${c.state || "?"}  ${c.status}${project}`.trimEnd();
   });
   return [`${running} von ${containers.length} Diensten laufen:`, ...lines].join("\n");
+}
+
+/** Holt `--name wert` aus den Argumenten; der Rest bleibt in Reihenfolge. */
+function takeOption(args: string[], name: string): { rest: string[]; database?: string } {
+  const at = args.indexOf(name);
+  if (at === -1) return { rest: args };
+  const value = args[at + 1];
+  return { rest: [...args.slice(0, at), ...args.slice(at + 2)], database: value || undefined };
 }
 
 function fail(message: string): SystemLookResult {
@@ -123,6 +152,29 @@ export async function runSystemLook(
         if (!client) return needsClient();
         const lines = (await client.logs(service, Math.min(asked, MAX_LOG_LINES))).trimEnd();
         return { code: 0, output: lines || `${service} hat keine Meldungen geschrieben` };
+      }
+      case "tabellen":
+      case "abfrage": {
+        const { rest, database } = takeOption(args.slice(1), "--datenbank");
+        const service = rest[0];
+        const sql = command === "tabellen" ? TABLES_SQL : rest.slice(1).join(" ");
+        if (!service || !sql.trim()) {
+          return {
+            code: 2,
+            output:
+              command === "tabellen"
+                ? `Welcher Datenbank-Dienst? ${SYSTEM_LOOK_COMMAND} tabellen <db-dienst>`
+                : `Aufruf: ${SYSTEM_LOOK_COMMAND} abfrage <db-dienst> "<SELECT …>"`,
+          };
+        }
+        // Vorab, damit die Meldung früh und verständlich kommt. Entschieden
+        // wird trotzdem im health-agent — dieses Werkzeug ist nicht die Grenze.
+        const check = checkReadOnlySql(sql);
+        if (!check.ok) return fail(`Abfrage abgewiesen: ${check.reason}`);
+        if (!client) return needsClient();
+        const res = await client.query(service, check.sql, database);
+        const out = res.output.replace(/^\s*\n/, "").trimEnd() || "(keine Ausgabe)";
+        return { code: 0, output: `${service} / ${res.database}:\n${out}` };
       }
       default:
         return { code: 2, output: `Unbekannte Auskunft: ${command}\n\n${SYSTEM_LOOK_USAGE}` };

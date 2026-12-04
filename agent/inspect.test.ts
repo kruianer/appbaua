@@ -46,3 +46,80 @@ describe("handleInspect — Meldungen (AC3)", () => {
     expect(clampTail("20")).toBe(20);
   });
 });
+
+describe("handleInspect — Abfrage (AC4)", () => {
+  const dbEnv: Record<string, string> = { POSTGRES_USER: "lgt", POSTGRES_DB: "lgtdb" };
+
+  it("AC4: führt eine lesende Abfrage im DB-Container aus und nennt den Inhalt", async () => {
+    const execs: string[][] = [];
+    const docker = fakeDocker({
+      env: async (_id, name) => dbEnv[name] ?? null,
+      exec: async (_id, cmd) => {
+        execs.push(cmd);
+        return { exitCode: 0, output: "BEGIN\r\nSET\r\n id | name\r\n----+------\r\n  1 | Eiche\r\n(1 row)\r\n\r\nROLLBACK" };
+      },
+    });
+    const res = await handleInspect(
+      docker,
+      { kind: "query", id: "lgt-prod-db" },
+      { tail: null, body: JSON.stringify({ sql: "SELECT id, name FROM baeume" }) },
+    );
+    expect(res).toEqual({ database: "lgtdb", output: " id | name\n----+------\n  1 | Eiche\n(1 row)" });
+    expect(execs).toHaveLength(1);
+    expect(execs[0]).toEqual(expect.arrayContaining(["-U", "lgt", "-d", "lgtdb", "BEGIN READ ONLY", "ROLLBACK"]));
+  });
+
+  it("nimmt eine ausdrücklich genannte Datenbank", async () => {
+    const docker = fakeDocker({
+      env: async (_id, name) => dbEnv[name] ?? null,
+      exec: async () => ({ exitCode: 0, output: "x" }),
+    });
+    const res = (await handleInspect(
+      docker,
+      { kind: "query", id: "db" },
+      { tail: null, body: JSON.stringify({ sql: "SELECT 1", database: "auswertung" }) },
+    )) as { database: string };
+    expect(res.database).toBe("auswertung");
+  });
+
+  it("weist eine ändernde Abfrage ab, BEVOR etwas im Container läuft", async () => {
+    let executed = false;
+    const docker = fakeDocker({
+      env: async () => null,
+      exec: async () => {
+        executed = true;
+        return { exitCode: 0, output: "" };
+      },
+    });
+    await expect(
+      handleInspect(docker, { kind: "query", id: "db" }, {
+        tail: null,
+        body: JSON.stringify({ sql: "SELECT 1; DELETE FROM baeume" }),
+      }),
+    ).rejects.toThrow(/Abfrage abgewiesen/);
+    expect(executed).toBe(false);
+  });
+
+  it("weist eine Verbindungsangabe statt eines Datenbanknamens ab", async () => {
+    const docker = fakeDocker({ env: async () => null, exec: async () => ({ exitCode: 0, output: "" }) });
+    await expect(
+      handleInspect(docker, { kind: "query", id: "db" }, {
+        tail: null,
+        body: JSON.stringify({ sql: "SELECT 1", database: "host=anderer-rechner dbname=x" }),
+      }),
+    ).rejects.toThrow(/ungültiger Datenbankname/);
+  });
+
+  it("meldet einen Fehler der Datenbank als Fehler — mit ihrer Begründung", async () => {
+    const docker = fakeDocker({
+      env: async () => null,
+      exec: async () => ({ exitCode: 1, output: 'ERROR:  relation "gibtsnicht" does not exist' }),
+    });
+    await expect(
+      handleInspect(docker, { kind: "query", id: "db" }, {
+        tail: null,
+        body: JSON.stringify({ sql: "SELECT * FROM gibtsnicht" }),
+      }),
+    ).rejects.toThrow(/gibtsnicht/);
+  });
+});

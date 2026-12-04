@@ -42,7 +42,7 @@ nachgesehen hat, und im Gespräch, wenn es der Chat war.
       Claude antwortet, then nennt es sie.
 - [x] Given ein Dienst verhält sich auffällig, when Claude seine
       letzten Meldungen braucht, then kann es sie lesen.
-- [ ] Given ich frage im Chat nach dem Inhalt einer Tabelle einer
+- [x] Given ich frage im Chat nach dem Inhalt einer Tabelle einer
       überwachten App, when Claude antwortet, then nennt es ihn.
 - [ ] Given Claude vermutet einen Speicherengpass, when es nachsieht,
       then erfährt es, wie viel Speicher die Dienste verbrauchen.

@@ -63,6 +63,14 @@ describe("inspectRoute — nur Auskünfte, nichts Steuerndes", () => {
     expect(inspectRoute("POST", "/containers/lgt-prod-app/logs")).toBeNull();
   });
 
+  it("AC4: kennt die lesende Abfrage einer Datenbank", () => {
+    expect(inspectRoute("POST", "/containers/lgt-prod-db/query")).toEqual({
+      kind: "query",
+      id: "lgt-prod-db",
+    });
+    expect(inspectRoute("GET", "/containers/lgt-prod-db/query")).toBeNull();
+  });
+
   it("kennt keinen Neustart, keinen Befehl und keine einzelne Umgebungsvariable", () => {
     expect(inspectRoute("POST", "/containers/abc/restart")).toBeNull();
     expect(inspectRoute("POST", "/containers/abc/exec")).toBeNull();
