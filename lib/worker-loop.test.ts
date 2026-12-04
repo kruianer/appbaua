@@ -1060,3 +1060,30 @@ describe("worker loop — Reparaturversuche und Wochenbudget (req-053)", () => {
     expect(used).toBe(1);
   });
 });
+
+// req-055 AC7: was der Worker beim Untersuchen per `systemblick` nachgesehen
+// hat, steht im Verlauf unter der Meldung — bereinigt wie sie.
+describe("worker loop — Systemblick im Verlauf (req-055)", () => {
+  it("AC7: die nachgesehenen Zeilen landen am Eintrag des Schritts", async () => {
+    const runStep = async () =>
+      ({
+        kind: "success",
+        message: "ok",
+        diagnostics: [
+          "Systemblick: systemblick dienste → 2 von 3 Diensten laufen",
+          "Systemblick: systemblick meldungen a → clone https://x-access-token:ghp_abcdefghijklmnopqrstuvwxyz0123@github.com/a/b",
+        ],
+      }) as StepDecision;
+    await runOnce({ n: 0 }, deps({ runStep }));
+    const rows = await logStore.list(0, 10);
+    const row = rows.find((r) => r.status === "success")!;
+    expect(row.diagnostics?.[0]).toBe("Systemblick: systemblick dienste → 2 von 3 Diensten laufen");
+    expect(row.diagnostics?.[1]).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123");
+  });
+
+  it("ohne Nachsehen bleibt das Feld leer", async () => {
+    await runOnce({ n: 0 }, deps());
+    const rows = await logStore.list(0, 10);
+    expect(rows.every((r) => !r.diagnostics || r.diagnostics.length === 0)).toBe(true);
+  });
+});

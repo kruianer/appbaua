@@ -190,9 +190,10 @@ export function RunLog() {
                     {e.message}
                   </div>
                 )}
-                {/* req-037: Was unmittelbar nach dem Fehler gemessen wurde.
-                    Steht bewusst unter der Meldung und in schwaecherem Grau —
-                    es ist Beleg, nicht Aussage. */}
+                {/* req-037: Was unmittelbar nach dem Fehler gemessen wurde —
+                    und seit req-055, was Claude per `systemblick` am laufenden
+                    System nachgesehen hat. Steht bewusst unter der Meldung und
+                    in schwaecherem Grau — es ist Beleg, nicht Aussage. */}
                 {e.diagnostics && e.diagnostics.length > 0 && (
                   <div
                     style={{

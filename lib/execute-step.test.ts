@@ -3832,3 +3832,62 @@ describe("executeStep — reparieren, solange es vorangeht (req-053)", () => {
   });
 
 });
+
+// req-055 AC7: was der Worker beim Untersuchen per `systemblick` nachgesehen
+// hat, hängt am Ergebnis des Schritts — der Verlauf zeigt es darunter.
+describe("executeStep — Systemblick im Verlauf (req-055)", () => {
+  const lookingClaude = (ok: boolean) =>
+    vi.fn(async (_dir: string, _prompt: string, opts?: { onEvent?: (line: string) => void }) => {
+      opts?.onEvent?.(
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "systemblick speicher" } }],
+          },
+        }),
+      );
+      opts?.onEvent?.(
+        JSON.stringify({
+          type: "user",
+          message: {
+            content: [{ type: "tool_result", tool_use_id: "t1", content: "Speicher der Dienste, zusammen 9 GB" }],
+          },
+        }),
+      );
+      return ok
+        ? { ok: true, summary: "done", report: "" }
+        : { ok: false, summary: "Claude-Lauf fehlgeschlagen: x", report: "" };
+    });
+
+  it("AC7: ein erfolgreicher Schritt trägt mit, was Claude nachgesehen hat", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }), runClaude: lookingClaude(true) as never }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind === "skip") throw new Error("unexpected skip");
+    expect(d.diagnostics).toEqual([
+      "Systemblick: systemblick speicher → Speicher der Dienste, zusammen 9 GB",
+    ]);
+  });
+
+  it("AC7: ein gescheiterter Schritt ebenso — gerade dann will man es wissen", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }), runClaude: lookingClaude(false) as never }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind === "skip") throw new Error("unexpected skip");
+    expect(d.diagnostics).toHaveLength(1);
+  });
+
+  it("ohne Nachsehen keine zusätzliche Zeile", async () => {
+    const d = await executeStep(repo, bug, [], deps({ listReady: folders({ ready: ["bug-001.md"] }) }));
+    if (d.kind === "skip") throw new Error("unexpected skip");
+    expect(d.diagnostics).toBeUndefined();
+  });
+});

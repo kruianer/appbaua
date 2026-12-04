@@ -39,6 +39,14 @@ import { getPreviewStore } from "./preview-store";
 // nothing to do. The "idle" row is therefore no longer tied to an empty plan
 // but to an empty RESULT — every pause is preceded by a line saying why.
 
+/**
+ * req-055 AC7: was der Schritt per `systemblick` nachgesehen hat, bereinigt
+ * wie die Meldung — es wird genauso zu einer dauerhaften, sichtbaren Zeile.
+ */
+function seenFor(decision: { diagnostics?: string[] }): string[] | null {
+  return decision.diagnostics?.length ? decision.diagnostics.map((line) => redact(line)) : null;
+}
+
 export const EMPTY_PAUSE_MS = 5 * 60_000;
 
 /**
@@ -284,6 +292,7 @@ export async function runOnce(
         status: "idle", // not "error": nothing failed, we are waiting
         message: redact(decision.message),
         md: decision.md ?? null,
+        diagnostics: seenFor(decision),
       });
       pauseUntilMs = decision.pauseUntil;
       pauseReason =
@@ -311,6 +320,8 @@ export async function runOnce(
       // erfolgreicher Lauf hat keine Art.
       errorKind:
         decision.kind === "success" ? null : errorKindOf(decision.message),
+      // req-055 AC7: was Claude dabei per `systemblick` nachgesehen hat.
+      diagnostics: seenFor(decision),
     });
     logged += 1;
     // Only success is progress. Counting errors here would keep the loop from

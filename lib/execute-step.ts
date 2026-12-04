@@ -1,3 +1,4 @@
+import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
 import { type RunLogEntry, RECURRING_MD } from "./run-log";
@@ -172,24 +173,31 @@ import {
 // success while nothing left the container is exactly the silence this
 // requirement is about.
 
+/**
+ * req-055 AC7: was Claude während des Schritts per `systemblick` nachgesehen
+ * hat, je Aufruf eine Zeile ("Systemblick: <kommando> → <antwort>"). Landet
+ * im Verlauf unter der Meldung, wie die Messwerte nach einem Fehler (req-037).
+ */
+type Seen = { diagnostics?: string[] };
+
 export type StepDecision =
   | { kind: "skip" }
   /** `md`: the .md worked off, RECURRING_MD when the type has none (req-015). */
-  | { kind: "success"; message: string; md?: string | null }
-  | { kind: "error"; message: string; md?: string | null }
+  | ({ kind: "success"; message: string; md?: string | null } & Seen)
+  | ({ kind: "error"; message: string; md?: string | null } & Seen)
   /**
    * The Claude run failed on a rate/usage limit (req-029). NOT a failure: the
    * .md stays in ready/ (never parked to failed/), and the loop pauses until
    * `pauseUntil` (epoch ms) before trying the queue again.
    */
-  | { kind: "rate-limited"; message: string; pauseUntil: number; md?: string | null }
+  | ({ kind: "rate-limited"; message: string; pauseUntil: number; md?: string | null } & Seen)
   /**
    * The Claude run failed because the worker's login expired (bug-019). NOT a
    * failure either: same handling as "rate-limited", but the pause is long
    * (AUTH_EXPIRED_PAUSE_MS) since only a human running `claude login` resolves
    * it, and `message` is already the actionable Verlauf text.
    */
-  | { kind: "auth-expired"; message: string; pauseUntil: number; md?: string | null }
+  | ({ kind: "auth-expired"; message: string; pauseUntil: number; md?: string | null } & Seen)
   /**
    * The Claude run died on a dropped or never-established connection (req-038).
    * NOT a failure either: same mechanics as "rate-limited", but the pause is
@@ -199,7 +207,7 @@ export type StepDecision =
    * is a normal "error" (parked to failed/), so a package that dies for some
    * other reason cannot hide behind "just the network" forever.
    */
-  | { kind: "network-abort"; message: string; pauseUntil: number; md?: string | null };
+  | ({ kind: "network-abort"; message: string; pauseUntil: number; md?: string | null } & Seen);
 
 /** What the Verlauf leads with when a repo could not be made ready (req-020). */
 export const PREPARE_FAILED_MESSAGE = "Repo vorbereiten fehlgeschlagen";
@@ -325,6 +333,23 @@ export async function executeStep(
   taskType: TaskType,
   recentLog: RunLogEntry[],
   deps: Partial<ExecuteDeps> = {},
+): Promise<StepDecision> {
+  // req-055 AC7: was Claude in diesem Schritt per `systemblick` nachgesehen
+  // hat, hängt am Ergebnis — egal, wie der Schritt ausgeht. Gerade ein
+  // gescheiterter Lauf ist der, bei dem man wissen will, was er gesehen hat.
+  const trail = createSystemLookTrail();
+  const decision = await runStep(repo, taskType, recentLog, deps, trail);
+  const seen = trail.lines();
+  if (decision.kind === "skip" || seen.length === 0) return decision;
+  return { ...decision, diagnostics: seen };
+}
+
+async function runStep(
+  repo: Repo,
+  taskType: TaskType,
+  recentLog: RunLogEntry[],
+  deps: Partial<ExecuteDeps>,
+  trail: SystemLookTrail,
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
@@ -537,6 +562,8 @@ export async function executeStep(
           .then(() => d.setCurrentModel(model))
           .catch(() => {});
       },
+      // req-055 AC7: jedes Nachsehen per `systemblick` für den Verlauf.
+      onEvent: trail.onEvent,
     });
     await outputWrites;
     return res;
