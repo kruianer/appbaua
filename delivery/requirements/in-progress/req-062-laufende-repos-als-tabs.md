@@ -31,14 +31,14 @@ dazu. Ich muss die Seite dafür nicht neu laden.
 
 # Acceptance Criteria
 
-- [ ] Given der Worker arbeitet an drei Repos gleichzeitig, when ich
+- [x] Given der Worker arbeitet an drei Repos gleichzeitig, when ich
       die Aktivitätsanzeige öffne, then sehe ich drei Tabs mit den
       Namen der Repos.
 - [ ] Given drei Tabs sind sichtbar, when ich auf dem Telefon nach
       links wische, then sehe ich den Lauf des nächsten Repos.
-- [ ] Given ich sehe den Tab eines Repos, when ich ihn ansehe, then
+- [x] Given ich sehe den Tab eines Repos, when ich ihn ansehe, then
       erkenne ich Repo, Aufgabe und seit wann der Lauf läuft.
-- [ ] Given der Worker arbeitet an genau einem Repo, when ich die
+- [x] Given der Worker arbeitet an genau einem Repo, when ich die
       Aktivitätsanzeige öffne, then sehe ich KEINE Tabs.
 - [ ] Given der Worker arbeitet an keinem Repo, when ich die
       Aktivitätsanzeige öffne, then sehe ich KEINE Tabs und einen
@@ -58,7 +58,7 @@ dazu. Ich muss die Seite dafür nicht neu laden.
 - [ ] Given fünf Läufe laufen, when ich die Anzeige auf dem Telefon
       öffne, then sind die Tabs erreichbar, ohne dass die Namen
       abgeschnitten unlesbar werden.
-- [ ] Given ich sehe die Anzeige auf dem Laptop, when fünf Läufe
+- [x] Given ich sehe die Anzeige auf dem Laptop, when fünf Läufe
       laufen, then kann ich den Tab ohne Wischen mit einem Klick
       wechseln.
 

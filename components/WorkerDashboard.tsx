@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type TouchEvent, useEffect, useRef, useState } from "react";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
 import { RECURRING_MD_LABEL } from "@/lib/run-log";
@@ -75,15 +75,7 @@ const PHASE_META: Record<
  * use (req-027) and the live Claude output — the latter only while it runs;
  * afterwards the result is in the Verlauf (req-004).
  */
-function RunDetails({
-  run,
-  nowMs,
-  separated,
-}: {
-  run: RunningStep;
-  nowMs: number;
-  separated: boolean;
-}) {
+function RunDetails({ run, nowMs }: { run: RunningStep; nowMs: number }) {
   return (
     <div
       data-run={run.repo}
@@ -91,12 +83,6 @@ function RunDetails({
         display: "flex",
         flexDirection: "column",
         gap: "var(--space-2)",
-        ...(separated
-          ? {
-              borderTop: `1px solid ${muted(12)}`,
-              paddingTop: "var(--space-2)",
-            }
-          : {}),
       }}
     >
       <div style={{ fontSize: 15, lineHeight: 1.3 }}>
@@ -155,6 +141,113 @@ function RunDetails({
   );
 }
 
+/**
+ * The runs in progress as tabs (req-062) — only when more than one runs; a
+ * single run is shown as before. The tab row wraps instead of scrolling, so
+ * every running repo is visible at a glance and no name gets cut off, even
+ * with five runs on a phone. Click a tab (laptop) or swipe the panel
+ * (phone): left shows the next repo, right the previous one.
+ *
+ * The selection follows the repo, not the position: when another run ends,
+ * the chosen repo stays chosen. When the chosen run itself ends, the tab now
+ * at its place (or the last one) takes over, so the panel never goes blank.
+ */
+function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const lastIndex = useRef(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+
+  let index = runs.findIndex((r) => r.repo === chosen);
+  if (index < 0) index = Math.min(lastIndex.current, runs.length - 1);
+  lastIndex.current = index;
+  const current = runs[index];
+
+  const select = (i: number) => {
+    const next = runs[Math.max(0, Math.min(runs.length - 1, i))];
+    lastIndex.current = runs.indexOf(next);
+    setChosen(next.repo);
+  };
+
+  const SWIPE_PX = 40;
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0];
+    touch.current = t ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const start = touch.current;
+    touch.current = null;
+    const t = e.changedTouches[0];
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    // Only a clearly sideways gesture switches — scrolling the page stays a scroll.
+    if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) <= Math.abs(dy)) return;
+    select(dx < 0 ? index + 1 : index - 1);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+      <div
+        role="tablist"
+        aria-label="Laufende Repos"
+        style={{ display: "flex", flexWrap: "wrap", gap: 6 }}
+      >
+        {runs.map((run, i) => {
+          const selected = i === index;
+          return (
+            <button
+              key={run.repo}
+              type="button"
+              role="tab"
+              id={`run-tab-${run.repo}`}
+              aria-selected={selected}
+              aria-controls="run-tab-panel"
+              tabIndex={selected ? 0 : -1}
+              onClick={() => select(i)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") select(i + 1);
+                if (e.key === "ArrowLeft") select(i - 1);
+              }}
+              style={{
+                flex: "none",
+                maxWidth: "100%",
+                minHeight: 32,
+                padding: "4px 12px",
+                borderRadius: 999,
+                fontSize: 13,
+                fontWeight: selected ? 600 : 400,
+                cursor: "pointer",
+                // Long names break rather than being cut off (req-062).
+                whiteSpace: "normal",
+                overflowWrap: "anywhere",
+                textAlign: "left",
+                color: selected ? "var(--color-text)" : muted(70),
+                background: selected
+                  ? "color-mix(in srgb, var(--color-accent) 28%, transparent)"
+                  : "transparent",
+                border: `1px solid ${selected ? "var(--color-accent)" : muted(20)}`,
+              }}
+            >
+              {run.repo}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        role="tabpanel"
+        id="run-tab-panel"
+        aria-labelledby={`run-tab-${current.repo}`}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        // Vertical scrolling stays with the browser; sideways is the swipe.
+        style={{ touchAction: "pan-y" }}
+      >
+        <RunDetails run={current} nowMs={nowMs} />
+      </div>
+    </div>
+  );
+}
+
 export function WorkerDashboard() {
   const [data, setData] = useState<StatusResponse | null>(null);
   const [nowMs, setNowMs] = useState(() => 0);
@@ -192,7 +285,8 @@ export function WorkerDashboard() {
   const phase = data?.phase ?? "idle";
   const meta = PHASE_META[phase];
 
-  // req-061: every run in progress, one below the other. A status from before
+  // req-061: every run in progress — as tabs once there is more than one
+  // (req-062). A status from before
   // req-061 carries only the single step; it then reads as one run.
   // During a pause (a rate limit hit by one run), the runs still finishing
   // their step stay listed.
@@ -301,14 +395,13 @@ export function WorkerDashboard() {
             der Pause.
           </div>
         )}
-        {runs.map((run, i) => (
-          <RunDetails
-            key={run.repo}
-            run={run}
-            nowMs={nowMs}
-            separated={i > 0 || runs.length > 1}
-          />
-        ))}
+        {runs.length > 1 ? (
+          <RunTabs runs={runs} nowMs={nowMs} />
+        ) : (
+          runs.map((run) => (
+            <RunDetails key={run.repo} run={run} nowMs={nowMs} />
+          ))
+        )}
       </div>
 
       {/* Dashboard tiles */}
