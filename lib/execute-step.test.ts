@@ -170,6 +170,8 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     prepareRepo: vi.fn(async () => PREPARED),
     listReady: folders(),
     runClaude: vi.fn(async () => ({ ok: true, summary: "done", report: "" })),
+    // Der Standard aus den Einstellungen (req-063); die req-063-Tests setzen ihn.
+    getRunTimeoutMs: vi.fn(async () => 240 * 60_000),
     commitAndPush: vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" })),
     moveMd: vi.fn(async () => {}),
     discardChanges: vi.fn(async (_dir: string) => {}),
@@ -4774,5 +4776,96 @@ describe("executeStep — Nachweis in dev (req-059)", () => {
     ]) {
       expect(d.message).not.toContain(secret);
     }
+  });
+});
+
+// req-063: das Zeitlimit eines Laufs kommt aus den Einstellungen.
+describe("Zeitlimit eines Laufs (req-063)", () => {
+  it("6 Stunden eingestellt → der Lauf bekommt 6 Stunden, nicht weniger", async () => {
+    const runClaude = vi.fn(async (..._a: unknown[]) => ({ ok: true, summary: "done", report: "" }));
+    await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: runClaude as never,
+        getRunTimeoutMs: vi.fn(async () => 6 * 60 * 60_000),
+      }),
+    );
+    expect(runClaude).toHaveBeenCalled();
+    for (const call of runClaude.mock.calls) {
+      expect((call[2] as { timeoutMs?: number }).timeoutMs).toBe(6 * 60 * 60_000);
+    }
+  });
+
+  it("ein laufender Lauf behält seine Grenze, wenn das Limit währenddessen geändert wird", async () => {
+    let setting = 2 * 60 * 60_000;
+    const getRunTimeoutMs = vi.fn(async () => setting);
+    const seen: (number | undefined)[] = [];
+    const runClaude = vi.fn(async (_dir: string, _p: string, opts?: { timeoutMs?: number }) => {
+      seen.push(opts?.timeoutMs);
+      // Der Betreiber ändert das Limit, während dieser Lauf läuft.
+      setting = 6 * 60 * 60_000;
+      return { ok: true, summary: "done", report: "" };
+    });
+    // Rot beim ersten Mal → derselbe Schritt startet Claude ein zweites Mal
+    // zum Reparieren (req-019); auch das gehört noch zu diesem Lauf.
+    let gate = 0;
+    const runTestGate = vi.fn(async () => (gate++ === 0 ? red("1 Test rot") : green()));
+    await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: runClaude as never,
+        getRunTimeoutMs,
+        runTestGate: runTestGate as never,
+      }),
+    );
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen.every((ms) => ms === 2 * 60 * 60_000)).toBe(true);
+    expect(getRunTimeoutMs).toHaveBeenCalledTimes(1);
+
+    // Der nächste Lauf bekommt das neue Limit.
+    seen.length = 0;
+    await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: runClaude as never,
+        getRunTimeoutMs,
+      }),
+    );
+    expect(seen[0]).toBe(6 * 60 * 60_000);
+  });
+
+  it("an der Zeitgrenze gescheitert → der Verlauf nennt Grund und Grenze, das Paket geht nach failed/", async () => {
+    const moveMd = vi.fn(async (..._a: unknown[]) => {});
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: vi.fn(async () => ({
+          ok: false,
+          summary: "Claude-Lauf: Timeout (Zeitgrenze 6 Std erreicht) — zuletzt: läuft noch",
+          report: "",
+        })),
+        getRunTimeoutMs: vi.fn(async () => 6 * 60 * 60_000),
+        moveMd: moveMd as never,
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect((d as { message: string }).message).toMatch(/Timeout \(Zeitgrenze 6 Std erreicht\)/);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/ready/bug-001.md",
+      "delivery/bugs/failed/bug-001.md",
+    );
   });
 });

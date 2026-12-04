@@ -113,6 +113,7 @@ import {
   hasSecurityFindings,
 } from "./security-report";
 import { setCurrentMd, setCurrentOutput, setCurrentModel } from "./worker-status";
+import { getRunTimeoutMs } from "./worker-state";
 import { isRateLimit, pauseUntilFrom } from "./rate-limit";
 import {
   AUTH_EXPIRED_MESSAGE,
@@ -270,6 +271,12 @@ export type ExecuteDeps = {
   prepareRepo: typeof prepareRepoOnConvention;
   listReady: typeof listReady;
   runClaude: typeof runClaude;
+  /**
+   * Das Zeitlimit eines Laufs aus den Einstellungen (req-063), in ms. Einmal
+   * gelesen, wenn der Schritt Claude startet — wer das Limit danach ändert,
+   * trifft erst den nächsten Lauf.
+   */
+  getRunTimeoutMs: () => Promise<number>;
   commitAndPush: typeof commitAndPush;
   /** Commit without pushing — one per finished draft (req-060). */
   commitLocal: typeof commitLocal;
@@ -397,6 +404,7 @@ const defaultDeps = (): ExecuteDeps => ({
   prepareRepo: prepareRepoOnConvention,
   listReady,
   runClaude,
+  getRunTimeoutMs,
   commitAndPush,
   commitLocal,
   moveMd,
@@ -654,11 +662,15 @@ async function runStep(
   // the loop clears the running status. Wrapped in one helper because a step can
   // start Claude twice: once for the work, once to repair a red suite (req-019).
   let outputWrites: Promise<void> = Promise.resolve();
+  // req-063: die Grenze gilt ab hier für den ganzen Schritt, auch für eine
+  // Reparatur — eine Änderung in den Einstellungen erreicht erst den nächsten.
+  const timeoutMs = await d.getRunTimeoutMs();
   const claude = async (text: string) => {
     const res = await d.runClaude(dir, text, {
       // The repo's own choice of model (req-028) — falls back to the project
       // default inside runClaude when a repo has none set.
       model: repo.model,
+      timeoutMs,
       onOutput: (tail) => {
         outputWrites = outputWrites
           .then(() => d.setCurrentOutput(tail))

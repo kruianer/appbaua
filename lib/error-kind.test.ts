@@ -55,6 +55,12 @@ const ECHT: Record<string, { text: string; kind: ErrorKind }> = {
       'efaef7d1857b","uuid":"699a6688-1a42-46dd-b325-ff27866111af"}',
     kind: "timeout",
   },
+  "Zeitgrenze gerissen, einstellbare Grenze (req-063)": {
+    text:
+      "Claude-Lauf: Claude-Lauf: Timeout (Zeitgrenze 6 Std erreicht) — zuletzt: " +
+      "schreibt noch Tests",
+    kind: "timeout",
+  },
   "Zombie-Prozesse (01.08.)": {
     // Steht in derselben Meldung wie ein Netzwerkfehler ("fetch failed"),
     // meint aber den eigenen Rechner: 14.061 Zombies, der Container konnte

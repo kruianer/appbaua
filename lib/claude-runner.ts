@@ -11,13 +11,14 @@ import {
   BR_KEY_FIELD,
 } from "./business-requirements";
 import { DEV_PROOF_MARKER, RUNTIME_MARKER } from "./dev-proof";
+import { DEFAULT_RUN_TIMEOUT_MINUTES, formatRunTimeout } from "./run-timeout";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
 // CLI runs non-interactively with permissions skipped so it never asks. Auth is
 // the user's Anthropic subscription (via `claude login`, mounted into the
 // container) — NOT an API key, so no usage costs. Coding uses Sonnet (5) to be
 // easier on the operator's rate limits. A
-// run is capped at CLAUDE_TIMEOUT_MS (120 min); on timeout or a missing CLI it returns a
+// run is capped at its time limit (req-063, default 4 h); on timeout or a missing CLI it returns a
 // clean failure (never throws), so the worker logs "Fehler" and moves on.
 //
 // The CLI runs with structured streaming output and closed stdin (bug-001):
@@ -27,18 +28,27 @@ import { DEV_PROOF_MARKER, RUNTIME_MARKER } from "./dev-proof";
 // stream's final "result" event, so the Fazit stays what it was (req-004).
 
 /**
- * Wie lange ein einzelner Claude-Lauf laufen darf.
+ * Wie lange ein einzelner Claude-Lauf laufen darf, wenn der Aufrufer nichts
+ * mitgibt.
  *
- * Von 60 auf 120 Minuten erhoeht (11.09.2026): Mehrere Wegfara-Requirements
- * rissen die Stunde, und seit req-036 ist ein abgebrochener Lauf auch nicht
- * mehr verloren — seine fertigen Etappen sind committet und werden gesichert.
- * Eine grosszuegigere Grenze kostet also im schlimmsten Fall Zeit, aber keine
- * Arbeit mehr.
+ * Von 60 auf 120 Minuten erhoeht (11.09.2026), seit req-063 einstellbar mit
+ * Standard vier Stunden: Worker und Chat lesen die Grenze beim Start eines
+ * Laufs aus den Einstellungen und reichen sie als `timeoutMs` herein. Seit
+ * req-036 ist ein abgebrochener Lauf auch nicht mehr verloren — seine fertigen
+ * Etappen sind committet und werden gesichert.
  */
-export const CLAUDE_TIMEOUT_MS = 120 * 60_000;
+export const CLAUDE_TIMEOUT_MS = DEFAULT_RUN_TIMEOUT_MINUTES * 60_000;
 
-/** Die Grenze in Minuten — fuer Meldungen, damit sie nie auseinanderlaufen. */
-export const CLAUDE_TIMEOUT_MINUTES = CLAUDE_TIMEOUT_MS / 60_000;
+/**
+ * Was der Verlauf bei einer Zeitueberschreitung zeigt (req-063): der Grund und
+ * die Grenze, die fuer DIESEN Lauf galt — nicht die, die inzwischen
+ * eingestellt ist. Beginnt mit "Claude-Lauf: Timeout", woran network-abort
+ * die Zeitgrenze vom Verbindungsabbruch unterscheidet (req-038).
+ */
+export function timeoutMessage(timeoutMs: number): string {
+  return `Claude-Lauf: Timeout (Zeitgrenze ${formatRunTimeout(Math.round(timeoutMs / 60_000))} erreicht)`;
+}
+
 export const CLAUDE_MODEL = "sonnet";
 
 /**
@@ -789,7 +799,7 @@ export async function runClaude(
     const note = lastActivity ? ` — zuletzt: ${lastActivity}` : "";
     return {
       ok: false,
-      summary: `Claude-Lauf: Timeout (${CLAUDE_TIMEOUT_MINUTES} min)${note}`,
+      summary: `${timeoutMessage(timeoutMs)}${note}`,
       report: "",
     };
   }

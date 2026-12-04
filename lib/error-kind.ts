@@ -51,8 +51,11 @@ const API_NETWORK_PATTERNS = [
   /fetch failed/i,
 ];
 
-/** Der Wortlaut, mit dem der Claude-Lauf seine Zeitgrenze meldet. */
-const TIMEOUT_PATTERN = /Timeout \(\d+ min\)/i;
+/**
+ * Der Wortlaut, mit dem der Claude-Lauf seine Zeitgrenze meldet — seit req-063
+ * "Timeout (Zeitgrenze 4 Std erreicht)", in älteren Einträgen "Timeout (60 min)".
+ */
+const TIMEOUT_PATTERN = /Timeout \((?:\d+ min|Zeitgrenze [^)]+)\)/i;
 
 /**
  * Der Wortlaut, wenn nicht geprüft werden konnte (req-052): ein fehlendes

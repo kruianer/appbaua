@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { isClaudeTimeout } from "./network-abort";
 import {
   ABORTED_MESSAGE,
-  CLAUDE_TIMEOUT_MINUTES,
+  timeoutMessage,
   CLAUDE_TIMEOUT_MS,
   createActivityStream,
   createLiveTail,
@@ -787,38 +788,53 @@ describe("runClaude — real progress instead of the stdin warning (bug-001)", (
 });
 
 // Die Zeitgrenze stand doppelt im Code: einmal als Konstante, einmal als
-// "(60 min)" im Meldungstext. Beim Anheben auf 120 Minuten haette die Meldung
-// weiter 60 behauptet — und im Verlauf saehe es aus, als sei ein Lauf nach
-// einer Stunde abgebrochen worden, obwohl er zwei lief. Deshalb leitet sich
-// die Meldung jetzt aus der Konstante ab.
+// "(60 min)" im Meldungstext. Seit req-063 ist sie einstellbar — die Meldung
+// nennt deshalb die Grenze, die fuer genau diesen Lauf galt.
 describe("Zeitgrenze eines Claude-Laufs", () => {
-  it("AC: die Grenze liegt bei 120 Minuten", () => {
-    expect(CLAUDE_TIMEOUT_MS).toBe(120 * 60_000);
-    expect(CLAUDE_TIMEOUT_MINUTES).toBe(120);
+  const timedOut = (async () => ({
+    ok: false,
+    code: 124, // was `run` bei eigenem Timeout liefert
+    stdout: "",
+    stderr: "\n[timeout]",
+  })) as never;
+
+  it("ohne mitgegebene Grenze gelten 4 Stunden (req-063)", async () => {
+    expect(CLAUDE_TIMEOUT_MS).toBe(4 * 60 * 60_000);
+    let seen: number | undefined;
+    const runImpl = (async (_c: string, _a: string[], opts: { timeoutMs?: number }) => {
+      seen = opts.timeoutMs;
+      return { ok: true, code: 0, signal: null, stdout: "", stderr: "" };
+    }) as never;
+    await runClaude("/repo", "prompt", { runImpl });
+    expect(seen).toBe(4 * 60 * 60_000);
   });
 
-  it("AC: die Timeout-Meldung nennt dieselbe Zahl wie die Konstante", async () => {
-    const runImpl = (async () => ({
-      ok: false,
-      code: 124, // was `run` bei eigenem Timeout liefert
-      stdout: "",
-      stderr: "\n[timeout]",
-    })) as never;
-    const out = await runClaude("/repo", "prompt", { runImpl });
+  it("die mitgegebene Grenze geht an den Prozess — 6 Stunden, nicht früher", async () => {
+    let seen: number | undefined;
+    const runImpl = (async (_c: string, _a: string[], opts: { timeoutMs?: number }) => {
+      seen = opts.timeoutMs;
+      return { ok: true, code: 0, signal: null, stdout: "", stderr: "" };
+    }) as never;
+    await runClaude("/repo", "prompt", { runImpl, timeoutMs: 6 * 60 * 60_000 });
+    expect(seen).toBe(6 * 60 * 60_000);
+  });
 
+  it("AC: die Timeout-Meldung nennt den Grund und die Grenze, die galt", async () => {
+    const out = await runClaude("/repo", "prompt", {
+      runImpl: timedOut,
+      timeoutMs: 6 * 60 * 60_000,
+    });
     expect(out.ok).toBe(false);
-    expect(out.summary).toContain(`Timeout (${CLAUDE_TIMEOUT_MINUTES} min)`);
-    // Und nicht mehr die alte, fest eingetragene Zahl.
-    expect(out.summary).not.toContain("(60 min)");
+    expect(out.summary).toMatch(/^Claude-Lauf: Timeout \(Zeitgrenze 6 Std erreicht\)/);
+    expect(timeoutMessage(90 * 60_000)).toBe("Claude-Lauf: Timeout (Zeitgrenze 1 Std 30 min erreicht)");
   });
 
-  it("die Erkennung als Netzabbruch haengt nicht an der Zahl", () => {
-    // network-abort prueft auf /^Claude-Lauf: Timeout/ ohne Minutenangabe —
-    // sonst haette das Anheben die Unterscheidung zwischen Zeitgrenze und
-    // Verbindungsabbruch stillschweigend ausgehebelt (req-038).
-    expect(`Claude-Lauf: Timeout (${CLAUDE_TIMEOUT_MINUTES} min)`).toMatch(
-      /^Claude-Lauf: Timeout/,
-    );
+  it("die Erkennung als Zeitgrenze haengt nicht an der Zahl", () => {
+    // network-abort prueft auf /^Claude-Lauf: Timeout/ ohne Grenzangabe —
+    // sonst haette das Einstellbarmachen die Unterscheidung zwischen
+    // Zeitgrenze und Verbindungsabbruch stillschweigend ausgehebelt (req-038).
+    expect(isClaudeTimeout(timeoutMessage(10 * 60_000))).toBe(true);
+    expect(isClaudeTimeout(timeoutMessage(12 * 60 * 60_000))).toBe(true);
   });
 });
 

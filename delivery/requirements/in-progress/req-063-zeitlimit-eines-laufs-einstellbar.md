@@ -42,7 +42,7 @@ Woran ein Lauf gescheitert ist, bleibt im Verlauf erkennbar wie bisher
 - [x] Given das Zeitlimit stand bisher auf 2 Stunden aus einer
       früheren Fassung, when ich nach der Umstellung nachsehe, then
       steht dort 4 Stunden.
-- [ ] Given ich setze das Zeitlimit auf 6 Stunden, when ein Lauf
+- [x] Given ich setze das Zeitlimit auf 6 Stunden, when ein Lauf
       danach beginnt, then wird er nach 6 Stunden abgebrochen und
       nicht früher.
 - [ ] Given ich setze das Zeitlimit auf 6 Stunden, when ich im Chat
@@ -60,10 +60,10 @@ Woran ein Lauf gescheitert ist, bleibt im Verlauf erkennbar wie bisher
       der Wert übernommen.
 - [x] Given ich trage 12 Stunden ein, when ich speichere, then wird
       der Wert übernommen.
-- [ ] Given ein Lauf läuft gerade mit dem alten Limit, when ich das
+- [x] Given ein Lauf läuft gerade mit dem alten Limit, when ich das
       Limit ändere, then wird dieser Lauf NICHT abgebrochen und
       behält sein bisheriges Limit.
-- [ ] Given ein Lauf ist an der Zeitgrenze gescheitert, when ich den
+- [x] Given ein Lauf ist an der Zeitgrenze gescheitert, when ich den
       Verlauf lese, then erkenne ich die Zeitüberschreitung als Grund
       und welche Grenze dabei galt.
 - [x] Given ich habe das Limit geändert, when ich appbaua neu starte,
