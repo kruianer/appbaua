@@ -32,7 +32,7 @@ selbst steht dort nie — nur der Name und das Datum.
       zu jedem Geheimnis seinen Namen, die App und die Umgebung.
 - [x] Given ich sehe ein Geheimnis in der Übersicht, when ich es
       ansehe, then steht dort, wann es zuletzt gesetzt wurde.
-- [ ] Given ich sehe die Übersicht, when ich sie durchgehe, then steht
+- [x] Given ich sehe die Übersicht, when ich sie durchgehe, then steht
       dort KEIN Wert eines Geheimnisses.
 - [ ] Given ein Geheimnis ist älter als ein Jahr, when ich die
       Übersicht ansehe, then ist das erkennbar.

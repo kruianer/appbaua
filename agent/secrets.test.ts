@@ -53,6 +53,21 @@ describe("handleSecrets", () => {
     expect(after.secrets[0]).toMatchObject({ setAt: "2026-12-10T12:00:00.000Z", exact: true });
   });
 
+  it("AC3: in der Antwort steht kein Wert und kein Abdruck — nur die bekannten Felder", async () => {
+    const values = ["ghp_wert_dev_123", "pg-passwort-prod", "sk-ant-xyz987"];
+    const res = await handleSecrets(
+      deps((): SecretSource[] => [
+        { project: "appbaua-dev", container: "a", env: { GITHUB_TOKEN: values[0], APP_ORIGIN: "https://dev" } },
+        { project: "appbaua-prod", container: "b", env: { PGPASSWORD: values[1], ANTHROPIC_API_KEY: values[2] } },
+      ]),
+    );
+    const body = JSON.stringify(res);
+    for (const v of values) expect(body).not.toContain(v);
+    for (const s of res.secrets) {
+      expect(Object.keys(s).sort()).toEqual(["app", "env", "exact", "name", "setAt"]);
+    }
+  });
+
   it("gleichzeitige Aufrufe überschreiben das Merkbuch nicht gegeneinander", async () => {
     const d = deps(() => [appDev("x")]);
     const [a, b] = await Promise.all([handleSecrets(d), handleSecrets(d)]);

@@ -47,6 +47,25 @@ describe("readSecretOverview", () => {
     expect(!overview.available && overview.reason).toMatch(/ECONNREFUSED/);
   });
 
+  it("AC3: schickt der Agent mehr mit (etwa einen Wert), kommt es nicht weiter", async () => {
+    const { fetchImpl } = agentReturning({
+      secrets: [
+        {
+          app: "a",
+          env: "dev",
+          name: "X_TOKEN",
+          setAt: "2025-01-02T00:00:00.000Z",
+          exact: false,
+          value: "ghp_durchgerutscht",
+          fp: "abc",
+        },
+      ],
+    });
+    const overview = await readSecretOverview({ agentUrl: "http://x", agentKey: () => null, fetchImpl });
+    expect(JSON.stringify(overview)).not.toContain("ghp_durchgerutscht");
+    expect(JSON.stringify(overview)).not.toContain('"fp"');
+  });
+
   it("verwirft Einträge mit unbekannter Umgebung", async () => {
     const { fetchImpl } = agentReturning({
       secrets: [

@@ -63,6 +63,17 @@ describe("Übersicht der Geheimnisse (req-056)", () => {
     ).toBe("zuletzt gesetzt am 20.12.2026");
   });
 
+  it("AC3: auf der Seite steht kein Wert — auch nicht, wenn die Antwort fälschlich einen enthielte", async () => {
+    overview = {
+      available: true,
+      secrets: secrets.map((s, i) => ({ ...s, value: `wert-${i}-ghp_123` })),
+    };
+    const { container } = render(<SecretOverview />);
+    await screen.findByText(/3 Geheimnisse/);
+    expect(container.textContent).not.toMatch(/wert-\d-ghp_123/);
+    expect(container.innerHTML).not.toMatch(/wert-\d-ghp_123/);
+  });
+
   it("ohne Agent sagt die Übersicht, warum sie nichts zeigt", async () => {
     overview = { available: false, reason: "Kein health-agent eingerichtet." };
     render(<SecretOverview />);
