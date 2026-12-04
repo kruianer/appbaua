@@ -67,12 +67,12 @@ Das Wochenbudget je Repo gilt unverändert weiter.
       sie NICHT abgebrochen.
 - [x] Given drei Läufe haben sich zeitlich überlappt, when ich den
       Verlauf lese, then erkenne ich, welche gleichzeitig liefen.
-- [ ] Given das Wochenbudget eines Repos ist aufgebraucht, when der
+- [x] Given das Wochenbudget eines Repos ist aufgebraucht, when der
       Worker einen Durchgang beginnt, then wird für dieses Repo KEIN
       Lauf begonnen und die anderen Repos laufen unverändert weiter.
-- [ ] Given ich schalte den Worker aus, während drei Läufe laufen,
+- [x] Given ich schalte den Worker aus, während drei Läufe laufen,
       when ich danach nachsehe, then wird KEIN neuer Lauf begonnen.
-- [ ] Given ich arbeite im Chat an einem Repo, when der Worker dasselbe
+- [x] Given ich arbeite im Chat an einem Repo, when der Worker dasselbe
       Repo bearbeitet, then landet KEINE Änderung des Chats in der
       Arbeitskopie des Workers und umgekehrt.
 

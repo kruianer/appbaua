@@ -75,3 +75,21 @@ describe("Chat-Arbeitskopie (req-040 AC15)", () => {
     expect(configs.flat().join(" ")).not.toContain("geheim-123");
   });
 });
+
+// req-061 AC15: auch wenn der Worker mehrere Repos gleichzeitig bearbeitet,
+// bleibt es dabei — je Repo eine eigene Arbeitskopie des Workers, und der Chat
+// hat für dasselbe Repo wieder eine andere.
+describe("Arbeitskopien bei gleichzeitigen Läufen (req-061 AC15)", () => {
+  const other: Repo = { ...repo, id: "r2", name: "Mitdenka", url: "github.com/k/mitdenka" };
+
+  it("jedes Repo hat seine eigene Arbeitskopie des Workers", () => {
+    expect(repoDir(repo.url)).not.toBe(repoDir(other.url));
+  });
+
+  it("der Chat teilt mit keinem gleichzeitigen Worker-Lauf eine Arbeitskopie", () => {
+    const workerDirs = [repoDir(repo.url), repoDir(other.url)];
+    for (const r of [repo, other]) {
+      expect(workerDirs).not.toContain(repoDir(r.url, CHAT_WORK_ROOT));
+    }
+  });
+});

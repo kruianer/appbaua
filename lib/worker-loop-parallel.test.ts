@@ -402,3 +402,57 @@ describe("req-061: der Verlauf zeigt, welche gleichzeitig liefen", () => {
     expect(of("C")).toEqual(["A", "B"]);
   });
 });
+
+describe("req-061: Wochenbudget je Repo gilt unverändert", () => {
+  it("AC13: aufgebrauchtes Budget → für dieses Repo kein Lauf, die anderen laufen unverändert", async () => {
+    setStore(
+      createMemoryStore([{ ...FIVE[0], weeklyBudget: 1 }, ...FIVE.slice(1, 4)]),
+    );
+    // A already worked off its one package this week.
+    const earlier = new Date(WED_18.getTime() - 60 * 60_000).toISOString();
+    await logStore.append({
+      startedAt: earlier,
+      endedAt: earlier,
+      repo: "A",
+      taskType: "Requirements",
+      status: "success",
+      message: "erledigt",
+      md: "req-001.md",
+    });
+
+    const r = rig(["A", "B", "C", "D"]);
+    const pass = runOnce({ n: 0 }, r.deps);
+    // A's slot is not held: B, C and D take the three places.
+    await vi.waitFor(() => expect(r.active()).toEqual(["B", "C", "D"]));
+    await r.drain(pass);
+
+    expect(r.started()).not.toContain("A");
+    const entries = await logStore.list(0, 50);
+    expect(entries.some((e) => e.repo === "A" && /Wochenbudget/.test(e.message))).toBe(true);
+    for (const name of ["B", "C", "D"]) {
+      expect(entries.filter((e) => e.repo === name && e.status === "success")).toHaveLength(2);
+    }
+  });
+});
+
+describe("req-061: Ausschalten während mehrere laufen", () => {
+  it("AC14: Worker aus, während drei Läufe laufen → kein neuer Lauf beginnt", async () => {
+    const r = rig(["A", "B", "C", "D", "E"]);
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+
+    await setWorkerEnabled(false);
+    // The three end the step they are on — a step is never cut off midway.
+    r.finish("A");
+    r.finish("B");
+    r.finish("C");
+    await pass;
+
+    // No further step in A, B or C, and D and E never got a run.
+    expect(r.started()).toEqual(["A", "B", "C"]);
+
+    // The next pass does not start anything either.
+    await runOnce({ n: 0 }, r.deps);
+    expect(r.started()).toEqual(["A", "B", "C"]);
+  });
+});
