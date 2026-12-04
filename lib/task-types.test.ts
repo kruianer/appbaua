@@ -22,6 +22,7 @@ describe("defaultTaskTypes", () => {
       "Security",
       "Doku",
       "Ideen",
+      "Freigegebene Ideen",
       "Selbstauftrag",
     ]);
   });
@@ -32,8 +33,8 @@ describe("defaultTaskTypes", () => {
       expect(Object.values(t.schedule).every((d) => !d.enabled)).toBe(true);
     }
   });
-  it("has exactly eight predefined types", () => {
-    expect(DEFAULT_TASK_TYPES).toHaveLength(8);
+  it("has exactly nine predefined types", () => {
+    expect(DEFAULT_TASK_TYPES).toHaveLength(9);
   });
 });
 
@@ -58,6 +59,7 @@ describe("withMissingDefaults", () => {
       "security",
       "doku",
       "ideen",
+      "idee-freigabe",
       "selbstauftrag",
     ]);
   });
@@ -80,6 +82,7 @@ describe("withMissingDefaults", () => {
       "code-review",
       "security",
       "doku",
+      "idee-freigabe",
       "selbstauftrag",
     ]);
     expect(next.find((t) => t.id === "doku")!.active).toBe(false);
@@ -97,6 +100,7 @@ describe("withMissingDefaults", () => {
       "security",
       "doku",
       "ideen",
+      "idee-freigabe",
       "selbstauftrag",
     ]);
   });

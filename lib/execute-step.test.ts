@@ -56,6 +56,7 @@ const security = defaultTaskTypes().find((t) => t.id === "security")!;
 const doku = defaultTaskTypes().find((t) => t.id === "doku")!;
 const feedback = defaultTaskTypes().find((t) => t.id === "feedback")!;
 const selbstauftrag = defaultTaskTypes().find((t) => t.id === "selbstauftrag")!;
+const ideeFreigabe = defaultTaskTypes().find((t) => t.id === "idee-freigabe")!;
 const now = new Date(2026, 6, 24, 15, 0, 0);
 
 /**
@@ -4114,5 +4115,181 @@ describe("executeStep — Systemblick im Verlauf (req-055)", () => {
     const d = await executeStep(repo, bug, [], deps({ listReady: folders({ ready: ["bug-001.md"] }) }));
     if (d.kind === "skip") throw new Error("unexpected skip");
     expect(d.diagnostics).toBeUndefined();
+  });
+});
+
+describe("executeStep — Freigegebene Ideen (req-058)", () => {
+  const IDEA_READY = "delivery/idea/ready";
+  const DRAFT = "delivery/requirements/draft";
+  const IDEA = "dunkelmodus.md";
+  const REQ = "req-070-dunkelmodus.md";
+  const REQ_MD = [
+    "---",
+    "id: req-070",
+    "title: Dunkelmodus",
+    "---",
+    "",
+    "# Goal (Why)",
+    "",
+    "Abends blendet die App.",
+    "",
+    "# Acceptance Criteria",
+    "",
+    "- [ ] Given es ist Abend, when ich die App öffne, then ist sie dunkel.",
+    "",
+    "# Herkunft",
+    "",
+    "Idee `delivery/idea/dunkelmodus.md`.",
+  ].join("\n");
+
+  /**
+   * The repo as the step sees it: approved ideas in delivery/idea/ready/, and
+   * the draft/ folder before and after the Claude run — after holds whatever
+   * Claude wrote there.
+   */
+  function repoWith(opts: { approved?: string[]; draftsAfter?: string[] } = {}) {
+    let draftCalls = 0;
+    return vi.fn(async (_dir: string, rel: string) => {
+      if (rel === IDEA_READY) return opts.approved ?? [];
+      if (rel === DRAFT) {
+        draftCalls += 1;
+        return draftCalls === 1 ? [] : (opts.draftsAfter ?? []);
+      }
+      return [];
+    });
+  }
+
+  function reads(files: Record<string, string>) {
+    return vi.fn(async (_dir: string, rel: string) => files[rel] ?? null);
+  }
+
+  it("AC1: an approved idea becomes a Requirement, written by Claude from that idea", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "angelegt", report: "" }));
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        runClaude,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(REQ);
+    expect(d.message).toContain(IDEA);
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain(`delivery/idea/in-progress/${IDEA}`);
+    expect(prompt).toContain("delivery/vision.md");
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      `worker: Requirement aus Idee ${IDEA}`,
+      "tok",
+      ON(),
+    );
+  });
+
+  it("AC1: the approval is read off delivery/idea/ready/ — the oldest approved idea first", async () => {
+    const moveMd = vi.fn(async () => {});
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: ["zeitplan.md", "abend.md"], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        moveMd,
+      }),
+    );
+    expect(moveMd).toHaveBeenNthCalledWith(
+      1,
+      "/work/appbaua",
+      "delivery/idea/ready/abend.md",
+      "delivery/idea/in-progress/abend.md",
+    );
+  });
+
+  it("AC4: the Requirement waits in draft/ for approval — never in ready/", async () => {
+    const writeRepoFile = writerFake();
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        writeRepoFile,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("delivery/requirements/draft/");
+    expect(d.message).toContain("Freigabe");
+    const written = writeRepoFile.mock.calls.map((c) => c[1]);
+    expect(written).toEqual([`${DRAFT}/${REQ}`]);
+    expect(written.some((rel) => rel.includes("requirements/ready"))).toBe(false);
+  });
+
+  it("AC4: everything else the run touched is dropped — only the draft is kept", async () => {
+    const discardChanges = vi.fn(async (_dir: string) => {});
+    const writeRepoFile = writerFake();
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        discardChanges,
+        writeRepoFile,
+        commitAndPush,
+      }),
+    );
+    expect(discardChanges).toHaveBeenCalled();
+    // The draft is written back AFTER the discard, then committed.
+    expect(discardChanges.mock.invocationCallOrder[0]).toBeLessThan(
+      writeRepoFile.mock.invocationCallOrder[0],
+    );
+    expect(writeRepoFile.mock.invocationCallOrder[0]).toBeLessThan(
+      commitAndPush.mock.invocationCallOrder[0],
+    );
+    expect(writeRepoFile).toHaveBeenCalledWith("/work/appbaua", `${DRAFT}/${REQ}`, REQ_MD);
+  });
+
+  it("AC8: no approved idea -> no Claude run, no Requirement, no Verlauf entry", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    const writeRepoFile = writerFake();
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "x" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        // Open ideas lying in delivery/idea/ are NOT approved.
+        listReady: vi.fn(async (_dir: string, rel: string) =>
+          rel === "delivery/idea" ? ["dunkelmodus.md", "ready", "done"] : [],
+        ),
+        runClaude,
+        writeRepoFile,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("skip");
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(commitAndPush).not.toHaveBeenCalled();
+  });
+
+  it("AC8: the Ideen and Selbstauftrag tasks do not turn ideas into drafts", async () => {
+    for (const t of [ideen, selbstauftrag]) {
+      const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+      await executeStep(repo, t, [], deps({ runClaude }));
+      const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+      expect(prompt).not.toContain("requirements/draft");
+    }
   });
 });

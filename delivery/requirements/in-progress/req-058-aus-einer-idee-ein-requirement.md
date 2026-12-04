@@ -34,14 +34,14 @@ schreibt der Worker kein Requirement, sondern vermerkt das.
 
 # Acceptance Criteria
 
-- [ ] Given ich habe eine Idee als freigegeben gekennzeichnet, when
+- [x] Given ich habe eine Idee als freigegeben gekennzeichnet, when
       der Worker das Repo an die Reihe nimmt, then entsteht daraus ein
       Requirement.
 - [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich es lese, then hat es Abnahmekriterien.
 - [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich es lese, then steht darin, aus welcher Idee es stammt.
-- [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
+- [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich ins Repo sehe, then liegt es dort, wo es auf meine
       Freigabe wartet.
 - [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
@@ -53,7 +53,7 @@ schreibt der Worker kein Requirement, sondern vermerkt das.
 - [ ] Given eine freigegebene Idee beschreibt etwas, das bereits
       gebaut ist, when der Worker sie bearbeitet, then entsteht KEIN
       Requirement und der Verlauf sagt warum.
-- [ ] Given ich habe keine Idee freigegeben, when der Worker das Repo
+- [x] Given ich habe keine Idee freigegeben, when der Worker das Repo
       an die Reihe nimmt, then wird KEIN Requirement aus einer Idee
       geschrieben.
 

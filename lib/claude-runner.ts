@@ -306,6 +306,41 @@ export function selfAssignPrompt(paths: {
 }
 
 /**
+ * The prompt for the "Freigegebene Ideen" task (req-058). The operator has
+ * approved ONE idea; Claude turns exactly that idea into a Requirement and
+ * files it into `draftDir`, where it waits for approval before anyone works on
+ * it. Vision and the already-built are named as the yardstick here, because
+ * this prompt is the only place that can make Claude check against them.
+ */
+export function ideaReleasePrompt(paths: {
+  ideaPath: string;
+  draftDir: string;
+  doneRequirementsDir: string;
+  visionFile: string;
+}): string {
+  return [
+    `Der Betreiber hat die Idee ${paths.ideaPath} freigegeben. Mache aus GENAU`,
+    `DIESER Idee ein Requirement.`,
+    `Lies dazu die Idee, ${paths.visionFile} (einschließlich ihrer Nicht-Ziele),`,
+    `die bereits umgesetzten Requirements in ${paths.doneRequirementsDir}/, den`,
+    `Code und die CLAUDE.md dieses Repos. Die Idee beschreibt einen Gedanken,`,
+    `kein Verhalten — das Requirement legt das Verhalten fest und grenzt es ab.`,
+    `Lege das Requirement als neue .md-Datei direkt in ${paths.draftDir}/ ab`,
+    `(NICHT in ready/ — es wartet dort auf die Freigabe des Betreibers), in`,
+    `genau derselben Form wie ein von Hand geschriebenes: Frontmatter (id,`,
+    `title, app, area, priority, created), danach die Abschnitte "# Goal (Why)",`,
+    `"# Function (What)", "# Acceptance Criteria" (als Given/when/then-Kästchen`,
+    `"- [ ] ..."), "# Out of Scope" und "# Herkunft" (mit dem Pfad der Idee).`,
+    `Die id ist die nächste freie req-NNN-Nummer über ALLE Unterordner von`,
+    `delivery/requirements/ hinweg (draft, ready, in-progress, done); der`,
+    `Dateiname ist req-NNN-<slug>.md.`,
+    `Verschiebe, ändere oder lösche die Idee NICHT — das übernimmt der Worker.`,
+    `Ändere sonst NICHTS in diesem Repo — kein Code, keine andere Datei.`,
+    `Committe/pushe NICHT selbst. Arbeite vollständig autonom; frage nichts.`,
+  ].join(" ");
+}
+
+/**
  * The prompt for the Security task (req-014). Like a recurring task it answers
  * with a report — but only when it actually found something, because a run
  * without findings files no file at all. The four areas, the severity, the

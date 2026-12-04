@@ -3,6 +3,7 @@ import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
 import { type RunLogEntry, RECURRING_MD } from "./run-log";
 import {
+  DRAFT_REQUIREMENTS_DIR,
   IDEA_DIR,
   IDEA_DIRECTION_FILE,
   doneDir,
@@ -36,6 +37,7 @@ import {
   feedbackPrompt,
   fileTaskPrompt,
   ideaPrompt,
+  ideaReleasePrompt,
   recurringPrompt,
   runClaude,
   securityPrompt,
@@ -61,6 +63,7 @@ import {
   parseIdea,
   reminderText,
 } from "./idea-reminder";
+import { REQUIREMENT_FROM_IDEA_LABEL } from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
   extractReleaseInfo,
@@ -561,6 +564,14 @@ async function runStep(
   const selfAssignBefore =
     src.kind === "self-assign" && src.base ? await d.listReady(dir, src.base) : [];
 
+  // Which drafts already waited before this run, so the step can tell a
+  // Requirement written from the approved idea from an empty-handed run
+  // (req-058) — the folder decides, as for the Ideen and Selbstauftrag tasks.
+  const draftsBefore =
+    src.kind === "idea-release"
+      ? await d.listReady(dir, DRAFT_REQUIREMENTS_DIR)
+      : [];
+
   let prompt: string;
   if (src.kind === "file" && mdRel) {
     prompt = fileTaskPrompt(mdRel);
@@ -576,6 +587,13 @@ async function runStep(
       ideaDir: src.base,
       doneDir: doneDir(src.base),
       directionFile: IDEA_DIRECTION_FILE,
+    });
+  } else if (src.kind === "idea-release" && mdRel) {
+    prompt = ideaReleasePrompt({
+      ideaPath: mdRel,
+      draftDir: DRAFT_REQUIREMENTS_DIR,
+      doneRequirementsDir: DONE_REQUIREMENTS_DIR,
+      visionFile: "delivery/vision.md",
     });
   } else if (src.kind === "self-assign" && src.base) {
     prompt = selfAssignPrompt({
@@ -752,6 +770,47 @@ async function runStep(
     return {
       kind: "success",
       message: `Neue Idee: ${created.join(", ")} — ${pushed.detail}${reminder}`,
+      md: runMd(),
+    };
+  }
+
+  // An approved idea (req-058) is done when a Requirement written from it
+  // waits in draft/. Only that draft survives the run: everything else it
+  // touched is dropped, so no code reaches dev this way.
+  if (src.kind === "idea-release" && src.base && mdRel && mdName) {
+    const created = newMdFiles(
+      draftsBefore,
+      await d.listReady(dir, DRAFT_REQUIREMENTS_DIR),
+    );
+    if (created.length === 0) {
+      const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+      return {
+        kind: "error",
+        message: `Kein Requirement aus Idee ${mdName}: ${outcome.summary}${parked}`,
+        md: runMd(),
+      };
+    }
+    const drafts: { rel: string; content: string }[] = [];
+    for (const file of created) {
+      const rel = `${DRAFT_REQUIREMENTS_DIR}/${file}`;
+      const content = await d.readRepoFile(dir, rel).catch(() => null);
+      if (content) drafts.push({ rel, content });
+    }
+    // Discarding also undoes the uncommitted claim, so the idea is back in
+    // ready/ — which is where its move to done/ starts from.
+    await d.discardChanges(dir).catch(() => {});
+    for (const draft of drafts) await d.writeRepoFile(dir, draft.rel, draft.content);
+    await d.moveMd(dir, `${readyDir(src.base)}/${mdName}`, `${doneDir(src.base)}/${mdName}`);
+    await d
+      .setNetworkAbortCounts(
+        withoutKey(await d.getNetworkAbortCounts(), networkAbortKey(repo.name, mdName)),
+      )
+      .catch(() => {});
+    const pushed = await push(`worker: ${REQUIREMENT_FROM_IDEA_LABEL} ${mdName}`);
+    if (pushFailed(pushed)) return pushError(pushed);
+    return {
+      kind: "success",
+      message: `${REQUIREMENT_FROM_IDEA_LABEL} ${mdName}: ${created.join(", ")} — wartet in ${DRAFT_REQUIREMENTS_DIR}/ auf Freigabe — ${pushed.detail}`,
       md: runMd(),
     };
   }
