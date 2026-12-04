@@ -36,7 +36,7 @@ nachgesehen hat, und im Gespräch, wenn es der Chat war.
 
 # Acceptance Criteria
 
-- [ ] Given der Worker untersucht einen Fehler, when er wissen will,
+- [x] Given der Worker untersucht einen Fehler, when er wissen will,
       welche Dienste laufen, then kann er das feststellen.
 - [ ] Given ich frage im Chat, welche Dienste gerade laufen, when
       Claude antwortet, then nennt es sie.

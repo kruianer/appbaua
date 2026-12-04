@@ -27,3 +27,16 @@ export function route(method: string, pathname: string): AgentRoute | null {
   if (m[2] === "stats" && method === "GET") return { kind: "stats", id };
   return null;
 }
+
+// Der zweite, rein lesende Zugang (req-055). Über ihn sieht Claude — im
+// nächtlichen Worker wie im Chat — nach, wie es dem laufenden System geht.
+// Er hört auf einem EIGENEN Port und kennt nur Auskünfte: keinen Neustart,
+// keinen Befehl, keine Umgebungsvariable im Klartext. Was hier fehlt, gibt es
+// auf diesem Weg nicht, egal was Claude schickt.
+
+export type InspectRoute = { kind: "list" };
+
+export function inspectRoute(method: string, pathname: string): InspectRoute | null {
+  if (method === "GET" && pathname === "/containers") return { kind: "list" };
+  return null;
+}

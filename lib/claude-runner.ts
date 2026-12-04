@@ -2,6 +2,7 @@ import { ABORT_EXIT_CODE, run, type RunResult } from "./workspace";
 import { describeEvent, finalResultText, modelFromEvent } from "./claude-events";
 import { SECURITY_OK_MESSAGE } from "./security-report";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import { SYSTEM_LOOK_HINT, systemLookUrl } from "./system-look";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
 // CLI runs non-interactively with permissions skipped so it never asks. Auth is
@@ -520,6 +521,12 @@ export async function runClaude(
      * tree down on a timeout — an abort gets the identical treatment.
      */
     signal?: AbortSignal;
+    /**
+     * Ob Claude vom Kommando `systemblick` erfährt (req-055). Standard: genau
+     * dann, wenn ein lesender Zugang eingerichtet ist (SYSTEM_INSPECT_URL) —
+     * im Worker wie im Chat, weil beide hier durchlaufen.
+     */
+    systemLook?: boolean;
   },
 ): Promise<ClaudeOutcome> {
   const runImpl = deps?.runImpl ?? run;
@@ -528,6 +535,7 @@ export async function runClaude(
   const onOutput = deps?.onOutput;
   const onModel = deps?.onModel;
   const onEvent = deps?.onEvent;
+  const systemLook = deps?.systemLook ?? systemLookUrl() !== null;
   const activityData = onOutput
     ? createActivityStream(onOutput, { now: deps?.now, lines: deps?.tailLines })
     : undefined;
@@ -585,6 +593,9 @@ export async function runClaude(
         "--verbose",
         ...(deps?.resume ? ["--resume", deps.resume] : []),
         ...(deps?.sessionId ? ["--session-id", deps.sessionId] : []),
+        // req-055: der Hinweis auf `systemblick` steht neben dem Auftrag, nicht
+        // in ihm — so bleibt eine Chat-Nachricht unverändert, was sie ist.
+        ...(systemLook ? ["--append-system-prompt", SYSTEM_LOOK_HINT] : []),
       ],
       // Closed stdin: nothing is piped in, and an open pipe makes the CLI wait
       // for input and warn about it (bug-001).

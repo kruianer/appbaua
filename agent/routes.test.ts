@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { route } from "./routes";
+import { inspectRoute, route } from "./routes";
 
 // Der Health-Agent ist der einzige Prozess mit dem Docker-Socket (req-032).
 // Was er annimmt und was er abweist, ist damit eine Sicherheitsaussage.
@@ -46,5 +46,18 @@ describe("route — genau sechs Aufrufe, sonst nichts", () => {
       kind: "restart",
       id: "lgt-prod-app",
     });
+  });
+});
+
+// req-055: der zweite, rein lesende Zugang für Worker und Chat.
+describe("inspectRoute — nur Auskünfte, nichts Steuerndes", () => {
+  it("AC1: kennt die Liste der Dienste", () => {
+    expect(inspectRoute("GET", "/containers")).toEqual({ kind: "list" });
+  });
+
+  it("kennt keinen Neustart, keinen Befehl und keine einzelne Umgebungsvariable", () => {
+    expect(inspectRoute("POST", "/containers/abc/restart")).toBeNull();
+    expect(inspectRoute("POST", "/containers/abc/exec")).toBeNull();
+    expect(inspectRoute("GET", "/containers/abc/env")).toBeNull();
   });
 });

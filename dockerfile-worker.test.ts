@@ -138,3 +138,10 @@ describe("Dockerfile.worker — pnpm für Mitdenka und Knipsa (bug-043)", () => 
     expect(NPM_GLOBALS).toContain("@anthropic-ai/claude-code");
   });
 });
+
+describe("Dockerfile.worker — systemblick (req-055)", () => {
+  it("AC1: das Kommando liegt im Pfad und startet den Einstieg mit dem eigenen tsconfig", () => {
+    expect(DOCKERFILE).toContain("/usr/local/bin/systemblick");
+    expect(DOCKERFILE).toMatch(/tsx --tsconfig \/app\/tsconfig\.json \/app\/worker\/systemblick\.ts/);
+  });
+});

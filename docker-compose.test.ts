@@ -260,3 +260,15 @@ describe("docker-compose.yml — Chat-Sitzungen koennen gespeichert werden (bug-
     );
   });
 });
+
+describe("docker-compose.yml — Systemblick (req-055)", () => {
+  it("AC1: der Worker sieht über den LESENDEN Zugang des Agenten nach", () => {
+    expect(serviceBlock("worker")).toContain("SYSTEM_INSPECT_URL: http://health-agent:3101");
+    expect(serviceBlock("health-agent")).toContain('HEALTH_AGENT_INSPECT_PORT: "3101"');
+  });
+
+  it("der Worker bekommt weder den Socket noch den Steuerungs-Zugang", () => {
+    expect(serviceBlock("worker")).not.toContain("docker.sock");
+    expect(serviceBlock("worker")).not.toContain("health-agent:3100");
+  });
+});

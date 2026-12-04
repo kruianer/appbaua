@@ -16,12 +16,17 @@
 //   GET  /containers/:id/stats       Speicher/CPU-Momentaufnahme (req-042)
 // Alles andere ist 404. Insbesondere gibt es keinen Durchgriff auf die
 // Engine-API und keinen Weg, einen beliebigen Befehl zu starten.
+//
+// Auf einem ZWEITEN Port (HEALTH_AGENT_INSPECT_PORT, req-055) hört er nur auf
+// die lesenden Auskünfte, mit denen Claude im Worker und im Chat nachsieht,
+// wie es dem System geht (siehe inspectRoute in routes.ts).
 
 import http from "node:http";
 import { createSocketDocker, isAllowedCommand } from "../lib/docker";
-import { route } from "./routes";
+import { inspectRoute, route } from "./routes";
 
 const PORT = Number(process.env.HEALTH_AGENT_PORT || 3100);
+const INSPECT_PORT = Number(process.env.HEALTH_AGENT_INSPECT_PORT || 3101);
 const docker = createSocketDocker();
 
 /** Obergrenze der Logzeilen, die der Agent je Aufruf herausgibt (req-035). */
@@ -109,4 +114,41 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   // eslint-disable-next-line no-console
   console.log(`[health-agent] hört auf ${PORT}`);
+});
+
+// Der lesende Zugang (req-055). Eigener Server, eigene Routentabelle: ein
+// Aufruf, den inspectRoute nicht kennt, erreicht hier keinen Handler — auch
+// dann nicht, wenn der Steuerungs-Port ihn kennt.
+const inspectServer = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://health-agent");
+  const target = inspectRoute(req.method ?? "GET", url.pathname);
+
+  const send = (status: number, payload: unknown) => {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(body),
+    });
+    res.end(body);
+  };
+
+  if (!target) {
+    send(404, { error: "unbekannter Aufruf — hier wird nur gelesen" });
+    return;
+  }
+
+  const handlers: Record<string, Handler> = {
+    list: async () => ({ containers: await docker.list() }),
+  };
+
+  try {
+    send(200, await handlers[target.kind]());
+  } catch (err) {
+    send(400, { error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+inspectServer.listen(INSPECT_PORT, () => {
+  // eslint-disable-next-line no-console
+  console.log(`[health-agent] lesender Zugang auf ${INSPECT_PORT}`);
 });

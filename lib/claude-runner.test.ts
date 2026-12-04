@@ -833,3 +833,32 @@ describe("onEvent (req-051)", () => {
     expect(lines).toEqual(['{"a":1}', '{"b":2}']);
   });
 });
+
+// req-055: Worker und Chat laufen beide hier durch — beide erfahren hier von
+// `systemblick`, sobald ein lesender Zugang eingerichtet ist.
+describe("runClaude — Hinweis auf systemblick (req-055)", () => {
+  const capture = () => {
+    const seen: { args: string[] } = { args: [] };
+    const runImpl: typeof run = async (_cmd, args) => {
+      seen.args = args;
+      return { ok: true, code: 0, stdout: "ok", stderr: "" };
+    };
+    return { seen, runImpl };
+  };
+
+  it("AC1: mit eingerichtetem Zugang erfährt Claude vom Kommando, neben dem Auftrag", async () => {
+    const { seen, runImpl } = capture();
+    await runClaude("/repo", "der Auftrag", { runImpl, systemLook: true });
+    const at = seen.args.indexOf("--append-system-prompt");
+    expect(at).toBeGreaterThan(-1);
+    expect(seen.args[at + 1]).toContain("systemblick");
+    // Der Auftrag selbst bleibt unverändert.
+    expect(seen.args[seen.args.indexOf("-p") + 1]).toBe("der Auftrag");
+  });
+
+  it("ohne Zugang kein Hinweis auf ein Kommando, das nichts erreicht", async () => {
+    const { seen, runImpl } = capture();
+    await runClaude("/repo", "der Auftrag", { runImpl, systemLook: false });
+    expect(seen.args).not.toContain("--append-system-prompt");
+  });
+});

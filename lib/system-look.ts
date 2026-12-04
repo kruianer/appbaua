@@ -1,0 +1,131 @@
+import type { DockerContainer } from "./health";
+
+// Systemblick (req-055): wie Claude — nachts im Worker wie tagsüber im Chat —
+// nachsieht, wie es dem laufenden System geht, wenn es einen Fehler untersucht.
+//
+// Das Werkzeug ist ein Kommando (`systemblick`, Einstieg worker/systemblick.ts),
+// das Claude über sein Bash-Werkzeug aufruft. Es spricht AUSSCHLIESSLICH mit
+// dem lesenden Zugang des health-agent (SYSTEM_INSPECT_URL, agent/routes.ts
+// inspectRoute) — weder Worker noch Chat bekommen einen eigenen Zugang zur
+// Docker-Engine (bug-005, req-032). Was dieser Zugang nicht kennt, kann das
+// Werkzeug nicht: es sieht nach, es greift nicht ein.
+
+/** Der Name, unter dem Claude das Werkzeug aufruft. */
+export const SYSTEM_LOOK_COMMAND = "systemblick";
+
+/** Wie lange eine einzelne Auskunft dauern darf. */
+export const SYSTEM_LOOK_TIMEOUT_MS = 10_000;
+
+/** Die Auskünfte des lesenden Zugangs, so wie das Werkzeug sie braucht. */
+export interface InspectClient {
+  list(): Promise<DockerContainer[]>;
+}
+
+export function createInspectClient(
+  baseUrl: string,
+  fetchImpl: typeof fetch = fetch,
+): InspectClient {
+  const call = async (path: string, init?: RequestInit): Promise<unknown> => {
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(SYSTEM_LOOK_TIMEOUT_MS),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+    if (!res.ok) {
+      const reason = typeof data.error === "string" ? data.error : `HTTP ${res.status}`;
+      throw new Error(reason);
+    }
+    return data;
+  };
+  return {
+    async list() {
+      const data = (await call("/containers")) as { containers?: DockerContainer[] };
+      return data.containers ?? [];
+    },
+  };
+}
+
+export type SystemLookResult = { code: number; output: string };
+
+export type SystemLookDeps = {
+  /** null, wenn kein lesender Zugang eingerichtet ist (SYSTEM_INSPECT_URL). */
+  client: InspectClient | null;
+};
+
+export const SYSTEM_LOOK_USAGE = [
+  `${SYSTEM_LOOK_COMMAND} — sieht nach, wie es dem laufenden System geht (nur lesend).`,
+  ``,
+  `  ${SYSTEM_LOOK_COMMAND} dienste                   welche Dienste (Container) es gibt und ob sie laufen`,
+].join("\n");
+
+/** Ein Dienst als eine Zeile: Name, Zustand, seit wann, Compose-Projekt. */
+export function formatServices(containers: DockerContainer[]): string {
+  if (containers.length === 0) return "keine Dienste gefunden";
+  const width = Math.max(...containers.map((c) => c.name.length));
+  const running = containers.filter((c) => c.state === "running").length;
+  const lines = containers.map((c) => {
+    const project = c.project ? `  [${c.project}]` : "";
+    return `${c.name.padEnd(width)}  ${c.state || "?"}  ${c.status}${project}`.trimEnd();
+  });
+  return [`${running} von ${containers.length} Diensten laufen:`, ...lines].join("\n");
+}
+
+function fail(message: string): SystemLookResult {
+  return { code: 1, output: message };
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Ein Aufruf des Werkzeugs: Argumente rein, Text raus. Wirft nie. */
+export async function runSystemLook(
+  args: string[],
+  deps: SystemLookDeps,
+): Promise<SystemLookResult> {
+  const [command] = args;
+  if (!command || command === "hilfe" || command === "--help" || command === "-h") {
+    return { code: command ? 0 : 2, output: SYSTEM_LOOK_USAGE };
+  }
+
+  const client = deps.client;
+  const needsClient = () =>
+    fail(
+      "Kein lesender Zugang zum Überwachungsdienst eingerichtet (SYSTEM_INSPECT_URL fehlt).",
+    );
+
+  try {
+    switch (command) {
+      case "dienste": {
+        if (!client) return needsClient();
+        return { code: 0, output: formatServices(await client.list()) };
+      }
+      default:
+        return { code: 2, output: `Unbekannte Auskunft: ${command}\n\n${SYSTEM_LOOK_USAGE}` };
+    }
+  } catch (err) {
+    return fail(`Überwachungsdienst: ${messageOf(err)}`);
+  }
+}
+
+/**
+ * Was Claude über das Werkzeug erfährt (req-055). Hängt an jedem Claude-Lauf
+ * — Worker wie Chat —, sobald ein lesender Zugang eingerichtet ist; ohne ihn
+ * gäbe es nichts, worauf der Hinweis zeigen könnte.
+ */
+export const SYSTEM_LOOK_HINT = [
+  `Auf diesem Rechner gibt es das Kommando \`${SYSTEM_LOOK_COMMAND}\`. Damit siehst du nach,`,
+  `wie es dem laufenden System geht, wenn du einen Fehler untersuchst oder danach`,
+  `gefragt wirst. \`${SYSTEM_LOOK_COMMAND} hilfe\` zeigt alle Auskünfte. Es ist rein`,
+  `lesend: Dienste neu starten, Datenbanken ändern oder Dateien außerhalb deiner`,
+  `Arbeitskopie schreiben gehört nicht dazu und geht darüber auch nicht.`,
+  `Nenne, was du darüber erfahren hast, in deiner Antwort.`,
+].join(" ");
+
+/** Ist ein lesender Zugang eingerichtet? Dann bekommt Claude den Hinweis. */
+export function systemLookUrl(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const url = (env.SYSTEM_INSPECT_URL ?? "").trim();
+  return url || null;
+}

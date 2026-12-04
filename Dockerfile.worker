@@ -64,6 +64,14 @@ COPY tsconfig.json ./
 COPY lib ./lib
 COPY worker ./worker
 
+# systemblick (req-055): Claude sieht damit beim Untersuchen eines Fehlers
+# nach, wie es dem laufenden System geht — nur lesend, ausschließlich über den
+# lesenden Zugang des health-agent (SYSTEM_INSPECT_URL). Gestartet über tsx mit
+# DIESEM tsconfig, nicht dem des Ziel-Repos, in dem Claude gerade arbeitet.
+RUN printf '#!/bin/sh\nexec /app/node_modules/.bin/tsx --tsconfig /app/tsconfig.json /app/worker/systemblick.ts "$@"\n' \
+    > /usr/local/bin/systemblick \
+  && chmod 755 /usr/local/bin/systemblick
+
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 worker \
   && mkdir -p /work /claude-home \

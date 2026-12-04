@@ -182,6 +182,11 @@ services:
       # in the claude-home volume; do `claude login` once inside the container.
       HOME: /claude-home
       NODE_ENV: production
+      # Systemblick (req-055): der LESENDE Zugang des health-agent. Darüber
+      # sieht Claude beim Untersuchen eines Fehlers nach, welche Dienste laufen
+      # (und mehr, siehe `systemblick hilfe`). Kein Docker-Socket hier — die
+      # Entscheidung aus bug-005 bleibt: nur der health-agent hat ihn.
+      SYSTEM_INSPECT_URL: http://health-agent:3101
     volumes:
       - claude-home:/claude-home
       # Die Arbeitskopien der Ziel-Repos (WORKER_WORKDIR=/work). Als Volume,
@@ -221,6 +226,9 @@ services:
     environment:
       NODE_ENV: production
       HEALTH_AGENT_PORT: "3100"
+      # Zweiter, rein lesender Zugang (req-055) für Worker und Chat: nur
+      # Auskünfte, kein Neustart, kein Befehl (agent/routes.ts inspectRoute).
+      HEALTH_AGENT_INSPECT_PORT: "3101"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 
