@@ -7,6 +7,7 @@ import {
   createLiveTail,
   docPrompt,
   feedbackPrompt,
+  devProofPrompt,
   fileTaskPrompt,
   ideaPrompt,
   isAborted,
@@ -880,5 +881,38 @@ describe("runClaude — Hinweis auf systemblick (req-055)", () => {
     const { seen, runImpl } = capture();
     await runClaude("/repo", "der Auftrag", { runImpl, systemLook: false });
     expect(seen.args).not.toContain("--append-system-prompt");
+  });
+});
+
+describe("Nachweis in dev (req-059)", () => {
+  it("fileTaskPrompt asks to classify the criteria before the Release-Info", () => {
+    const p = fileTaskPrompt("delivery/requirements/in-progress/req-001.md");
+    expect(p).toContain("LAUFZEITVERHALTEN: ja");
+    expect(p).toContain("LAUFZEITVERHALTEN: nein");
+    expect(p.indexOf("LAUFZEITVERHALTEN")).toBeLessThan(p.lastIndexOf(RELEASE_INFO_MARKER));
+  });
+
+  const p = devProofPrompt({
+    mdRelPath: "delivery/requirements/in-progress/req-001.md",
+    devUrl: "https://dev.appbaua.com",
+    commit: "abc1234",
+  });
+
+  it("points at dev only, never prod, and names the pushed state", () => {
+    expect(p).toContain("https://dev.appbaua.com");
+    expect(p).toContain("NIE gegen prod");
+    expect(p).toContain("abc1234");
+  });
+
+  it("asks for the verdict marker and what was found", () => {
+    expect(p).toContain("DEV-NACHWEIS: gelungen");
+    expect(p).toContain("DEV-NACHWEIS: misslungen");
+    expect(p).toContain("DEV-NACHWEIS: unerreichbar");
+    expect(p).toContain("festgestellt");
+  });
+
+  it("AC6: forbids keys and passwords in the answer, and changes nothing", () => {
+    expect(p).toContain("KEINEN Zugangsschlüssel, kein Passwort");
+    expect(p).toContain("Ändere KEINEN Code");
   });
 });

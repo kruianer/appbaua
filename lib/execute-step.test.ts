@@ -42,6 +42,7 @@ import type { NetworkAbortCounts } from "./network-abort-store";
 import type { IdeaMentions } from "./idea-reminder-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import { probeDev } from "./dev-proof";
 import {
   GIVE_UP_LIMIT_MESSAGE,
   GIVE_UP_NO_PROGRESS_MESSAGE,
@@ -186,6 +187,8 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     runTestGate: vi.fn(async (_dir: string, _stack: string | null) => green()),
     // Every tool there by default (req-052); the req-052 tests take one away.
     findMissingTools: vi.fn(async (_dir: string, _stack: string | null) => [] as string[]),
+    // dev answers by default (req-059); the req-059 tests take it away.
+    probeDev: vi.fn(async (_url: string | null) => ({ ok: true }) as const),
     setCurrentMd: vi.fn(async (_md: string | null) => {}),
     setCurrentOutput: vi.fn(async (_text: string | null) => {}),
     ...(() => {
@@ -908,7 +911,10 @@ describe("executeStep — Release-Info je Paket (req-046)", () => {
       repo,
       requirement,
       [],
-      fileDeps("req-001.md", reportWithMarker, { writeRepoFile }),
+      // Logic only (req-059), so this test stays about the Release-Info.
+      fileDeps("req-001.md", `LAUFZEITVERHALTEN: nein\n${reportWithMarker}`, {
+        writeRepoFile,
+      }),
     );
     expect(d.kind).toBe("success");
     const call = writeRepoFile.mock.calls.find(([, rel]) =>
@@ -4509,6 +4515,264 @@ describe("executeStep — Freigegebene Ideen (req-058)", () => {
       await executeStep(repo, t, [], deps({ runClaude }));
       const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
       expect(prompt).not.toContain("requirements/draft");
+    }
+  });
+});
+
+// req-059: describe a Requirement's criteria behaviour in the running system,
+// green tests are not enough — the worker proves it in dev, the Verlauf says
+// what it found, and without the proof the Requirement is not done.
+describe("executeStep — Nachweis in dev (req-059)", () => {
+  const MD = "req-001.md";
+  const WORK_DONE = `Alles abgehakt.\nLAUFZEITVERHALTEN: ja\n\n${RELEASE_INFO_MARKER}\nDer Chat merkt sich jetzt das Gespräch.`;
+  const LOGIC_ONLY = `Alles abgehakt.\nLAUFZEITVERHALTEN: nein\n\n${RELEASE_INFO_MARKER}\nDie Berechnung stimmt jetzt.`;
+
+  /** First call works the package, second one is the proof run. */
+  function runs(work: string, proof: { ok: boolean; summary?: string; report: string }) {
+    return vi
+      .fn(async (_dir: string, _prompt: string, _opts?: unknown) => ({
+        ok: true,
+        summary: "done",
+        report: work,
+      }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "done", report: work }))
+      .mockImplementationOnce(async () => ({
+        ok: proof.ok,
+        summary: proof.summary ?? "geprüft",
+        report: proof.report,
+      }));
+  }
+
+  const prompts = (fn: ReturnType<typeof runs>) => fn.mock.calls.map((c) => c[1]);
+
+  it("AC1: runtime behaviour -> the state goes to dev first, then a proof run against the dev URL", async () => {
+    const runClaude = runs(WORK_DONE, {
+      ok: true,
+      report: "DEV-NACHWEIS: gelungen\n/chat aufgerufen, Antwort kam nach Reload wieder.",
+    });
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, commitAndPush, probeDev, moveMd }),
+    );
+    expect(d.kind).toBe("success");
+    expect(probeDev).toHaveBeenCalledWith("https://dev.appbaua.com");
+    const proofPrompt = prompts(runClaude)[1];
+    expect(proofPrompt).toContain("https://dev.appbaua.com");
+    expect(proofPrompt).not.toContain("app.appbaua.com");
+    expect(proofPrompt).toContain("282a765");
+    // pushed BEFORE the proof (deploy), and the .md still in in-progress/ then
+    const firstPush = commitAndPush.mock.invocationCallOrder[0];
+    const proofCall = runClaude.mock.invocationCallOrder[1];
+    expect(firstPush).toBeLessThan(proofCall);
+    const doneMove = moveMd.mock.calls.findIndex((c) => String(c[2]).includes("/done/"));
+    expect(moveMd.mock.invocationCallOrder[doneMove]).toBeGreaterThan(proofCall);
+    expect(moveMd).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/done/req-001.md",
+    );
+  });
+
+  it("AC1: everything already committed by the run -> the stages still go out before the proof", async () => {
+    const runClaude = runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen\nok" });
+    const pushStages = vi.fn(async () => ({ pushed: 3, detail: "3 Etappe(n) gesichert" }));
+    const commitAndPush = vi
+      .fn(async () => ({ pushed: true, detail: "auf dev gepusht" }))
+      .mockImplementationOnce(async () => ({ pushed: false, detail: NO_CHANGES_DETAIL }));
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, commitAndPush, pushStages }),
+    );
+    expect(d.kind).toBe("success");
+    expect(pushStages.mock.invocationCallOrder[0]).toBeLessThan(
+      runClaude.mock.invocationCallOrder[1],
+    );
+  });
+
+  it("AC2: the Verlauf says what was found in dev", async () => {
+    const runClaude = runs(WORK_DONE, {
+      ok: true,
+      report:
+        "Habe geprüft.\nDEV-NACHWEIS: gelungen\n- /chat: Sitzung bleibt nach Reload erhalten\n- Worker-Status zeigt 'läuft'",
+    });
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(d.message).toContain("Nachweis in dev:");
+    expect(d.message).toContain("Sitzung bleibt nach Reload erhalten");
+    expect(d.message).toContain("Worker-Status zeigt 'läuft'");
+  });
+
+  it("AC3: a failed proof -> NOT done: error, parked under failed/, findings in the Verlauf", async () => {
+    const runClaude = runs(WORK_DONE, {
+      ok: true,
+      report: "DEV-NACHWEIS: misslungen\n/chat verliert die Sitzung nach Reload.",
+    });
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const writeRepoFile = writerFake();
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, moveMd, writeRepoFile }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("Nachweis in dev misslungen");
+    expect(d.message).toContain("verliert die Sitzung");
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/failed/req-001.md",
+    );
+    expect(moveMd.mock.calls.some((c) => String(c[2]).includes("/done/"))).toBe(false);
+    // not done -> no Release-Info telling the operator it is
+    expect(
+      writeRepoFile.mock.calls.some(([, rel]) => rel.startsWith("delivery/release-info/")),
+    ).toBe(false);
+  });
+
+  it("AC3: a proof run that reports no verdict, or dies, counts as failed", async () => {
+    for (const proof of [
+      { ok: true, report: "Ich habe mir das angesehen." },
+      { ok: false, summary: "Timeout", report: "" },
+    ]) {
+      const d = await executeStep(
+        repo,
+        requirement,
+        [],
+        deps({ listReady: folders({ ready: [MD] }), runClaude: runs(WORK_DONE, proof) }),
+      );
+      expect(d.kind).toBe("error");
+      if (d.kind === "error") expect(d.message).toContain("Nachweis in dev misslungen");
+    }
+  });
+
+  it("AC4: logic only -> no proof asked for: no probe, one Claude run, done as before", async () => {
+    const runClaude = runs(LOGIC_ONLY, { ok: true, report: "" });
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, probeDev }),
+    );
+    expect(d.kind).toBe("success");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(probeDev).not.toHaveBeenCalled();
+    if (d.kind === "success") expect(d.message).not.toContain("Nachweis");
+  });
+
+  it("AC4: bugs are out of scope — no proof even when the run says runtime behaviour", async () => {
+    const runClaude = runs(WORK_DONE, { ok: true, report: "" });
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }), runClaude, probeDev }),
+    );
+    expect(d.kind).toBe("success");
+    expect(probeDev).not.toHaveBeenCalled();
+  });
+
+  it("AC5: dev not reachable -> NOT done, the Verlauf names the unreachability, no proof run", async () => {
+    const runClaude = runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen" });
+    const probeDev = vi.fn(async (_url: string | null) => ({
+      ok: false as const,
+      reason: "https://dev.appbaua.com antwortet mit HTTP 530 — 10 Versuch(e)",
+    }));
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, probeDev, moveMd }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+    expect(d.message).toContain("HTTP 530");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/failed/req-001.md",
+    );
+  });
+
+  it("AC5: the proof run itself finds dev unreachable -> same", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(WORK_DONE, {
+          ok: true,
+          report: "DEV-NACHWEIS: unerreichbar\ncurl: (7) Failed to connect",
+        }),
+      }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+  });
+
+  it("AC5: a repo naming no dev URL cannot be proven either", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen" }),
+        readRepoFile: vi.fn(async () => null),
+        probeDev: (url) => probeDev(url),
+      }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+    expect(d.message).toContain("keine dev-URL");
+  });
+
+  it("AC6: no access key and no password in the proof the Verlauf carries", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        token: "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(WORK_DONE, {
+          ok: true,
+          report: [
+            "DEV-NACHWEIS: gelungen",
+            "- angemeldet mit passwort=Geheim123! am Login",
+            "- Cookie: appbaua_session=s3cr3tsessionvalue",
+            "- Remote ghp_abcdefghijklmnopqrstuvwxyz0123456789 gelesen",
+            "- API_KEY: sk-ant-abcdefghijklmnopqrstuv",
+          ].join("\n"),
+        }),
+      }),
+    );
+    if (d.kind !== "success") throw new Error("expected success");
+    expect(d.message).toContain("angemeldet");
+    for (const secret of [
+      "Geheim123!",
+      "s3cr3tsessionvalue",
+      "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "sk-ant-abcdefghijklmnopqrstuv",
+    ]) {
+      expect(d.message).not.toContain(secret);
     }
   });
 });

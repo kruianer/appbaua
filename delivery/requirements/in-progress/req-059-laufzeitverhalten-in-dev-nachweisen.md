@@ -32,21 +32,21 @@ Requirements ohne solches Verhalten bleiben, wie sie sind.
 
 # Acceptance Criteria
 
-- [ ] Given ein Requirement, dessen Kriterien laufendes Verhalten
+- [x] Given ein Requirement, dessen Kriterien laufendes Verhalten
       beschreiben, when der Worker es abschließt, then hält er einen
       Nachweis aus der dev-Umgebung fest.
-- [ ] Given der Worker hat einen solchen Nachweis geführt, when ich
+- [x] Given der Worker hat einen solchen Nachweis geführt, when ich
       den Verlauf lese, then erkenne ich, was er in dev festgestellt
       hat.
-- [ ] Given der Nachweis in dev gelingt nicht, when der Lauf endet,
+- [x] Given der Nachweis in dev gelingt nicht, when der Lauf endet,
       then gilt das Requirement als NICHT fertig.
-- [ ] Given ein Requirement beschreibt nur Logik ohne laufendes
+- [x] Given ein Requirement beschreibt nur Logik ohne laufendes
       Verhalten, when der Worker es abschließt, then verlangt er
       KEINEN Nachweis aus dev.
-- [ ] Given die dev-Umgebung ist nicht erreichbar, when der Worker
+- [x] Given die dev-Umgebung ist nicht erreichbar, when der Worker
       einen Nachweis führen will, then gilt das Requirement als nicht
       fertig und der Verlauf nennt die Unerreichbarkeit als Grund.
-- [ ] Given ein Nachweis wurde geführt, when ich ihn lese, then steht
+- [x] Given ein Nachweis wurde geführt, when ich ihn lese, then steht
       dort KEIN Zugangsschlüssel und kein Passwort.
 
 # Constraints

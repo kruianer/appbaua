@@ -78,6 +78,19 @@ deployt werden. Screenshots werden nur gegen dev gemacht, nie gegen prod.
 Ein fehlgeschlagener Screenshot bricht den Doku-Lauf NICHT ab: die Doku
 entsteht ohne dieses Bild, und der Verlauf vermerkt die betroffene Seite.
 
+## Nachweis in dev
+
+Beschreiben die Abnahmekriterien eines Requirements, wie sich etwas im
+laufenden Betrieb verhält, genügen grüne Tests nicht (req-059). Der
+Arbeitslauf stuft das am Ende selbst ein (`LAUFZEITVERHALTEN: ja/nein`);
+bei "ja" pusht der Worker den Stand nach `dev`, wartet, bis die dev-URL
+aus [delivery/devops.md](delivery/devops.md) antwortet, und lässt das
+Verhalten dort nachweisen — nie gegen prod. Was dabei festgestellt wurde,
+steht im Verlauf, ohne Zugangsschlüssel und Passwörter. Gelingt der
+Nachweis nicht oder ist dev nicht erreichbar, ist das Requirement nicht
+fertig und landet in `failed/`. Bugs und reine Logik brauchen keinen
+Nachweis.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in
@@ -124,7 +137,7 @@ ergänzt.
   von Repos × Task-Typen, Protokollierung der Schritte und deren Anzeige.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
-  req-058)
+  req-058, req-059)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

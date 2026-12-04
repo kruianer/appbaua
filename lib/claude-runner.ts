@@ -4,6 +4,7 @@ import { SECURITY_OK_MESSAGE } from "./security-report";
 import { RELEASE_INFO_MARKER } from "./release-info";
 import { SYSTEM_LOOK_HINT, systemLookUrl } from "./system-look";
 import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
+import { DEV_PROOF_MARKER, RUNTIME_MARKER } from "./dev-proof";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
 // CLI runs non-interactively with permissions skipped so it never asks. Auth is
@@ -164,6 +165,13 @@ export function fileTaskPrompt(mdRelPath: string): string {
     `Nennt die Datei keine Akzeptanzkriterien, arbeite sie wie bisher in`,
     `einem Zug ab und committe am Ende einmal.`,
     ``,
+    `Sind alle Kriterien abgehakt, stufe sie ein (req-059): Beschreibt`,
+    `mindestens eines, wie sich etwas im laufenden Betrieb verhält (eine`,
+    `Seite, ein Ablauf, ein Dienst oder Worker, der wirklich läuft), schreibe`,
+    `eine eigene Zeile "${RUNTIME_MARKER} ja" — dann weist der Worker es`,
+    `danach in der dev-Umgebung nach. Beschreiben sie nur Logik, Texte oder`,
+    `Doku, schreibe "${RUNTIME_MARKER} nein". Diese Zeile steht VOR dem Marker.`,
+    ``,
     `Sind alle Kriterien abgehakt, beende deine letzte Antwort mit dem Marker`,
     `"${RELEASE_INFO_MARKER}" auf eigener Zeile, danach EIN bis wenige Sätze`,
     `für den Betreiber der App — in SEINER Sprache, nicht technisch: was ist`,
@@ -201,6 +209,45 @@ export function testFixPrompt(mdRelPath: string, failure: string): string {
     `Halte dich an die CLAUDE.md und delivery/stack.md dieses Repos.`,
     `Committe den reparierten Stand, sobald die Suite grün ist (req-036).`,
     `PUSHE NICHT — das übernimmt der Worker.`,
+  ].join("\n");
+}
+
+/**
+ * The prompt for the proof run in dev (req-059). It runs AFTER the worker
+ * pushed the finished state to dev, which triggers the dev deploy, and after
+ * dev answered at all. It checks — it does not change: what it finds is the
+ * proof, and a proof run that "fixes" something would prove nothing. Only dev,
+ * never prod, like the screenshots of the docs (req-017). Its answer goes into
+ * the Verlauf, so it must carry no key and no password (AC6); the worker
+ * scrubs it on top of that.
+ */
+export function devProofPrompt(args: {
+  mdRelPath: string;
+  devUrl: string;
+  commit: string | null;
+}): string {
+  return [
+    `Weise in der dev-Umgebung nach, dass ${args.mdRelPath} dort wirklich so funktioniert,`,
+    `wie seine Akzeptanzkriterien es beschreiben — grüne Tests genügen hier nicht.`,
+    ``,
+    `- dev-Umgebung: ${args.devUrl}. Prüfe AUSSCHLIESSLICH dagegen, NIE gegen prod.`,
+    args.commit
+      ? `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`
+      : `- Der fertige Stand ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`,
+    `  Stelle zuerst fest, dass dev diesen Stand ausliefert (warte notfalls auf den Deploy).`,
+    `  Läuft dort nachweislich noch der alte Stand, ist der Nachweis misslungen.`,
+    `- Prüfe jedes Kriterium, das laufendes Verhalten beschreibt, in dev selbst — mit HTTP-Aufrufen,`,
+    `  einem Browser, den Logs der Umgebung. Kriterien, die nur Logik beschreiben, lässt du aus.`,
+    `- Ändere KEINEN Code, committe und pushe NICHTS. Du prüfst, du reparierst nicht.`,
+    `- Schreibe in deine Antwort KEINEN Zugangsschlüssel, kein Passwort, keinen Token und kein Cookie —`,
+    `  auch nicht gekürzt. Nenne stattdessen, DASS du dich angemeldet hast.`,
+    ``,
+    `Beende deine letzte Antwort mit einer eigenen Zeile`,
+    `"${DEV_PROOF_MARKER} gelungen", "${DEV_PROOF_MARKER} misslungen" oder`,
+    `"${DEV_PROOF_MARKER} unerreichbar" (wenn dev nicht antwortet), danach in wenigen`,
+    `Zeilen, was du in dev festgestellt hast — je geprüftem Kriterium, was du aufgerufen`,
+    `und was du gesehen hast. Der Betreiber liest das vor der Abnahme.`,
+    `Arbeite vollständig autonom; frage nichts.`,
   ].join("\n");
 }
 

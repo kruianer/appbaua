@@ -4,6 +4,7 @@ import type { TaskType } from "./task-types";
 import { type RunLogEntry, RECURRING_MD } from "./run-log";
 import {
   DRAFT_REQUIREMENTS_DIR,
+  REQUIREMENTS_DIR,
   IDEA_DIR,
   IDEA_DIRECTION_FILE,
   doneDir,
@@ -39,6 +40,7 @@ import {
   ideaPrompt,
   ideaReleasePrompt,
   recurringPrompt,
+  devProofPrompt,
   runClaude,
   securityPrompt,
   selfAssignPrompt,
@@ -73,6 +75,15 @@ import {
   withOrigin,
 } from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
+import {
+  type ProbeResult,
+  DEV_UNREACHABLE_MESSAGE,
+  NO_DEV_URL_REASON,
+  devProofText,
+  needsDevProof,
+  parseDevProof,
+  probeDev,
+} from "./dev-proof";
 import {
   extractReleaseInfo,
   releaseInfoContent,
@@ -284,6 +295,11 @@ export type ExecuteDeps = {
    * is not worked on at all.
    */
   findMissingTools: (dir: string, stack: string | null) => Promise<string[]>;
+  /**
+   * Answers the dev environment at all (req-059)? Asked after the push that
+   * triggers the dev deploy, before the proof run — and never against prod.
+   */
+  probeDev: (url: string | null) => Promise<ProbeResult>;
   /** Publish the .md this step works on (req-008). */
   setCurrentMd: typeof setCurrentMd;
   /** Publish the live Claude output tail of this step (req-008). */
@@ -388,6 +404,7 @@ const defaultDeps = (): ExecuteDeps => ({
   captureScreenshots: (dir, baseUrl) => captureDocScreenshots(dir, baseUrl),
   runTestGate: (dir, stack) => runTestGate(dir, stack),
   findMissingTools: (dir, stack) => missingTools(dir, stack),
+  probeDev: (url) => probeDev(url),
   setCurrentMd,
   setCurrentOutput,
   setCurrentModel,
@@ -1004,6 +1021,70 @@ async function runStep(
     gateNote = testGateNote(gate);
   }
 
+  // req-059: describe the Requirement's criteria behaviour in the running
+  // system, green tests are not enough — the worker proves it in dev. The
+  // working run said whether they do (needsDevProof); the push below triggers
+  // the dev deploy, with the .md still in in-progress/, so nothing calls the
+  // package done before the proof is in. A proof that fails — or a dev that
+  // does not answer — makes it NOT done: parked under failed/ like a package
+  // whose check failed, and the Verlauf says what was found or why not.
+  // Bugs are out of scope (req-059), so only the requirements queue gets this.
+  let proofNote = "";
+  if (
+    src.kind === "file" &&
+    src.base === REQUIREMENTS_DIR &&
+    mdRel &&
+    mdName &&
+    needsDevProof(outcome.report)
+  ) {
+    let staged = await push(`worker: ${mdName} — Stand für den Nachweis in dev`);
+    if (pushFailed(staged)) return pushError(staged, gateNote);
+    if (staged.detail === NO_CHANGES_DETAIL) {
+      const stages = await d
+        .pushStages(dir, branch, token)
+        .catch(() => ({ pushed: 0, detail: "" }));
+      if (stages.pushed === 0 && stages.detail) {
+        return pushError({ pushed: false, detail: stages.detail }, gateNote);
+      }
+    }
+    const devops = await d.readRepoFile(dir, DEVOPS_FILE).catch(() => null);
+    const devUrl = devUrlFrom(devops);
+    const probe = await d
+      .probeDev(devUrl)
+      .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
+    let proofText: string;
+    let proven = false;
+    if (!probe.ok || !devUrl) {
+      proofText = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
+    } else {
+      const commit = await d.headCommit(dir).catch(() => null);
+      const run = await claude(devProofPrompt({ mdRelPath: mdRel, devUrl, commit }));
+      const proof = run.ok
+        ? parseDevProof(run.report)
+        : { verdict: "misslungen" as const, findings: `Nachweis-Lauf fehlgeschlagen: ${run.summary}` };
+      proofText = devProofText(proof, [token]);
+      proven = proof.verdict === "gelungen";
+    }
+    if (!proven) {
+      const parked = await parkFailed(
+        d,
+        dir,
+        repo.name,
+        src.base,
+        mdName,
+        token,
+        branch,
+        mdRel,
+      );
+      return {
+        kind: "error",
+        message: `${proofText}${gateNote}${parked}`,
+        md: runMd(),
+      };
+    }
+    proofNote = ` — ${proofText}`;
+  }
+
   // req-046: a finished Requirement/Bug gets a Release-Info in the target
   // repo — written in THIS run, from Claude's own final answer (the one
   // fileTaskPrompt asked to end with RELEASE_INFO_MARKER), never
@@ -1083,7 +1164,7 @@ async function runStep(
 
   return {
     kind: "success",
-    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${gateNote}${note}`,
+    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${gateNote}${proofNote}${note}`,
     md: runMd(),
   };
 }
@@ -1146,6 +1227,11 @@ async function parkFailed(
   mdName: string,
   token: string,
   branch: string,
+  /**
+   * Where the .md lies at HEAD. ready/ for every failure before the claim was
+   * committed; in-progress/ once the state for the dev proof went out (req-059).
+   */
+  from: string = `${readyDir(base)}/${mdName}`,
 ): Promise<string> {
   await d
     .setNetworkAbortCounts(
@@ -1154,11 +1240,7 @@ async function parkFailed(
     .catch(() => {});
   try {
     await d.discardChanges(dir);
-    await d.moveMd(
-      dir,
-      `${readyDir(base)}/${mdName}`,
-      `${failedDir(base)}/${mdName}`,
-    );
+    await d.moveMd(dir, from, `${failedDir(base)}/${mdName}`);
     const push = await d.commitAndPush(
       dir,
       `worker: ${mdName} fehlgeschlagen`,
