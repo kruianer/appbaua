@@ -63,7 +63,12 @@ import {
   parseIdea,
   reminderText,
 } from "./idea-reminder";
-import { REQUIREMENT_FROM_IDEA_LABEL } from "./idea-release";
+import {
+  NO_CRITERIA_MESSAGE,
+  REQUIREMENT_FROM_IDEA_LABEL,
+  hasCriteria,
+  withOrigin,
+} from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
   extractReleaseInfo,
@@ -588,9 +593,10 @@ async function runStep(
       doneDir: doneDir(src.base),
       directionFile: IDEA_DIRECTION_FILE,
     });
-  } else if (src.kind === "idea-release" && mdRel) {
+  } else if (src.kind === "idea-release" && src.base && mdRel && mdName) {
     prompt = ideaReleasePrompt({
       ideaPath: mdRel,
+      ideaOrigin: `${doneDir(src.base)}/${mdName}`,
       draftDir: DRAFT_REQUIREMENTS_DIR,
       doneRequirementsDir: DONE_REQUIREMENTS_DIR,
       visionFile: "delivery/vision.md",
@@ -790,12 +796,26 @@ async function runStep(
         md: runMd(),
       };
     }
+    // Only a draft with acceptance criteria counts as a Requirement (AC2), and
+    // each one names the idea it came from (AC3) — checked here, not trusted.
+    const origin = `${doneDir(src.base)}/${mdName}`;
     const drafts: { rel: string; content: string }[] = [];
     for (const file of created) {
       const rel = `${DRAFT_REQUIREMENTS_DIR}/${file}`;
       const content = await d.readRepoFile(dir, rel).catch(() => null);
-      if (content) drafts.push({ rel, content });
+      if (content && hasCriteria(content)) {
+        drafts.push({ rel, content: withOrigin(content, mdRel, origin) });
+      }
     }
+    if (drafts.length === 0) {
+      const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+      return {
+        kind: "error",
+        message: `${NO_CRITERIA_MESSAGE} (Idee ${mdName}: ${created.join(", ")})${parked}`,
+        md: runMd(),
+      };
+    }
+    const filed = drafts.map((draft) => draft.rel.split("/").pop());
     // Discarding also undoes the uncommitted claim, so the idea is back in
     // ready/ — which is where its move to done/ starts from.
     await d.discardChanges(dir).catch(() => {});
@@ -810,7 +830,7 @@ async function runStep(
     if (pushFailed(pushed)) return pushError(pushed);
     return {
       kind: "success",
-      message: `${REQUIREMENT_FROM_IDEA_LABEL} ${mdName}: ${created.join(", ")} — wartet in ${DRAFT_REQUIREMENTS_DIR}/ auf Freigabe — ${pushed.detail}`,
+      message: `${REQUIREMENT_FROM_IDEA_LABEL} ${mdName}: ${filed.join(", ")} — wartet in ${DRAFT_REQUIREMENTS_DIR}/ auf Freigabe — ${pushed.detail}`,
       md: runMd(),
     };
   }

@@ -314,6 +314,8 @@ export function selfAssignPrompt(paths: {
  */
 export function ideaReleasePrompt(paths: {
   ideaPath: string;
+  /** Where the idea lies once the run is done — what "# Herkunft" names. */
+  ideaOrigin: string;
   draftDir: string;
   doneRequirementsDir: string;
   visionFile: string;
@@ -330,7 +332,9 @@ export function ideaReleasePrompt(paths: {
     `genau derselben Form wie ein von Hand geschriebenes: Frontmatter (id,`,
     `title, app, area, priority, created), danach die Abschnitte "# Goal (Why)",`,
     `"# Function (What)", "# Acceptance Criteria" (als Given/when/then-Kästchen`,
-    `"- [ ] ..."), "# Out of Scope" und "# Herkunft" (mit dem Pfad der Idee).`,
+    `"- [ ] ..." — mindestens eines, sonst ist es kein Requirement), "# Out of`,
+    `Scope" und "# Herkunft" mit dem Satz "Idee \`${paths.ideaOrigin}\`." — dort`,
+    `liegt die Idee, sobald der Lauf fertig ist.`,
     `Die id ist die nächste freie req-NNN-Nummer über ALLE Unterordner von`,
     `delivery/requirements/ hinweg (draft, ready, in-progress, done); der`,
     `Dateiname ist req-NNN-<slug>.md.`,

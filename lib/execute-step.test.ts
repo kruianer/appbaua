@@ -4139,7 +4139,7 @@ describe("executeStep — Freigegebene Ideen (req-058)", () => {
     "",
     "# Herkunft",
     "",
-    "Idee `delivery/idea/dunkelmodus.md`.",
+    "Idee `delivery/idea/done/dunkelmodus.md`.",
   ].join("\n");
 
   /**
@@ -4258,6 +4258,76 @@ describe("executeStep — Freigegebene Ideen (req-058)", () => {
       commitAndPush.mock.invocationCallOrder[0],
     );
     expect(writeRepoFile).toHaveBeenCalledWith("/work/appbaua", `${DRAFT}/${REQ}`, REQ_MD);
+  });
+
+  it("AC2: a draft without acceptance criteria is not filed — the idea is parked", async () => {
+    const writeRepoFile = writerFake();
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: "# Goal (Why)\n\nAbends blendet die App.\n" }),
+        writeRepoFile,
+        moveMd,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain("ohne Abnahmekriterien");
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/failed/${IDEA}`,
+    );
+  });
+
+  it("AC2: the prompt asks for acceptance criteria", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("# Acceptance Criteria");
+  });
+
+  it("AC3: the filed Requirement names the idea it came from — even if Claude forgot", async () => {
+    const writeRepoFile = writerFake();
+    const withoutOrigin = REQ_MD.split("# Herkunft")[0];
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: withoutOrigin }),
+        writeRepoFile,
+      }),
+    );
+    const content = writeRepoFile.mock.calls[0][2];
+    expect(content).toContain("# Herkunft");
+    expect(content).toContain(`delivery/idea/done/${IDEA}`);
+  });
+
+  it("AC3: the prompt tells Claude where the idea will lie", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain(`Herkunft`);
+    expect(prompt).toContain(`delivery/idea/done/${IDEA}`);
   });
 
   it("AC8: no approved idea -> no Claude run, no Requirement, no Verlauf entry", async () => {

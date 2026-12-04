@@ -37,9 +37,9 @@ schreibt der Worker kein Requirement, sondern vermerkt das.
 - [x] Given ich habe eine Idee als freigegeben gekennzeichnet, when
       der Worker das Repo an die Reihe nimmt, then entsteht daraus ein
       Requirement.
-- [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
+- [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich es lese, then hat es Abnahmekriterien.
-- [ ] Given der Worker hat ein Requirement aus einer Idee geschrieben,
+- [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich es lese, then steht darin, aus welcher Idee es stammt.
 - [x] Given der Worker hat ein Requirement aus einer Idee geschrieben,
       when ich ins Repo sehe, then liegt es dort, wo es auf meine
