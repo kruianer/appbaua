@@ -1,5 +1,6 @@
 import http from "node:http";
 import type { DockerContainer } from "./health";
+import { AGENT_KEY_HEADER, readAgentKey } from "./agent-key";
 
 // Zugriff auf die Docker-Engine für die Zustandsübersicht (req-032): auflisten,
 // eine Umgebungsvariable lesen, einen Befehl ausführen, einen Container neu
@@ -304,10 +305,14 @@ export function createSocketDocker(
 export function createRemoteDocker(
   baseUrl: string,
   fetchImpl: typeof fetch = fetch,
+  /** Der Schlüssel zum Steuerungs-Port (req-055), je Aufruf neu gelesen. */
+  agentKey: () => string | null = () => null,
 ): DockerClient {
   const call = async (path: string, init?: RequestInit): Promise<unknown> => {
+    const key = agentKey();
     const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}${path}`, {
       ...init,
+      headers: { ...(init?.headers as Record<string, string> | undefined), ...(key ? { [AGENT_KEY_HEADER]: key } : {}) },
       signal: AbortSignal.timeout(DOCKER_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`health-agent: HTTP ${res.status}`);
@@ -373,5 +378,7 @@ export function createRemoteDocker(
  */
 export function createDockerClient(): DockerClient {
   const agent = (process.env.HEALTH_AGENT_URL ?? "").trim();
-  return agent ? createRemoteDocker(agent) : createSocketDocker();
+  if (!agent) return createSocketDocker();
+  const keyFile = (process.env.HEALTH_AGENT_KEY_FILE ?? "").trim() || undefined;
+  return createRemoteDocker(agent, fetch, () => readAgentKey(keyFile));
 }

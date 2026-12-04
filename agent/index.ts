@@ -21,7 +21,10 @@
 // die lesenden Auskünfte, mit denen Claude im Worker und im Chat nachsieht,
 // wie es dem System geht (siehe inspectRoute in routes.ts).
 
+import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { AGENT_KEY_HEADER, controlAllowed, createAgentKey } from "../lib/agent-key";
 import { createSocketDocker, isAllowedCommand } from "../lib/docker";
 import { clampTail, handleInspect } from "./inspect";
 import { inspectRoute, route } from "./routes";
@@ -29,6 +32,19 @@ import { inspectRoute, route } from "./routes";
 const PORT = Number(process.env.HEALTH_AGENT_PORT || 3100);
 const INSPECT_PORT = Number(process.env.HEALTH_AGENT_INSPECT_PORT || 3101);
 const docker = createSocketDocker();
+
+// Der Schlüssel zum Steuerungs-Port (req-055, lib/agent-key.ts): bei jedem
+// Start neu, abgelegt im Volume, das nur die App mit eingehängt hat. Ohne
+// HEALTH_AGENT_KEY_FILE (lokale Entwicklung) bleibt der Port offen wie bisher.
+const KEY_FILE = (process.env.HEALTH_AGENT_KEY_FILE ?? "").trim();
+let controlKey: string | null = null;
+if (KEY_FILE) {
+  controlKey = createAgentKey();
+  mkdirSync(path.dirname(KEY_FILE), { recursive: true });
+  // Lesbar für den App-Benutzer (nicht root) — der Schutz liegt darin, wer
+  // das Volume überhaupt eingehängt hat, nicht in den Dateirechten.
+  writeFileSync(KEY_FILE, `${controlKey}\n`, { mode: 0o644 });
+}
 
 type Handler = () => Promise<unknown>;
 
@@ -63,6 +79,11 @@ const server = http.createServer(async (req, res) => {
 
   if (!target) {
     send(404, { error: "unbekannter Aufruf" });
+    return;
+  }
+
+  if (!controlAllowed(controlKey, req.headers[AGENT_KEY_HEADER])) {
+    send(403, { error: "Steuerung nur für die App" });
     return;
   }
 

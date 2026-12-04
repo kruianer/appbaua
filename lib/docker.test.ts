@@ -108,6 +108,36 @@ describe("createRemoteDocker — die App spricht über den health-agent", () => 
     })) as unknown as typeof fetch;
   }
 
+  it("req-055: schickt den Schlüssel zum Steuerungs-Port mit — bei jedem Aufruf frisch gelesen", async () => {
+    const seen: (string | undefined)[] = [];
+    let key = "alt";
+    const docker = createRemoteDocker(
+      "http://health-agent:3100",
+      stubFetch((_url, init) => {
+        seen.push((init?.headers as Record<string, string> | undefined)?.["x-agent-key"]);
+        return {};
+      }),
+      () => key,
+    );
+    await docker.restart("abc");
+    key = "neu"; // der Agent wurde neu gestartet
+    await docker.exec("abc", ["psql", "-c", "SELECT 1"]);
+    expect(seen).toEqual(["alt", "neu"]);
+  });
+
+  it("req-055: ohne Schlüssel kein Kopf — und der Inhaltstyp eines POST bleibt erhalten", async () => {
+    let headers: Record<string, string> | undefined;
+    const docker = createRemoteDocker(
+      "http://health-agent:3100",
+      stubFetch((_url, init) => {
+        headers = init?.headers as Record<string, string> | undefined;
+        return {};
+      }),
+    );
+    await docker.exec("abc", ["psql"]);
+    expect(headers).toEqual({ "Content-Type": "application/json" });
+  });
+
   it("holt die Container-Liste", async () => {
     const docker = createRemoteDocker(
       "http://health-agent:3100",

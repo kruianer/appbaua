@@ -85,3 +85,20 @@ describe("inspectRoute — nur Auskünfte, nichts Steuerndes", () => {
     expect(inspectRoute("GET", "/containers/abc/env")).toBeNull();
   });
 });
+
+describe("inspectRoute — AC8: über den lesenden Zugang lässt sich nichts ändern", () => {
+  it.each([
+    ["POST", "/containers/abc/restart"],
+    ["POST", "/containers/abc/exec"],
+    ["POST", "/containers/abc/kill"],
+    ["POST", "/containers/abc/stop"],
+    ["POST", "/containers/abc/start"],
+    ["DELETE", "/containers/abc"],
+    ["POST", "/containers/create"],
+    ["GET", "/containers/abc/env"],
+    ["POST", "/images/create"],
+    ["GET", "/containers/abc/restart"],
+  ])("%s %s wird abgewiesen", (method, path) => {
+    expect(inspectRoute(method, path)).toBeNull();
+  });
+});

@@ -271,6 +271,14 @@ describe("docker-compose.yml — Systemblick (req-055)", () => {
     expect(serviceBlock("app")).toContain("SYSTEM_INSPECT_URL: http://health-agent:3101");
   });
 
+  it("AC8: den Schlüssel zum Steuerungs-Port haben nur Agent und App — die App nur lesend", () => {
+    expect(serviceBlock("health-agent")).toContain("HEALTH_AGENT_KEY_FILE: /agent-key/key");
+    expect(serviceBlock("health-agent")).toMatch(/- health-agent-key:\/agent-key\s*$/m);
+    expect(serviceBlock("app")).toContain("HEALTH_AGENT_KEY_FILE: /agent-key/key");
+    expect(serviceBlock("app")).toContain("- health-agent-key:/agent-key:ro");
+    expect(serviceBlock("worker")).not.toContain("agent-key");
+  });
+
   it("der Worker bekommt weder den Socket noch den Steuerungs-Zugang", () => {
     expect(serviceBlock("worker")).not.toContain("docker.sock");
     expect(serviceBlock("worker")).not.toContain("health-agent:3100");

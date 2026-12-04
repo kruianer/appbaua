@@ -82,6 +82,10 @@ services:
       # Zustandsübersicht (req-032): der Weg zur Docker-Engine führt über den
       # health-agent, NICHT über einen Socket in diesem Container (siehe dort).
       HEALTH_AGENT_URL: http://health-agent:3100
+      # Der Schlüssel zum Steuerungs-Port (req-055, lib/agent-key.ts). Nur die
+      # App hängt das Volume ein — der Worker kommt so nicht an Neustart und
+      # Befehl vorbei am lesenden Zugang.
+      HEALTH_AGENT_KEY_FILE: /agent-key/key
       # Systemblick für den Chat (req-055): dessen Claude sieht über den
       # LESENDEN Zugang des Agenten nach, nicht über den obigen.
       SYSTEM_INSPECT_URL: http://health-agent:3101
@@ -136,6 +140,8 @@ services:
       # ersetzt jeder Deploy den Container und damit die Arbeitskopie, was die
       # laufende Claude-Sitzung ins Leere zeigen laesst.
       - chat-work:/chat-work
+      # Schlüssel zum Steuerungs-Port des health-agent (req-055), nur lesend.
+      - health-agent-key:/agent-key:ro
     ports:
       - "${APP_PORT}:3000"
 
@@ -232,8 +238,12 @@ services:
       # Zweiter, rein lesender Zugang (req-055) für Worker und Chat: nur
       # Auskünfte, kein Neustart, kein Befehl (agent/routes.ts inspectRoute).
       HEALTH_AGENT_INSPECT_PORT: "3101"
+      # Der Steuerungs-Port (3100) verlangt seit req-055 einen Schlüssel, den
+      # der Agent bei jedem Start neu hierhin schreibt; nur die App liest ihn.
+      HEALTH_AGENT_KEY_FILE: /agent-key/key
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - health-agent-key:/agent-key
 
   # External access without an open router port (req-024): cloudflared holds
   # an outbound-only connection to Cloudflare's edge, which then routes the
@@ -255,3 +265,4 @@ volumes:
   worker-work:
   chat-work:
   chat-sessions:
+  health-agent-key:

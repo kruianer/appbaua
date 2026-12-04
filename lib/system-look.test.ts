@@ -373,3 +373,26 @@ describe("systemblick erreichbar (req-055 AC6)", () => {
     expect((await runSystemLook(["erreichbar"], { client: null })).code).toBe(2);
   });
 });
+
+describe("systemblick — AC8: es sieht nach, es greift nicht ein", () => {
+  it.each(["neustart", "restart", "stoppen", "ausfuehren", "exec", "schreiben"])(
+    "%s gibt es nicht — und der Überwachungsdienst wird gar nicht erst gefragt",
+    async (command) => {
+      let asked = false;
+      const touch = async () => {
+        asked = true;
+        throw new Error("darf nicht passieren");
+      };
+      const client: InspectClient = { list: touch, logs: touch, stats: touch, query: touch };
+      const res = await runSystemLook([command, "lgt-prod-app"], { client });
+      expect(res.code).toBe(2);
+      expect(asked).toBe(false);
+    },
+  );
+
+  it("das Werkzeug kennt nur Auskünfte — kein Aufruf am Client ändert etwas", () => {
+    // Die Schnittstelle selbst ist die Grenze: list, logs, stats, query.
+    const client: InspectClient = createInspectClient("http://x");
+    expect(Object.keys(client).sort()).toEqual(["list", "logs", "query", "stats"]);
+  });
+});
