@@ -54,10 +54,12 @@ export function derivePhase(
   now: Date,
 ): WorkerPhase {
   if (!enabled) return "stopped";
-  if (runsOf(status).length > 0) return "running";
+  // req-061: a pause announced while runs are still finishing their step wins —
+  // the worker as a whole is paused; it just lets those runs end.
   if (status.pauseUntil && new Date(status.pauseUntil).getTime() > now.getTime()) {
     return "pause";
   }
+  if (runsOf(status).length > 0) return "running";
   return "idle";
 }
 
@@ -84,7 +86,8 @@ export function buildDashboard(input: {
     currentOutput: running ? status.currentOutput : null,
     currentModel: running ? status.currentModel : null,
     stepStartedAt: status.stepStartedAt,
-    runs: running ? runsOf(status) : [],
+    // Shown while running — and during a pause, for the runs still finishing.
+    runs: running || phase === "pause" ? runsOf(status) : [],
     pauseUntil: status.pauseUntil,
     pauseReason: phase === "pause" ? status.pauseReason : null,
     today,

@@ -244,6 +244,20 @@ export async function setPauseUntil(
 }
 
 /**
+ * A run hit a rate limit or an expired login while others are still finishing
+ * their step (req-061): the worker as a whole pauses right away, so the page
+ * says so now — not only once the last run has ended. The runs still finishing
+ * stay listed; none of them starts another step.
+ */
+export async function announcePause(iso: string, reason: string | null): Promise<void> {
+  await serialized(async () => {
+    const store = getWorkerStatusStore();
+    const s = await store.get();
+    await store.set({ ...s, pauseUntil: iso, pauseReason: reason });
+  });
+}
+
+/**
  * Both mutators below only write while a step is actually running. The live
  * output arrives fire-and-forget from the Claude process, so a late write must
  * never resurrect the display of an already-finished step (req-008). With

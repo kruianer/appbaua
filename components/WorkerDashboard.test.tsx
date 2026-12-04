@@ -92,6 +92,20 @@ describe("Aktivität — mehrere Läufe untereinander (req-061)", () => {
     expect(screen.getAllByLabelText("Live-Ausgabe")).toHaveLength(2);
   });
 
+  it("AC10: trifft ein Lauf das Rate-Limit, zeigt die Karte die Pause — die noch endenden Läufe darunter", async () => {
+    stubStatus({
+      ...IDLE,
+      phase: "pause",
+      pauseUntil: new Date(Date.now() + 3600_000).toISOString(),
+      pauseReason: "Pause wegen Rate-Limit bis",
+      runs: [run("mitdenka", "Bugs", "bug-007-login.md", null)],
+    });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/Pause wegen Rate-Limit bis/)).toBeInTheDocument();
+    expect(screen.getByText(/Bugs × mitdenka/)).toBeInTheDocument();
+    expect(screen.getByText(/ein neuer beginnt erst nach/)).toBeInTheDocument();
+  });
+
   it("ein einzelner Lauf sieht aus wie bisher — ohne Sammelzeile", async () => {
     stubStatus(running({ runs: [run("appbaua", "Requirements", "req-001.md", null)] }));
     render(<WorkerDashboard />);

@@ -24,6 +24,7 @@ import { redact } from "./redact";
 import {
   clearRunningStep,
   getWorkerStatusStore,
+  announcePause,
   inRunOf,
   setPauseUntil,
   setRunningStep,
@@ -143,6 +144,11 @@ export type LoopDeps = {
   getPauseUntil: () => Promise<string | null>;
   /** The main switch, re-read between the slices of a pause (bug-022). */
   isEnabled: () => Promise<boolean>;
+  /**
+   * Show the pause right away while other runs still finish their step
+   * (req-061). Optional: without it the pause shows once the pass has ended.
+   */
+  announcePause?: (iso: string, reason: string) => Promise<void>;
 };
 
 const defaultDeps: LoopDeps = {
@@ -162,6 +168,7 @@ const defaultDeps: LoopDeps = {
   },
   getPauseUntil: async () => (await getWorkerStatusStore().get()).pauseUntil,
   isEnabled: async () => (await getWorkerState()).enabled,
+  announcePause,
 };
 
 /**
@@ -364,6 +371,14 @@ export async function runOnce(
               : decision.kind === "auth-expired"
                 ? AUTH_EXPIRED_PAUSE_PREFIX
                 : NETWORK_ABORT_PAUSE_PREFIX;
+          if (deps.announcePause) {
+            const at = Math.max(pauseUntilMs, deps.now().getTime());
+            await deps
+              .announcePause(new Date(at).toISOString(), pauseReason)
+              .catch(() => {
+                /* best-effort: the pause is written for good after the pass */
+              });
+          }
           break;
         }
 

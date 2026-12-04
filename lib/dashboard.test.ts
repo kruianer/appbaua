@@ -223,3 +223,28 @@ describe("buildDashboard — mehrere Läufe (req-061)", () => {
     expect(d.runs).toEqual([]);
   });
 });
+
+describe("derivePhase — Pause, während Läufe noch enden (req-061)", () => {
+  it("eine angekündigte Pause gewinnt über noch laufende Läufe", () => {
+    const status = {
+      ...EMPTY_STATUS,
+      pauseUntil: new Date(now.getTime() + 60_000).toISOString(),
+      pauseReason: "Pause wegen Rate-Limit bis",
+      runs: [
+        { repo: "A", taskType: "Bugs", md: null, output: null, model: null, startedAt: now.toISOString() },
+      ],
+    };
+    expect(derivePhase(true, status, now)).toBe("pause");
+    const d = buildDashboard({
+      enabled: true,
+      status,
+      repos,
+      taskTypes: defaultTaskTypes(),
+      today: { done: 0, errors: 0 },
+      lastError: null,
+      now,
+    });
+    expect(d.pauseReason).toBe("Pause wegen Rate-Limit bis");
+    expect(d.runs?.map((r) => r.repo)).toEqual(["A"]);
+  });
+});

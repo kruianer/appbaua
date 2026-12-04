@@ -194,11 +194,13 @@ export function WorkerDashboard() {
 
   // req-061: every run in progress, one below the other. A status from before
   // req-061 carries only the single step; it then reads as one run.
+  // During a pause (a rate limit hit by one run), the runs still finishing
+  // their step stay listed.
   const runs: RunningStep[] =
-    phase === "running" && data
+    (phase === "running" || phase === "pause") && data
       ? data.runs && data.runs.length > 0
         ? data.runs
-        : data.currentRepo && data.currentType
+        : phase === "running" && data.currentRepo && data.currentType
           ? [
               {
                 repo: data.currentRepo,
@@ -292,6 +294,12 @@ export function WorkerDashboard() {
         </div>
         {(phase !== "running" || runs.length > 1) && (
           <div style={{ fontSize: 15, lineHeight: 1.3 }}>{statusLine}</div>
+        )}
+        {phase === "pause" && runs.length > 0 && (
+          <div style={{ fontSize: 12, color: muted(60) }}>
+            Diese Läufe beenden noch ihren Schritt — ein neuer beginnt erst nach
+            der Pause.
+          </div>
         )}
         {runs.map((run, i) => (
           <RunDetails

@@ -17,7 +17,9 @@ import {
   clearRunningStep,
   setCurrentMd,
   setCurrentOutput,
+  announcePause,
 } from "./worker-status";
+import { derivePhase } from "./dashboard";
 import {
   setRunLogStore,
   createMemoryRunLogStore,
@@ -283,5 +285,93 @@ describe("req-061: die Aktivitätsanzeige zeigt alle laufenden", () => {
     );
     await r.drain(pass);
     expect(runsOf(await getWorkerStatusStore().get())).toEqual([]);
+  });
+});
+
+describe("req-061: ein Lauf trifft das Rate-Limit — der Worker pausiert als Ganzes", () => {
+  const RESET = WED_18.getTime() + 60 * 60_000;
+
+  it("AC10: kein weiterer Lauf beginnt, und die App zeigt sofort die Pause", async () => {
+    const r = rig(["A", "B", "C", "D", "E"], {
+      setRunningStep,
+      clearRunningStep,
+      announcePause,
+    });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+
+    r.finish("B", { kind: "rate-limited", message: "Rate-Limit erreicht", pauseUntil: RESET });
+
+    // Right away — while A and C still finish their step — the worker reads as paused.
+    await vi.waitFor(async () =>
+      expect(derivePhase(true, await getWorkerStatusStore().get(), WED_18)).toBe("pause"),
+    );
+    const status = await getWorkerStatusStore().get();
+    expect(status.pauseReason).toMatch(/Rate-Limit/);
+    expect(runsOf(status).map((x) => x.repo)).toEqual(["A", "C"]);
+
+    // No new run took B's slot.
+    for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0));
+    expect(r.active()).toEqual(["A", "C"]);
+
+    r.finish("A");
+    r.finish("C");
+    const result = await pass;
+
+    // A and C ended the step they were on — and started no further one; D and
+    // E never got a run.
+    expect(r.started()).toEqual(["A", "B", "C"]);
+    expect(result.pauseUntil).toBe(RESET);
+    expect(result.pauseReason).toMatch(/Rate-Limit/);
+  });
+
+  it("eine abgelaufene Anmeldung hält den Worker genauso an", async () => {
+    const r = rig(["A", "B", "C", "D"]);
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+    r.finish("A", { kind: "auth-expired", message: "Anmeldung abgelaufen", pauseUntil: RESET });
+    r.finish("B");
+    r.finish("C");
+    const result = await pass;
+    expect(r.started()).toEqual(["A", "B", "C"]);
+    expect(result.pauseReason).toMatch(/Anmeldung/);
+  });
+});
+
+describe("req-061: ein Lauf schlägt fehl — die anderen arbeiten weiter", () => {
+  it("AC11: ein Fehler in B bricht A und C nicht ab, und D rückt nach", async () => {
+    const r = rig(["A", "B", "C", "D"]);
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+
+    r.finish("B", { kind: "error", message: "Tests rot" });
+    // B goes on with its own next step; A and C were never touched.
+    await vi.waitFor(() => expect(r.started().filter((n) => n === "B")).toHaveLength(2));
+    expect(r.active()).toEqual(["A", "B", "C"]);
+    r.finish("B", { kind: "error", message: "Tests rot" });
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "C", "D"]));
+
+    await r.drain(pass);
+    const entries = await logStore.list(0, 50);
+    const byRepo = (name: string) => entries.filter((e) => e.repo === name).map((e) => e.status);
+    expect(byRepo("A")).toEqual(["success", "success"]);
+    expect(byRepo("B")).toEqual(["error", "error"]);
+    expect(byRepo("C")).toEqual(["success", "success"]);
+    expect(byRepo("D")).toEqual(["success", "success"]);
+  });
+
+  it("auch ein abstürzender Schritt reißt die anderen nicht mit", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 3)));
+    const r = rig(["A", "C"]);
+    const realRun = r.deps.runStep;
+    r.deps.runStep = async (repo, type, log) => {
+      if (repo.name === "B") throw new Error("kaputt");
+      return realRun(repo, type, log);
+    };
+    await r.drain(runOnce({ n: 0 }, r.deps));
+    const entries = await logStore.list(0, 50);
+    expect(entries.filter((e) => e.repo === "B").every((e) => e.status === "error")).toBe(true);
+    expect(entries.filter((e) => e.repo === "A" && e.status === "success")).toHaveLength(2);
+    expect(entries.filter((e) => e.repo === "C" && e.status === "success")).toHaveLength(2);
   });
 });

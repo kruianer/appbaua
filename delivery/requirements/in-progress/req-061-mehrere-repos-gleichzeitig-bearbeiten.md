@@ -59,10 +59,10 @@ Das Wochenbudget je Repo gilt unverändert weiter.
       bearbeitet, then läuft für dieses Repo genau EIN Lauf, nicht drei.
 - [x] Given ich setze die Obergrenze von 3 auf 1, when der Worker den
       nächsten Durchgang beginnt, then läuft genau einer.
-- [ ] Given einer von drei gleichzeitigen Läufen trifft das
+- [x] Given einer von drei gleichzeitigen Läufen trifft das
       Rate-Limit, when ich die App ansehe, then pausiert der Worker
       insgesamt und KEIN weiterer Lauf wird begonnen.
-- [ ] Given einer von drei gleichzeitigen Läufen schlägt mit einem
+- [x] Given einer von drei gleichzeitigen Läufen schlägt mit einem
       Fehler fehl, when die anderen zwei weiterarbeiten, then werden
       sie NICHT abgebrochen.
 - [ ] Given drei Läufe haben sich zeitlich überlappt, when ich den
