@@ -35,6 +35,22 @@ Richtung dafür steht — falls vorhanden — in
 Nutzer gepflegt (Skill `setup-idea-direction`). Ohne diese Datei schlägt
 der Worker frei vor.
 
+## Business Requirements
+
+Ein Dokument mit vielen Business Requirements (was die App tun soll,
+nicht wie) legt der Betreiber als .md-Datei in
+[delivery/business-requirements/](delivery/business-requirements) ab
+(Task-Typ "Business Requirements", req-060). Jedes Business Requirement
+ist darin eine Überschrift, am besten mit einer Kennung am Anfang
+(`## BR-001 Einkaufsliste anlegen`); ohne Kennung zählt der
+Überschriftentext, Unterüberschriften gehören dazu. Der Worker schreibt
+daraus höchstens einmal am Tag die nächsten 10 offenen Business
+Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
+auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was
+bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
+`delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
+hat ein eigenes Wochenkontingent und ändert keinen Code.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in

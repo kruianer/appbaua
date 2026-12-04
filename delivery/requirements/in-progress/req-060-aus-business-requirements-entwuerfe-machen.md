@@ -80,7 +80,7 @@ nichts mehr.
 - [x] Given im Repo liegt kein Business-Requirements-Dokument, when der
       Worker den Task ausführt, then entsteht KEIN Entwurf und KEIN
       Fehler.
-- [ ] Given die Umsetzung ist fertig, when ich ins Repo sehe, then
+- [x] Given die Umsetzung ist fertig, when ich ins Repo sehe, then
       existiert der Ordner für Business-Requirements-Dokumente und es
       steht beschrieben, wie ein Dokument darin abgelegt wird.
 - [x] Given im Repo liegen zwei Business-Requirements-Dokumente, when

@@ -87,7 +87,7 @@ export function businessRequirementDocs(files: string[]): string[] {
  */
 const ID_AT_START = /^([A-Z][A-Z0-9]{0,9}[-_ ]?\d+(?:\.\d+)*)(?![\w.])/;
 
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s*(```|~~~)/;
 
 type Heading = { line: number; level: number; text: string; id: string | null };

@@ -78,6 +78,12 @@ describe("parseBusinessRequirements (req-060)", () => {
     expect(brs[0].text).toContain("mehr A");
   });
 
+  it("reads a heading indented by up to three spaces, as Markdown does", () => {
+    expect(parseBusinessRequirements("d.md", "   ## BR-1 A\n    ## BR-2 Code").map((b) => b.key)).toEqual([
+      "BR-1",
+    ]);
+  });
+
   it("ignores headings inside code blocks and takes a duplicate key only once", () => {
     const md = ["## BR-1 A", "```", "## BR-2 im Code", "```", "## BR-1 nochmal"].join("\n");
     expect(parseBusinessRequirements("d.md", md).map((b) => b.key)).toEqual(["BR-1"]);

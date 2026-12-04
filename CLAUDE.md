@@ -36,6 +36,20 @@ Richtung dafür steht — falls vorhanden — in
 [delivery/idea-direction.md](delivery/idea-direction.md) und wird vom
 Nutzer gepflegt. Ohne diese Datei schlägt der Worker frei vor.
 
+## Business Requirements
+
+Ein Dokument mit vielen Business Requirements (was die App tun soll,
+nicht wie) legt der Betreiber als .md-Datei in
+[delivery/business-requirements/](delivery/business-requirements) ab
+(Task-Typ "Business Requirements", req-060). Wie das Dokument aufgebaut
+sein muss, steht in der README.md dieses Ordners. Der Worker schreibt
+daraus höchstens einmal am Tag die nächsten 10 offenen Business
+Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
+auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was
+bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
+`delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
+hat ein eigenes Wochenkontingent und ändert keinen Code.
+
 ## Health
 
 Woran man erkennt, dass diese App funktioniert, steht in
@@ -137,7 +151,7 @@ ergänzt.
   von Repos × Task-Typen, Protokollierung der Schritte und deren Anzeige.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
-  req-058, req-059)
+  req-058, req-059, req-060)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)
