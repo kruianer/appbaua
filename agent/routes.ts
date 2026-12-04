@@ -34,9 +34,13 @@ export function route(method: string, pathname: string): AgentRoute | null {
 // keinen Befehl, keine Umgebungsvariable im Klartext. Was hier fehlt, gibt es
 // auf diesem Weg nicht, egal was Claude schickt.
 
-export type InspectRoute = { kind: "list" };
+export type InspectRoute = { kind: "list" } | { kind: "logs"; id: string };
 
 export function inspectRoute(method: string, pathname: string): InspectRoute | null {
   if (method === "GET" && pathname === "/containers") return { kind: "list" };
+  const m = pathname.match(/^\/containers\/([^/]+)\/(logs)$/);
+  if (!m || method !== "GET") return null;
+  const id = decodeURIComponent(m[1]);
+  if (m[2] === "logs") return { kind: "logs", id };
   return null;
 }

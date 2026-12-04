@@ -55,6 +55,14 @@ describe("inspectRoute — nur Auskünfte, nichts Steuerndes", () => {
     expect(inspectRoute("GET", "/containers")).toEqual({ kind: "list" });
   });
 
+  it("AC3: kennt die letzten Meldungen eines Dienstes — nur lesend", () => {
+    expect(inspectRoute("GET", "/containers/lgt-prod-app/logs")).toEqual({
+      kind: "logs",
+      id: "lgt-prod-app",
+    });
+    expect(inspectRoute("POST", "/containers/lgt-prod-app/logs")).toBeNull();
+  });
+
   it("kennt keinen Neustart, keinen Befehl und keine einzelne Umgebungsvariable", () => {
     expect(inspectRoute("POST", "/containers/abc/restart")).toBeNull();
     expect(inspectRoute("POST", "/containers/abc/exec")).toBeNull();

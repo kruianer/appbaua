@@ -40,7 +40,7 @@ nachgesehen hat, und im Gespräch, wenn es der Chat war.
       welche Dienste laufen, then kann er das feststellen.
 - [x] Given ich frage im Chat, welche Dienste gerade laufen, when
       Claude antwortet, then nennt es sie.
-- [ ] Given ein Dienst verhält sich auffällig, when Claude seine
+- [x] Given ein Dienst verhält sich auffällig, when Claude seine
       letzten Meldungen braucht, then kann es sie lesen.
 - [ ] Given ich frage im Chat nach dem Inhalt einer Tabelle einer
       überwachten App, when Claude antwortet, then nennt es ihn.

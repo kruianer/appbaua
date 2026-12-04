@@ -23,16 +23,15 @@
 
 import http from "node:http";
 import { createSocketDocker, isAllowedCommand } from "../lib/docker";
+import { clampTail, handleInspect } from "./inspect";
 import { inspectRoute, route } from "./routes";
 
 const PORT = Number(process.env.HEALTH_AGENT_PORT || 3100);
 const INSPECT_PORT = Number(process.env.HEALTH_AGENT_INSPECT_PORT || 3101);
 const docker = createSocketDocker();
 
-/** Obergrenze der Logzeilen, die der Agent je Aufruf herausgibt (req-035). */
-const MAX_AGENT_LOG_LINES = 500;
-
 type Handler = () => Promise<unknown>;
+
 
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -87,11 +86,7 @@ const server = http.createServer(async (req, res) => {
       if (target.kind !== "logs") return {};
       // Immer begrenzt, auch wenn der Aufrufer nichts oder Unsinn schickt: der
       // Agent soll kein ganzes Tageslog durch das Compose-Netz schieben.
-      const asked = Number(url.searchParams.get("tail") ?? MAX_AGENT_LOG_LINES);
-      const tail = Number.isFinite(asked)
-        ? Math.min(MAX_AGENT_LOG_LINES, Math.max(1, Math.floor(asked)))
-        : MAX_AGENT_LOG_LINES;
-      return { logs: await docker.logs(target.id, tail) };
+      return { logs: await docker.logs(target.id, clampTail(url.searchParams.get("tail"))) };
     },
     restart: async () => {
       if (target.kind !== "restart") return {};
@@ -137,12 +132,8 @@ const inspectServer = http.createServer(async (req, res) => {
     return;
   }
 
-  const handlers: Record<string, Handler> = {
-    list: async () => ({ containers: await docker.list() }),
-  };
-
   try {
-    send(200, await handlers[target.kind]());
+    send(200, await handleInspect(docker, target, { tail: url.searchParams.get("tail") }));
   } catch (err) {
     send(400, { error: err instanceof Error ? err.message : String(err) });
   }

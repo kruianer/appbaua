@@ -21,6 +21,7 @@ const CONTAINERS: DockerContainer[] = [
 function fakeClient(overrides: Partial<InspectClient> = {}): InspectClient {
   return {
     list: async () => CONTAINERS,
+    logs: async () => "",
     ...overrides,
   };
 }
@@ -105,5 +106,58 @@ describe("Hinweis an Claude (req-055)", () => {
   it("nennt das Kommando und dass es nur lesend ist", () => {
     expect(SYSTEM_LOOK_HINT).toContain("systemblick");
     expect(SYSTEM_LOOK_HINT).toMatch(/rein\s+lesend/);
+  });
+});
+
+describe("systemblick meldungen (req-055 AC3)", () => {
+  it("AC3: liest die letzten Meldungen eines auffälligen Dienstes", async () => {
+    const asked: { service: string; tail: number }[] = [];
+    const client = fakeClient({
+      logs: async (service, tail) => {
+        asked.push({ service, tail });
+        return "ERROR: ENOSPC: no space left on device\n";
+      },
+    });
+    const res = await runSystemLook(["meldungen", "lgt-prod-app", "20"], { client });
+    expect(res.code).toBe(0);
+    expect(res.output).toBe("ERROR: ENOSPC: no space left on device");
+    expect(asked).toEqual([{ service: "lgt-prod-app", tail: 20 }]);
+  });
+
+  it("liest ohne Angabe 100 Zeilen und nie mehr als 500", async () => {
+    const tails: number[] = [];
+    const client = fakeClient({
+      logs: async (_s, tail) => {
+        tails.push(tail);
+        return "x";
+      },
+    });
+    await runSystemLook(["meldungen", "a"], { client });
+    await runSystemLook(["meldungen", "a", "100000"], { client });
+    expect(tails).toEqual([100, 500]);
+  });
+
+  it("weist einen fehlenden Dienst oder eine unsinnige Anzahl ab", async () => {
+    expect((await runSystemLook(["meldungen"], { client: fakeClient() })).code).toBe(2);
+    expect((await runSystemLook(["meldungen", "a", "-3"], { client: fakeClient() })).code).toBe(2);
+    expect((await runSystemLook(["meldungen", "a", "viele"], { client: fakeClient() })).code).toBe(2);
+  });
+
+  it("sagt es, wenn ein Dienst nichts gemeldet hat", async () => {
+    const res = await runSystemLook(["meldungen", "stumm"], {
+      client: fakeClient({ logs: async () => "" }),
+    });
+    expect(res.output).toBe("stumm hat keine Meldungen geschrieben");
+  });
+
+  it("der Client fragt GET /containers/<dienst>/logs am lesenden Zugang", async () => {
+    let seen = "";
+    const fetchImpl = (async (url: string) => {
+      seen = url;
+      return new Response(JSON.stringify({ logs: "zeile" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = createInspectClient("http://health-agent:3101", fetchImpl);
+    expect(await client.logs("lgt-prod-app", 20)).toBe("zeile");
+    expect(seen).toBe("http://health-agent:3101/containers/lgt-prod-app/logs?tail=20");
   });
 });

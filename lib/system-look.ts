@@ -19,7 +19,13 @@ export const SYSTEM_LOOK_TIMEOUT_MS = 10_000;
 /** Die Auskünfte des lesenden Zugangs, so wie das Werkzeug sie braucht. */
 export interface InspectClient {
   list(): Promise<DockerContainer[]>;
+  /** Die letzten `tail` Logzeilen eines Dienstes, bereits bereinigt. */
+  logs(service: string, tail: number): Promise<string>;
 }
+
+/** Wie viele Meldungen ohne Angabe gelesen werden — und höchstens. */
+export const DEFAULT_LOG_LINES = 100;
+export const MAX_LOG_LINES = 500;
 
 export function createInspectClient(
   baseUrl: string,
@@ -42,6 +48,12 @@ export function createInspectClient(
       const data = (await call("/containers")) as { containers?: DockerContainer[] };
       return data.containers ?? [];
     },
+    async logs(service, tail) {
+      const data = (await call(
+        `/containers/${encodeURIComponent(service)}/logs?tail=${encodeURIComponent(String(tail))}`,
+      )) as { logs?: string };
+      return data.logs ?? "";
+    },
   };
 }
 
@@ -56,6 +68,7 @@ export const SYSTEM_LOOK_USAGE = [
   `${SYSTEM_LOOK_COMMAND} — sieht nach, wie es dem laufenden System geht (nur lesend).`,
   ``,
   `  ${SYSTEM_LOOK_COMMAND} dienste                   welche Dienste (Container) es gibt und ob sie laufen`,
+  `  ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]    die letzten n Logzeilen eines Dienstes (Standard ${DEFAULT_LOG_LINES}, höchstens ${MAX_LOG_LINES})`,
 ].join("\n");
 
 /** Ein Dienst als eine Zeile: Name, Zustand, seit wann, Compose-Projekt. */
@@ -99,6 +112,17 @@ export async function runSystemLook(
       case "dienste": {
         if (!client) return needsClient();
         return { code: 0, output: formatServices(await client.list()) };
+      }
+      case "meldungen": {
+        const service = args[1];
+        if (!service) return { code: 2, output: `Welcher Dienst? ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]` };
+        const asked = args[2] === undefined ? DEFAULT_LOG_LINES : Number(args[2]);
+        if (!Number.isInteger(asked) || asked < 1) {
+          return { code: 2, output: `Anzahl muss eine ganze Zahl ab 1 sein: ${args[2]}` };
+        }
+        if (!client) return needsClient();
+        const lines = (await client.logs(service, Math.min(asked, MAX_LOG_LINES))).trimEnd();
+        return { code: 0, output: lines || `${service} hat keine Meldungen geschrieben` };
       }
       default:
         return { code: 2, output: `Unbekannte Auskunft: ${command}\n\n${SYSTEM_LOOK_USAGE}` };
