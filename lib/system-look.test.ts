@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  checkResponds,
   createInspectClient,
   formatServices,
   formatUsage,
@@ -317,5 +318,58 @@ describe("systemblick speicher (req-055 AC5)", () => {
     const res = await runSystemLook(["speicher", "weg"], { client: sampling({}), sleep: async () => {} });
     expect(res.code).toBe(1);
     expect(res.output).toMatch(/weg: nicht messbar/);
+  });
+});
+
+describe("systemblick erreichbar (req-055 AC6)", () => {
+  function clock(...times: number[]) {
+    let i = 0;
+    return () => times[Math.min(i++, times.length - 1)];
+  }
+
+  it("AC6: erfährt, dass eine App antwortet — und wie schnell", async () => {
+    const seen: { url: string; method?: string }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, method: init?.method });
+      return new Response("<html>", { status: 200, statusText: "OK" });
+    }) as unknown as typeof fetch;
+    const res = await runSystemLook(["erreichbar", "https://lgt.example.org"], {
+      client: null,
+      fetchImpl,
+      now: clock(1000, 1240),
+    });
+    expect(res.code).toBe(0);
+    expect(res.output).toBe("https://lgt.example.org/ antwortet: HTTP 200 OK nach 240 ms");
+    // Nur abrufen — nichts schicken.
+    expect(seen).toEqual([{ url: "https://lgt.example.org/", method: "GET" }]);
+  });
+
+  it("AC6: erfährt, dass eine App NICHT antwortet, mit Grund", async () => {
+    const fetchImpl = (async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    }) as unknown as typeof fetch;
+    const res = await checkResponds("https://lgt.example.org", { fetchImpl, now: clock(0, 15) });
+    expect(res.code).toBe(1);
+    expect(res.output).toBe(
+      "https://lgt.example.org/ antwortet NICHT: fetch failed (ECONNREFUSED) (nach 15 ms)",
+    );
+  });
+
+  it("unterscheidet 'antwortet mit Fehler' (z.B. 502 vom Tunnel) von 'antwortet nicht'", async () => {
+    const fetchImpl = (async () => new Response("bad gateway", { status: 502 })) as unknown as typeof fetch;
+    const res = await checkResponds("lgt.example.org", { fetchImpl, now: clock(0, 5) });
+    expect(res.code).toBe(1);
+    expect(res.output).toMatch(/^https:\/\/lgt\.example\.org\/ antwortet, aber mit Fehler: HTTP 502/);
+  });
+
+  it("braucht keinen Zugang zum Überwachungsdienst", async () => {
+    const fetchImpl = (async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
+    const res = await runSystemLook(["erreichbar", "http://app:3000"], { client: null, fetchImpl });
+    expect(res.code).toBe(0);
+  });
+
+  it("weist andere Protokolle und fehlende Adressen ab", async () => {
+    expect((await checkResponds("file:///etc/passwd")).code).toBe(2);
+    expect((await runSystemLook(["erreichbar"], { client: null })).code).toBe(2);
   });
 });

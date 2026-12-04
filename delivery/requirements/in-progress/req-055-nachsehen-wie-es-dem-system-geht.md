@@ -46,7 +46,7 @@ nachgesehen hat, und im Gespräch, wenn es der Chat war.
       überwachten App, when Claude antwortet, then nennt es ihn.
 - [x] Given Claude vermutet einen Speicherengpass, when es nachsieht,
       then erfährt es, wie viel Speicher die Dienste verbrauchen.
-- [ ] Given Claude will wissen, ob eine App antwortet, when es
+- [x] Given Claude will wissen, ob eine App antwortet, when es
       nachsieht, then erfährt es, ob sie erreichbar ist.
 - [ ] Given der Worker hat beim Untersuchen nachgesehen, when ich den
       Verlauf lese, then erkenne ich, was er dabei erfahren hat.

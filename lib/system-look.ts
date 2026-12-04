@@ -98,7 +98,53 @@ export type SystemLookDeps = {
    * (req-042: eine einzelne Aufnahme reicht dafür nicht). Für Tests ersetzbar.
    */
   sleep?: (ms: number) => Promise<void>;
+  /** Für `erreichbar`: der Abruf und die Uhr. Für Tests ersetzbar. */
+  fetchImpl?: typeof fetch;
+  now?: () => number;
 };
+
+/**
+ * Ob eine App antwortet — von hier aus über ihre öffentliche Adresse abgerufen,
+ * also auf demselben Weg wie ein Besucher. Nur GET, nur http(s): ein Abruf,
+ * kein Formular, keine Änderung.
+ */
+export async function checkResponds(
+  rawUrl: string,
+  deps: { fetchImpl?: typeof fetch; now?: () => number } = {},
+): Promise<SystemLookResult> {
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+  } catch {
+    return { code: 2, output: `Keine gültige Adresse: ${rawUrl}` };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { code: 2, output: `Nur http- und https-Adressen: ${rawUrl}` };
+  }
+  const doFetch = deps.fetchImpl ?? fetch;
+  const now = deps.now ?? (() => Date.now());
+  const started = now();
+  try {
+    const res = await doFetch(url.toString(), {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(SYSTEM_LOOK_TIMEOUT_MS),
+    });
+    const ms = Math.round(now() - started);
+    // Den Rumpf nicht lesen: es geht ums Antworten, nicht um den Inhalt.
+    await res.body?.cancel().catch(() => {});
+    const verdict = res.ok ? "antwortet" : "antwortet, aber mit Fehler";
+    return {
+      code: res.ok ? 0 : 1,
+      output: `${url.toString()} ${verdict}: HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""} nach ${ms} ms`,
+    };
+  } catch (err) {
+    const ms = Math.round(now() - started);
+    const cause = (err as { cause?: { code?: unknown } })?.cause?.code;
+    const reason = typeof cause === "string" ? `${messageOf(err)} (${cause})` : messageOf(err);
+    return { code: 1, output: `${url.toString()} antwortet NICHT: ${reason} (nach ${ms} ms)` };
+  }
+}
 
 /** Abstand der zwei CPU-Messungen. */
 export const CPU_SAMPLE_GAP_MS = 1_000;
@@ -126,6 +172,7 @@ export const SYSTEM_LOOK_USAGE = [
   `  ${SYSTEM_LOOK_COMMAND} dienste                   welche Dienste (Container) es gibt und ob sie laufen`,
   `  ${SYSTEM_LOOK_COMMAND} meldungen <dienst> [n]    die letzten n Logzeilen eines Dienstes (Standard ${DEFAULT_LOG_LINES}, höchstens ${MAX_LOG_LINES})`,
   `  ${SYSTEM_LOOK_COMMAND} speicher [dienst]          Speicher und CPU-Last der laufenden Dienste (oder eines)`,
+  `  ${SYSTEM_LOOK_COMMAND} erreichbar <adresse>        ob eine App unter ihrer Adresse antwortet (z.B. https://dev.appbaua.com)`,
   `  ${SYSTEM_LOOK_COMMAND} tabellen <db-dienst> [--datenbank name]          die Tabellen einer Datenbank`,
   `  ${SYSTEM_LOOK_COMMAND} abfrage <db-dienst> "<SELECT …>" [--datenbank name]`,
   `                                              eine lesende Abfrage (SELECT/WITH/TABLE/SHOW/EXPLAIN/VALUES)`,
@@ -193,6 +240,12 @@ export async function runSystemLook(
         if (!client) return needsClient();
         const lines = (await client.logs(service, Math.min(asked, MAX_LOG_LINES))).trimEnd();
         return { code: 0, output: lines || `${service} hat keine Meldungen geschrieben` };
+      }
+      case "erreichbar": {
+        // Braucht den Überwachungsdienst nicht: abgerufen wird von hier aus,
+        // über die öffentliche Adresse.
+        if (!args[1]) return { code: 2, output: `Welche Adresse? ${SYSTEM_LOOK_COMMAND} erreichbar <adresse>` };
+        return checkResponds(args[1], deps);
       }
       case "speicher": {
         if (!client) return needsClient();
