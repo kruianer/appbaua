@@ -65,7 +65,7 @@ Das Wochenbudget je Repo gilt unverändert weiter.
 - [x] Given einer von drei gleichzeitigen Läufen schlägt mit einem
       Fehler fehl, when die anderen zwei weiterarbeiten, then werden
       sie NICHT abgebrochen.
-- [ ] Given drei Läufe haben sich zeitlich überlappt, when ich den
+- [x] Given drei Läufe haben sich zeitlich überlappt, when ich den
       Verlauf lese, then erkenne ich, welche gleichzeitig liefen.
 - [ ] Given das Wochenbudget eines Repos ist aufgebraucht, when der
       Worker einen Durchgang beginnt, then wird für dieses Repo KEIN

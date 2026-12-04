@@ -29,6 +29,7 @@ import { defaultTaskTypes, type TaskType } from "./task-types";
 import type { Repo } from "./repos";
 import type { StepDecision } from "./execute-step";
 import { planRun } from "./scheduling";
+import { concurrentRepos } from "./run-log";
 
 // req-061: der Worker bearbeitet mehrere Repos gleichzeitig — je Repo ein
 // Lauf, höchstens so viele wie die Obergrenze, die Reihenfolge entscheidet.
@@ -373,5 +374,31 @@ describe("req-061: ein Lauf schlägt fehl — die anderen arbeiten weiter", () =
     expect(entries.filter((e) => e.repo === "B").every((e) => e.status === "error")).toBe(true);
     expect(entries.filter((e) => e.repo === "A" && e.status === "success")).toHaveLength(2);
     expect(entries.filter((e) => e.repo === "C" && e.status === "success")).toHaveLength(2);
+  });
+});
+
+describe("req-061: der Verlauf zeigt, welche gleichzeitig liefen", () => {
+  it("AC12: drei überlappende Läufe — ihre Einträge überlappen zeitlich und nennen einander", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 4)));
+    setTaskStore(createMemoryTaskStore(urgentTypes().filter((t) => t.id === "requirement")));
+    let clock = WED_18.getTime();
+    // Every look at the clock moves it on a second — like real time passing.
+    const r = rig(["A", "B", "C", "D"], { now: () => new Date((clock += 1000)) });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+    r.finish("A");
+    r.finish("B");
+    r.finish("C");
+    await vi.waitFor(() => expect(r.active()).toEqual(["D"]));
+    clock += 60 * 60_000; // D runs well after the others ended
+    r.finish("D");
+    await pass;
+
+    const entries = await logStore.list(0, 50);
+    const m = concurrentRepos(entries);
+    const of = (repo: string) => m.get(entries.find((e) => e.repo === repo)!.id);
+    expect(of("A")).toEqual(["B", "C"]);
+    expect(of("B")).toEqual(["A", "C"]);
+    expect(of("C")).toEqual(["A", "B"]);
   });
 });
