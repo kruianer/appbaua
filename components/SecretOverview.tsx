@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { SecretEntry } from "@/lib/secret-inventory";
+import { type SecretEntry, describeSetAt } from "@/lib/secret-inventory";
 
 // Übersicht der Geheimnisse (req-056): dritte Ansicht des Zustands-Moduls.
 // Welche Geheimnisse es gibt, zu welcher App und Umgebung sie gehören. Ein
-// Wert steht hier nie — die Antwort des Servers enthält keinen.
+// Wert steht hier nie — die Antwort des Servers enthält keinen. Neu gelesen
+// bei jedem Öffnen der Ansicht: ein gerade gewechseltes Geheimnis steht dann
+// mit seinem neuen Datum da.
 
 type Overview = { available: true; secrets: SecretEntry[] } | { available: false; reason: string };
 
@@ -76,6 +78,9 @@ export function SecretOverview() {
                 </span>
                 <span style={{ fontSize: 12, color: muted(60) }}>
                   App {s.app} · Umgebung {s.env}
+                </span>
+                <span data-secret-set-at style={{ fontSize: 12, color: muted(75) }}>
+                  {describeSetAt(s)}
                 </span>
               </li>
             ))}

@@ -30,7 +30,7 @@ selbst steht dort nie — nur der Name und das Datum.
 
 - [x] Given ich öffne die Übersicht, when sie erscheint, then sehe ich
       zu jedem Geheimnis seinen Namen, die App und die Umgebung.
-- [ ] Given ich sehe ein Geheimnis in der Übersicht, when ich es
+- [x] Given ich sehe ein Geheimnis in der Übersicht, when ich es
       ansehe, then steht dort, wann es zuletzt gesetzt wurde.
 - [ ] Given ich sehe die Übersicht, when ich sie durchgehe, then steht
       dort KEIN Wert eines Geheimnisses.
@@ -40,7 +40,7 @@ selbst steht dort nie — nur der Name und das Datum.
       Übersicht ansehe, then ist das als Befund erkennbar.
 - [ ] Given ich sehe die Übersicht auf dem iPhone, when ich sie
       durchgehe, then muss ich nicht seitlich schieben.
-- [ ] Given ich habe ein Geheimnis gewechselt, when ich die Übersicht
+- [x] Given ich habe ein Geheimnis gewechselt, when ich die Übersicht
       erneut öffne, then steht dort das neue Datum.
 
 # Constraints

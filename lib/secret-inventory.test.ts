@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { type SecretSource, collectSecrets, isInventorySecret, toEntries } from "./secret-inventory";
+import { type SecretId, type SecretSource, collectSecrets, isInventorySecret } from "./secret-inventory";
 
 // Welche Geheimnisse die Übersicht kennt (req-056) — ohne Docker, aus den
 // Umgebungen, die der health-agent einsammelt.
@@ -9,6 +9,8 @@ const source = (project: string, container: string, env: Record<string, string>)
   container,
   env,
 });
+
+const ids = (xs: SecretId[]): SecretId[] => xs.map(({ app, env, name }) => ({ app, env, name }));
 
 describe("isInventorySecret", () => {
   it("erkennt die vier Wörter der Zählung", () => {
@@ -26,7 +28,7 @@ describe("isInventorySecret", () => {
 
 describe("collectSecrets — AC1: Name, App, Umgebung", () => {
   it("nennt jedes Geheimnis mit App und Umgebung aus dem Projektnamen", () => {
-    const entries = toEntries(
+    const entries = ids(
       collectSecrets([
         source("appbaua-prod", "appbaua-prod-app-1", { GITHUB_TOKEN: "g1", APP_ORIGIN: "https://app.appbaua.com" }),
         source("lgt-dev", "lgt-dev-app-1", { SESSION_SECRET: "s1" }),
@@ -47,7 +49,7 @@ describe("collectSecrets — AC1: Name, App, Umgebung", () => {
   });
 
   it("dasselbe Geheimnis in dev und prod sind zwei Einträge", () => {
-    const entries = toEntries(
+    const entries = ids(
       collectSecrets([
         source("appbaua-dev", "a", { GITHUB_TOKEN: "x" }),
         source("appbaua-prod", "b", { GITHUB_TOKEN: "y" }),

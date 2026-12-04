@@ -10,9 +10,9 @@ let overview: unknown;
 
 beforeEach(() => {
   secrets = [
-    { app: "appbaua", env: "dev", name: "GITHUB_TOKEN" },
-    { app: "appbaua", env: "prod", name: "GITHUB_TOKEN" },
-    { app: "lgt", env: "prod", name: "SESSION_SECRET" },
+    { app: "appbaua", env: "dev", name: "GITHUB_TOKEN", setAt: "2026-12-10T12:00:00.000Z", exact: true },
+    { app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-06-01T08:00:00.000Z", exact: false },
+    { app: "lgt", env: "prod", name: "SESSION_SECRET", setAt: "2026-11-30T23:30:00.000Z", exact: true },
   ];
   overview = undefined;
   vi.stubGlobal("fetch", async () => ({
@@ -34,6 +34,33 @@ describe("Übersicht der Geheimnisse (req-056)", () => {
     }
     expect(container.querySelector('[data-secret-group="appbaua · dev"]')).not.toBeNull();
     expect(container.querySelector('[data-secret-group="lgt · prod"]')).not.toBeNull();
+  });
+
+  it("AC2: zu jedem Geheimnis steht, wann es zuletzt gesetzt wurde", async () => {
+    const { container } = render(<SecretOverview />);
+    await screen.findByText(/3 Geheimnisse/);
+    const setAt = (key: string) =>
+      container.querySelector(`[data-secret="${key}"] [data-secret-set-at]`)?.textContent;
+    expect(setAt("appbaua|dev|GITHUB_TOKEN")).toBe("zuletzt gesetzt am 10.12.2026");
+    // Wechsel nicht beobachtet: nur eine Obergrenze.
+    expect(setAt("appbaua|prod|GITHUB_TOKEN")).toBe("zuletzt gesetzt spätestens am 01.06.2025");
+    // Deutsche Zeit: 23:30 UTC ist in Berlin schon der nächste Tag.
+    expect(setAt("lgt|prod|SESSION_SECRET")).toBe("zuletzt gesetzt am 01.12.2026");
+  });
+
+  it("AC7: beim erneuten Öffnen steht das neue Datum eines gewechselten Geheimnisses", async () => {
+    const first = render(<SecretOverview />);
+    await screen.findByText(/3 Geheimnisse/);
+    first.unmount();
+
+    secrets = secrets.map((s) =>
+      s.app === "lgt" ? { ...s, setAt: "2026-12-20T09:00:00.000Z", exact: true } : s,
+    );
+    const { container } = render(<SecretOverview />);
+    await screen.findByText(/3 Geheimnisse/);
+    expect(
+      container.querySelector('[data-secret="lgt|prod|SESSION_SECRET"] [data-secret-set-at]')?.textContent,
+    ).toBe("zuletzt gesetzt am 20.12.2026");
   });
 
   it("ohne Agent sagt die Übersicht, warum sie nichts zeigt", async () => {

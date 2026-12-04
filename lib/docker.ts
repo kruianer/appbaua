@@ -339,11 +339,16 @@ export async function socketSecretSources(
       await request(socketPath, "GET", `/containers/${encodeURIComponent(c.Id)}/json`),
       "Container lesen",
     );
-    const parsed = JSON.parse(res.body) as { Config?: { Env?: string[] } };
+    const parsed = JSON.parse(res.body) as { Created?: string; Config?: { Env?: string[] } };
+    // Compose vermerkt die env-Datei(en) des Aufrufs am Container; bei
+    // mehreren durch Komma getrennt — das Datum der ersten genügt.
+    const envFiles = c.Labels?.["com.docker.compose.project.environment_file"] ?? "";
     sources.push({
       project,
       container: (c.Names?.[0] ?? c.Id).replace(/^\//, ""),
       env: parseEnvList(parsed.Config?.Env ?? []),
+      createdAt: parsed.Created ?? null,
+      envFile: envFiles.split(",")[0]?.trim() || null,
     });
   }
   return sources;

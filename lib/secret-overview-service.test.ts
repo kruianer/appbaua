@@ -15,7 +15,7 @@ function agentReturning(body: unknown, status = 200) {
 describe("readSecretOverview", () => {
   it("AC1: fragt den Steuerungs-Port mit dem Schlüssel der App und liefert Name, App, Umgebung", async () => {
     const { fetchImpl, calls } = agentReturning({
-      secrets: [{ app: "appbaua", env: "prod", name: "GITHUB_TOKEN" }],
+      secrets: [{ app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-01-02T00:00:00.000Z", exact: false }],
     });
     const overview = await readSecretOverview({
       agentUrl: "http://health-agent:3100/",
@@ -26,7 +26,7 @@ describe("readSecretOverview", () => {
     expect(calls[0].headers["x-agent-key"]).toBe("k1");
     expect(overview).toEqual({
       available: true,
-      secrets: [{ app: "appbaua", env: "prod", name: "GITHUB_TOKEN" }],
+      secrets: [{ app: "appbaua", env: "prod", name: "GITHUB_TOKEN", setAt: "2025-01-02T00:00:00.000Z", exact: false }],
     });
   });
 
@@ -50,8 +50,8 @@ describe("readSecretOverview", () => {
   it("verwirft Einträge mit unbekannter Umgebung", async () => {
     const { fetchImpl } = agentReturning({
       secrets: [
-        { app: "a", env: "staging", name: "X_TOKEN" },
-        { app: "a", env: "dev", name: "Y_TOKEN" },
+        { app: "a", env: "staging", name: "X_TOKEN", setAt: "2025-01-02T00:00:00.000Z", exact: true },
+        { app: "a", env: "dev", name: "Y_TOKEN", setAt: "2025-01-02T00:00:00.000Z", exact: true },
       ],
     });
     const overview = await readSecretOverview({ agentUrl: "http://x", agentKey: () => null, fetchImpl });

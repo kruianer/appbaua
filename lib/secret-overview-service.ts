@@ -28,10 +28,10 @@ function defaultDeps(): SecretOverviewDeps {
 
 /** Nur die bekannten Felder übernehmen — was der Agent sonst schickt, bleibt draußen. */
 function pickEntry(raw: Record<string, unknown>): SecretEntry | null {
-  const { app, env, name } = raw;
-  if (typeof app !== "string" || typeof name !== "string") return null;
+  const { app, env, name, setAt, exact } = raw;
+  if (typeof app !== "string" || typeof name !== "string" || typeof setAt !== "string") return null;
   if (env !== "dev" && env !== "prod") return null;
-  return { app, env, name };
+  return { app, env, name, setAt, exact: exact === true };
 }
 
 export async function readSecretOverview(

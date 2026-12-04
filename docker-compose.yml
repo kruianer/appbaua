@@ -246,9 +246,23 @@ services:
       # Der Steuerungs-Port (3100) verlangt seit req-055 einen Schlüssel, den
       # der Agent bei jedem Start neu hierhin schreibt; nur die App liest ihn.
       HEALTH_AGENT_KEY_FILE: /agent-key/key
+      # Übersicht der Geheimnisse (req-056): hier merkt sich der Agent je
+      # Geheimnis einen Abdruck (HMAC, nicht den Wert) und seit wann er gilt —
+      # nur so wird ein Wechsel sichtbar. Eigenes Volume, das sonst niemand
+      # einhängt.
+      HEALTH_AGENT_DATA_DIR: /agent-data
+      # Wo der Agent die Home-Verzeichnisse des Hosts sieht, um das
+      # Änderungsdatum der env-Datei (~/<app>-env/dev.env) als erste
+      # Schätzung zu lesen. Er liest nur das Datum, nicht den Inhalt — die
+      # Werte kennt er über den Socket ohnehin.
+      HEALTH_AGENT_HOST_ROOT: /host
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - health-agent-key:/agent-key
+      - health-agent-data:/agent-data
+      # Nur lesend, nur für das Datum der env-Dateien (req-056). NICHT in der
+      # App: deren Lesebereich bleibt klein (bug-005).
+      - /home:/host/home:ro
 
   # External access without an open router port (req-024): cloudflared holds
   # an outbound-only connection to Cloudflare's edge, which then routes the
@@ -271,3 +285,4 @@ volumes:
   chat-work:
   chat-sessions:
   health-agent-key:
+  health-agent-data:

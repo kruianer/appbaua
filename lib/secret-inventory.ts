@@ -16,13 +16,25 @@ export type SecretSource = {
   /** Containername — nur zum stabilen Sortieren. */
   container: string;
   env: Record<string, string>;
+  /** Wann der Container entstand (ISO) — damit wirkt ein gewechselter Wert. */
+  createdAt?: string | null;
+  /** Host-Pfad der env-Datei, aus der Compose ihn startete, falls bekannt. */
+  envFile?: string | null;
 };
 
-/** Ein Geheimnis, wie es den Agenten verlassen darf: OHNE Wert. */
-export type SecretEntry = {
+/** Welches Geheimnis: App, Umgebung, Name. */
+export type SecretId = {
   app: string;
   env: "dev" | "prod";
   name: string;
+};
+
+/** Ein Geheimnis, wie es den Agenten verlassen darf: OHNE Wert. */
+export type SecretEntry = SecretId & {
+  /** Wann zuletzt gesetzt (ISO), siehe lib/secret-ledger.ts. */
+  setAt: string;
+  /** false: setAt ist nur "spätestens" — der Wechsel selbst wurde nicht beobachtet. */
+  exact: boolean;
 };
 
 /**
@@ -41,9 +53,12 @@ export function isInventorySecret(name: string): boolean {
 }
 
 /** Ein Geheimnis samt Wert — nur innerhalb des Agenten. */
-export type CollectedSecret = SecretEntry & { value: string };
+export type CollectedSecret = SecretId & { value: string };
 
-export function secretKey(s: SecretEntry): string {
+/** Dazu, woher es stammt (für das Datum, lib/secret-ledger.ts). */
+export type SourcedSecret = CollectedSecret & { containerCreatedAt: string | null; envFile: string | null };
+
+export function secretKey(s: SecretId): string {
   return `${s.app}|${s.env}|${s.name}`;
 }
 
@@ -53,15 +68,22 @@ export function secretKey(s: SecretEntry): string {
  * env-Datei. Container ohne dev/prod im Projektnamen gehören zu keiner
  * Umgebung dieses Standards und bleiben außen vor; leere Werte ebenso.
  */
-export function collectSecrets(sources: SecretSource[]): CollectedSecret[] {
-  const byKey = new Map<string, CollectedSecret>();
+export function collectSecrets(sources: SecretSource[]): SourcedSecret[] {
+  const byKey = new Map<string, SourcedSecret>();
   const sorted = [...sources].sort((a, b) => a.container.localeCompare(b.container));
   for (const source of sorted) {
     const parsed = parseProjectEnv(source.project);
     if (!parsed) continue;
     for (const [name, value] of Object.entries(source.env)) {
       if (!value || !isInventorySecret(name)) continue;
-      const entry: CollectedSecret = { app: parsed.app, env: parsed.env, name, value };
+      const entry: SourcedSecret = {
+        app: parsed.app,
+        env: parsed.env,
+        name,
+        value,
+        containerCreatedAt: source.createdAt ?? null,
+        envFile: source.envFile ?? null,
+      };
       const key = secretKey(entry);
       if (!byKey.has(key)) byKey.set(key, entry);
     }
@@ -69,11 +91,31 @@ export function collectSecrets(sources: SecretSource[]): CollectedSecret[] {
   return [...byKey.values()].sort(compareEntries);
 }
 
-export function compareEntries(a: SecretEntry, b: SecretEntry): number {
+export function compareEntries(a: SecretId, b: SecretId): number {
   return a.app.localeCompare(b.app) || a.env.localeCompare(b.env) || a.name.localeCompare(b.name);
 }
 
 /** Was hinausgeht: genau die Felder von SecretEntry, kein Wert. */
-export function toEntries(collected: CollectedSecret[]): SecretEntry[] {
-  return collected.map(({ app, env, name }) => ({ app, env, name }));
+export function toEntries(dated: (SecretId & { setAt: string; exact: boolean })[]): SecretEntry[] {
+  return dated.map(({ app, env, name, setAt, exact }) => ({ app, env, name, setAt, exact }));
+}
+
+/** "03.02.2025" — Tag, wie der Betreiber ihn liest (deutsche Zeit). */
+export function formatSecretDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Europe/Berlin",
+  });
+}
+
+/**
+ * Wann zuletzt gesetzt, in einem Satz. "spätestens", wenn der Wechsel selbst
+ * nicht beobachtet wurde — dann ist das Geheimnis eher älter als angegeben.
+ */
+export function describeSetAt(s: Pick<SecretEntry, "setAt" | "exact">): string {
+  return s.exact
+    ? `zuletzt gesetzt am ${formatSecretDate(s.setAt)}`
+    : `zuletzt gesetzt spätestens am ${formatSecretDate(s.setAt)}`;
 }

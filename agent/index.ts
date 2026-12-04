@@ -33,7 +33,7 @@ import {
   socketSecretSources,
 } from "../lib/docker";
 import { clampTail, handleInspect } from "./inspect";
-import { handleSecrets } from "./secrets";
+import { envFileChangedAt, fileLedgerStore, handleSecrets, memoryLedgerStore } from "./secrets";
 import { inspectRoute, route } from "./routes";
 
 const PORT = Number(process.env.HEALTH_AGENT_PORT || 3100);
@@ -52,6 +52,14 @@ if (KEY_FILE) {
   // das Volume überhaupt eingehängt hat, nicht in den Dateirechten.
   writeFileSync(KEY_FILE, `${controlKey}\n`, { mode: 0o644 });
 }
+
+// Das Merkbuch der Geheimnisse (req-056): Abdruck und Datum je Geheimnis, im
+// eigenen Volume. Ohne HEALTH_AGENT_DATA_DIR (lokale Entwicklung) nur im
+// Speicher. HEALTH_AGENT_HOST_ROOT ist, wo der Agent die Host-Verzeichnisse
+// der env-Dateien nur lesend sieht — für deren Änderungsdatum.
+const DATA_DIR = (process.env.HEALTH_AGENT_DATA_DIR ?? "").trim();
+const secretLedger = DATA_DIR ? fileLedgerStore(path.join(DATA_DIR, "secrets.json")) : memoryLedgerStore();
+const HOST_ROOT = (process.env.HEALTH_AGENT_HOST_ROOT ?? "").trim();
 
 type Handler = () => Promise<unknown>;
 
@@ -125,7 +133,13 @@ const server = http.createServer(async (req, res) => {
       if (target.kind !== "stats") return {};
       return docker.stats(target.id);
     },
-    secrets: () => handleSecrets(() => socketSecretSources()),
+    secrets: () =>
+      handleSecrets({
+        scan: () => socketSecretSources(),
+        store: secretLedger,
+        now: () => new Date(),
+        fileChangedAt: (envFile) => envFileChangedAt(HOST_ROOT, envFile),
+      }),
   };
 
   try {
