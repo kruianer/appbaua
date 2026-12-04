@@ -45,7 +45,7 @@ Woran ein Lauf gescheitert ist, bleibt im Verlauf erkennbar wie bisher
 - [x] Given ich setze das Zeitlimit auf 6 Stunden, when ein Lauf
       danach beginnt, then wird er nach 6 Stunden abgebrochen und
       nicht früher.
-- [ ] Given ich setze das Zeitlimit auf 6 Stunden, when ich im Chat
+- [x] Given ich setze das Zeitlimit auf 6 Stunden, when ich im Chat
       eine Frage stelle, then gilt für diesen Lauf ebenfalls
       6 Stunden.
 - [x] Given ich trage als Zeitlimit 0 ein, when ich speichere, then
