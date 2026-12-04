@@ -46,7 +46,7 @@ Entscheidung trifft der Betreiber im Repo.
 - [x] Given alle offenen Ideen eines Repos sind jünger als 30 Tage,
       when der Worker dort eine neue vorschlägt, then enthält der
       Verlaufseintrag KEINE Erinnerung.
-- [ ] Given der Worker hat an alte Ideen erinnert, when ich ins Repo
+- [x] Given der Worker hat an alte Ideen erinnert, when ich ins Repo
       sehe, then wurde dort KEINE Idee verschoben, geändert oder
       gelöscht.
 

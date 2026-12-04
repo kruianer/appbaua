@@ -1742,6 +1742,38 @@ describe("executeStep — Erinnerung an alte Ideen (req-057)", () => {
     expect(d.message).toContain("„CSV-Export“");
   });
 
+  it("AC: after reminding, no idea in the repo was moved, changed or deleted", async () => {
+    const moveMd = vi.fn(async () => {});
+    const writeRepoFile = writerFake();
+    const discardChanges = vi.fn(async (_dir: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const folder = repoWithIdeas(OLD);
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps({ ...folder, moveMd, writeRepoFile, discardChanges, commitAndPush }),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("Erinnerung");
+    expect(moveMd).not.toHaveBeenCalled();
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(discardChanges).not.toHaveBeenCalled();
+    // The only commit is the proposal itself, made before the reminder reads.
+    expect(commitAndPush).toHaveBeenCalledTimes(1);
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "worker: neue Idee new-idea.md",
+      "tok",
+      ON(),
+    );
+    // The old ideas were only read.
+    const read = folder.readRepoFile.mock.calls.map((c) => c[1]);
+    expect(read).toEqual(
+      expect.arrayContaining(Object.keys(OLD).map((f) => `delivery/idea/${f}`)),
+    );
+  });
+
   it("no reminder when no new idea was proposed", async () => {
     const { readRepoFile } = repoWithIdeas(OLD);
     const listReady = vi.fn(async (_dir: string, rel: string) =>

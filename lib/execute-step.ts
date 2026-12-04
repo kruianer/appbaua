@@ -136,6 +136,12 @@ import {
 // decided by comparing the folder before and after the run, not by reading
 // Claude's answer — so "keine neue Idee gefunden" is a fact, not a phrasing.
 //
+// req-057 lets that same entry remind of ideas left lying: whenever a new idea
+// is proposed, the open ideas older than 30 days are named — the three oldest
+// with their age, plus how many are due — and a named idea then rests for 30
+// days. The reminder only reads the repo; what it named is remembered outside
+// of it (idea-reminder-store.ts), so no idea is ever moved, changed or deleted.
+//
 // req-014 adds the Security task: once per repo and calendar day, Claude checks
 // the repo against delivery/security.md. It changes no code — whatever the run
 // touched is discarded — and it files a report in delivery/security/ only when
