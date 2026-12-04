@@ -2,7 +2,7 @@
 // ohne Nebenwirkungen: index.ts startet beim Laden einen Server, und diese
 // Entscheidung soll ohne Server prüfbar sein.
 //
-// Sechs Formen, sonst nichts. Insbesondere gibt es keinen Weg, einen
+// Sieben Formen, sonst nichts. Insbesondere gibt es keinen Weg, einen
 // beliebigen Pfad an die Docker-Engine durchzureichen.
 
 export type AgentRoute =
@@ -11,10 +11,14 @@ export type AgentRoute =
   | { kind: "exec"; id: string }
   | { kind: "logs"; id: string }
   | { kind: "restart"; id: string }
-  | { kind: "stats"; id: string };
+  | { kind: "stats"; id: string }
+  | { kind: "secrets" };
 
 export function route(method: string, pathname: string): AgentRoute | null {
   if (method === "GET" && pathname === "/containers") return { kind: "list" };
+  // Die Übersicht der Geheimnisse (req-056): Namen und Daten, nie ein Wert.
+  // Am Steuerungs-Port, weil nur die App sie zeigt — der Worker braucht sie nicht.
+  if (method === "GET" && pathname === "/secrets") return { kind: "secrets" };
   const m = pathname.match(/^\/containers\/([^/]+)\/(env|exec|logs|restart|stats)$/);
   if (!m) return null;
   const id = decodeURIComponent(m[1]);

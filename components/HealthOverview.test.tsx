@@ -255,6 +255,16 @@ describe("Zustandsseite (req-032)", () => {
     expect(scroller!.style.overflowX).toBe("clip");
   });
 
+  it("AC (req-056): von der Zustandsseite aus zur Übersicht der Geheimnisse wechseln", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<HealthOverview />);
+    const tab = await screen.findByRole("tab", { name: "Geheimnisse" });
+    await user.click(tab);
+
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(container.querySelector("[data-secrets-scroll]")).not.toBeNull();
+  });
+
   it("bricht die Rückfrage ab, ohne etwas anzufassen", async () => {
     const user = userEvent.setup();
     render(<HealthOverview />);

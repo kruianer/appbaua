@@ -1,0 +1,66 @@
+import { describe, it, expect } from "vitest";
+import { type SecretSource, collectSecrets, isInventorySecret, toEntries } from "./secret-inventory";
+
+// Welche Geheimnisse die Übersicht kennt (req-056) — ohne Docker, aus den
+// Umgebungen, die der health-agent einsammelt.
+
+const source = (project: string, container: string, env: Record<string, string>): SecretSource => ({
+  project,
+  container,
+  env,
+});
+
+describe("isInventorySecret", () => {
+  it("erkennt die vier Wörter der Zählung", () => {
+    for (const name of ["GITHUB_TOKEN", "SESSION_SECRET", "POSTGRES_PASSWORD", "PGPASSWORD", "OPENAI_API_KEY", "DB_PWD"]) {
+      expect(isInventorySecret(name)).toBe(true);
+    }
+  });
+
+  it("lässt harmlose Namen und Verweise auf einen Ort aus", () => {
+    for (const name of ["APP_ORIGIN", "PGHOST", "NODE_ENV", "HEALTH_AGENT_KEY_FILE", "SSH_KEY_PATH", "TELEGRAM_CHAT_ID"]) {
+      expect(isInventorySecret(name)).toBe(false);
+    }
+  });
+});
+
+describe("collectSecrets — AC1: Name, App, Umgebung", () => {
+  it("nennt jedes Geheimnis mit App und Umgebung aus dem Projektnamen", () => {
+    const entries = toEntries(
+      collectSecrets([
+        source("appbaua-prod", "appbaua-prod-app-1", { GITHUB_TOKEN: "g1", APP_ORIGIN: "https://app.appbaua.com" }),
+        source("lgt-dev", "lgt-dev-app-1", { SESSION_SECRET: "s1" }),
+      ]),
+    );
+    expect(entries).toEqual([
+      { app: "appbaua", env: "prod", name: "GITHUB_TOKEN" },
+      { app: "lgt", env: "dev", name: "SESSION_SECRET" },
+    ]);
+  });
+
+  it("zählt ein Geheimnis, das app und worker derselben Umgebung tragen, einmal", () => {
+    const entries = collectSecrets([
+      source("appbaua-dev", "appbaua-dev-worker-1", { GITHUB_TOKEN: "g" }),
+      source("appbaua-dev", "appbaua-dev-app-1", { GITHUB_TOKEN: "g" }),
+    ]);
+    expect(entries.map((e) => e.name)).toEqual(["GITHUB_TOKEN"]);
+  });
+
+  it("dasselbe Geheimnis in dev und prod sind zwei Einträge", () => {
+    const entries = toEntries(
+      collectSecrets([
+        source("appbaua-dev", "a", { GITHUB_TOKEN: "x" }),
+        source("appbaua-prod", "b", { GITHUB_TOKEN: "y" }),
+      ]),
+    );
+    expect(entries.map((e) => e.env)).toEqual(["dev", "prod"]);
+  });
+
+  it("lässt Container ohne dev/prod im Projekt und leere Werte aus", () => {
+    const entries = collectSecrets([
+      source("portainer", "portainer", { ADMIN_PASSWORD: "p" }),
+      source("appbaua-dev", "a", { TELEGRAM_BOT_TOKEN: "" }),
+    ]);
+    expect(entries).toEqual([]);
+  });
+});

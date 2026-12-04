@@ -28,7 +28,7 @@ selbst steht dort nie — nur der Name und das Datum.
 
 # Acceptance Criteria
 
-- [ ] Given ich öffne die Übersicht, when sie erscheint, then sehe ich
+- [x] Given ich öffne die Übersicht, when sie erscheint, then sehe ich
       zu jedem Geheimnis seinen Namen, die App und die Umgebung.
 - [ ] Given ich sehe ein Geheimnis in der Übersicht, when ich es
       ansehe, then steht dort, wann es zuletzt gesetzt wurde.

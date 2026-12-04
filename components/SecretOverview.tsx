@@ -1,0 +1,87 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { SecretEntry } from "@/lib/secret-inventory";
+
+// Übersicht der Geheimnisse (req-056): dritte Ansicht des Zustands-Moduls.
+// Welche Geheimnisse es gibt, zu welcher App und Umgebung sie gehören. Ein
+// Wert steht hier nie — die Antwort des Servers enthält keinen.
+
+type Overview = { available: true; secrets: SecretEntry[] } | { available: false; reason: string };
+
+const muted = (pct: number) => `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
+
+/** Je App und Umgebung eine Karte, in der Reihenfolge der Antwort. */
+function groupByAppEnv(secrets: SecretEntry[]): { label: string; secrets: SecretEntry[] }[] {
+  const groups = new Map<string, SecretEntry[]>();
+  for (const s of secrets) {
+    const label = `${s.app} · ${s.env}`;
+    groups.set(label, [...(groups.get(label) ?? []), s]);
+  }
+  return [...groups.entries()].map(([label, list]) => ({ label, secrets: list }));
+}
+
+export function SecretOverview() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/secrets", { cache: "no-store" });
+      if (!res.ok) {
+        setOverview({ available: false, reason: `Server antwortet mit HTTP ${res.status}.` });
+        return;
+      }
+      setOverview((await res.json()) as Overview);
+    } catch {
+      setOverview({ available: false, reason: "Server nicht erreichbar." });
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (overview === null) {
+    return <div style={{ fontSize: 13, color: muted(55) }}>Geheimnisse werden gelesen …</div>;
+  }
+  if (!overview.available) {
+    return (
+      <div className="card elev-sm" style={{ fontSize: 13, color: muted(70) }}>
+        Übersicht nicht verfügbar. {overview.reason}
+      </div>
+    );
+  }
+  if (overview.secrets.length === 0) {
+    return <div style={{ fontSize: 13, color: muted(55) }}>Keine Geheimnisse gefunden.</div>;
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+      <div style={{ fontSize: 13, color: muted(55) }}>
+        {overview.secrets.length} Geheimnisse. Gezeigt wird nur der Name — der Wert bleibt in der
+        env-Datei.
+      </div>
+      {groupByAppEnv(overview.secrets).map((g) => (
+        <div key={g.label} className="card elev-sm" data-secret-group={g.label} style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 16, overflowWrap: "anywhere" }}>{g.label}</div>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            {g.secrets.map((s) => (
+              <li
+                key={s.name}
+                data-secret={`${s.app}|${s.env}|${s.name}`}
+                style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
+              >
+                <span style={{ fontWeight: 600, fontFamily: "var(--font-mono, monospace)", fontSize: 13, overflowWrap: "anywhere" }}>
+                  {s.name}
+                </span>
+                <span style={{ fontSize: 12, color: muted(60) }}>
+                  App {s.app} · Umgebung {s.env}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}

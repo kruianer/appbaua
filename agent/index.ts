@@ -7,13 +7,14 @@
 // Gegenteil (wer mit der Engine reden darf, ist auf dem Host praktisch root).
 // Also bekommt ihn ein Dienst, der sonst nichts kann und nichts sieht.
 //
-// Er nimmt genau sechs Aufrufe entgegen:
+// Er nimmt genau sieben Aufrufe entgegen:
 //   GET  /containers                 alle Container (auch gestoppte)
 //   GET  /containers/:id/env?name=X  EINE Umgebungsvariable
 //   POST /containers/:id/exec        ein Befehl aus der Erlaubnisliste
 //   GET  /containers/:id/logs?tail=N die letzten N Logzeilen (req-035)
 //   POST /containers/:id/restart     Neustart genau dieses Containers
 //   GET  /containers/:id/stats       Speicher/CPU-Momentaufnahme (req-042)
+//   GET  /secrets                    Namen der Geheimnisse, nie ein Wert (req-056)
 // Alles andere ist 404. Insbesondere gibt es keinen Durchgriff auf die
 // Engine-API und keinen Weg, einen beliebigen Befehl zu starten.
 //
@@ -25,8 +26,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { AGENT_KEY_HEADER, controlAllowed, createAgentKey } from "../lib/agent-key";
-import { createSocketDocker, isAllowedCommand, socketContainerConfig } from "../lib/docker";
+import {
+  createSocketDocker,
+  isAllowedCommand,
+  socketContainerConfig,
+  socketSecretSources,
+} from "../lib/docker";
 import { clampTail, handleInspect } from "./inspect";
+import { handleSecrets } from "./secrets";
 import { inspectRoute, route } from "./routes";
 
 const PORT = Number(process.env.HEALTH_AGENT_PORT || 3100);
@@ -118,6 +125,7 @@ const server = http.createServer(async (req, res) => {
       if (target.kind !== "stats") return {};
       return docker.stats(target.id);
     },
+    secrets: () => handleSecrets(() => socketSecretSources()),
   };
 
   try {

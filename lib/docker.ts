@@ -2,6 +2,7 @@ import http from "node:http";
 import type { DockerContainer } from "./health";
 import { AGENT_KEY_HEADER, readAgentKey } from "./agent-key";
 import { type ContainerConfig, type RawContainerJson, mapContainerConfig } from "./container-config";
+import type { SecretSource } from "./secret-inventory";
 
 // Zugriff auf die Docker-Engine für die Zustandsübersicht (req-032): auflisten,
 // eine Umgebungsvariable lesen, einen Befehl ausführen, einen Container neu
@@ -314,6 +315,38 @@ export async function socketContainerConfig(
     "Container lesen",
   );
   return mapContainerConfig(JSON.parse(res.body) as RawContainerJson);
+}
+
+/**
+ * Die Umgebungen aller Container — für die Übersicht der Geheimnisse
+ * (req-056). UNMASKIERT und deshalb, wie socketContainerConfig, nicht Teil von
+ * DockerClient: nur der health-agent ruft das auf, und hinaus geht danach
+ * ausschließlich Name, App, Umgebung und Datum (agent/secrets.ts).
+ */
+export async function socketSecretSources(
+  socketPath: string = process.env.DOCKER_SOCKET || DEFAULT_SOCKET_PATH,
+): Promise<SecretSource[]> {
+  const listed = expectOk(
+    await request(socketPath, "GET", "/containers/json?all=true"),
+    "Container auflisten",
+  );
+  const raw = JSON.parse(listed.body) as RawContainer[];
+  const sources: SecretSource[] = [];
+  for (const c of raw) {
+    const project = c.Labels?.["com.docker.compose.project"] ?? "";
+    if (!project) continue;
+    const res = expectOk(
+      await request(socketPath, "GET", `/containers/${encodeURIComponent(c.Id)}/json`),
+      "Container lesen",
+    );
+    const parsed = JSON.parse(res.body) as { Config?: { Env?: string[] } };
+    sources.push({
+      project,
+      container: (c.Names?.[0] ?? c.Id).replace(/^\//, ""),
+      env: parseEnvList(parsed.Config?.Env ?? []),
+    });
+  }
+  return sources;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 import type { HeartbeatView } from "@/lib/heartbeat-service";
 import type { LogAnalysis } from "@/lib/log-analysis";
 import { ContainerOverview } from "./ContainerOverview";
+import { SecretOverview } from "./SecretOverview";
 import { Icon } from "./Icon";
 
 // Zustandsseite (req-032): je überwachter App eine Karte mit Ampel und den
@@ -149,7 +150,7 @@ function HeartbeatLine({ heartbeat }: { heartbeat: HeartbeatView }) {
   );
 }
 
-type ZustandView = "pruefungen" | "container";
+type ZustandView = "pruefungen" | "container" | "geheimnisse";
 
 /** Umschalter zwischen den zwei Ansichten des Zustands-Moduls (req-042). */
 function ViewSwitch({
@@ -162,12 +163,16 @@ function ViewSwitch({
   const OPTIONS: { key: ZustandView; label: string }[] = [
     { key: "pruefungen", label: "Prüfungen" },
     { key: "container", label: "Container-Übersicht" },
+    // req-056: welche Geheimnisse es gibt — Namen, nie Werte.
+    { key: "geheimnisse", label: "Geheimnisse" },
   ];
   return (
     <div
       role="tablist"
       aria-label="Zustands-Ansicht"
-      style={{ display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-2)" }}
+      // Umbrechen statt seitlich schieben: drei Knöpfe passen am iPhone nicht
+      // sicher in eine Zeile (req-056).
+      style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginBottom: "var(--space-2)" }}
     >
       {OPTIONS.map((o) => (
         <button
@@ -267,6 +272,18 @@ export function HealthOverview() {
     },
     [analyzing, load],
   );
+
+  if (view === "geheimnisse") {
+    return (
+      <div
+        data-secrets-scroll
+        style={{ flex: 1, overflowY: "auto", overflowX: "clip", padding: "0 20px 14px" }}
+      >
+        <ViewSwitch view={view} onChange={setView} />
+        <SecretOverview />
+      </div>
+    );
+  }
 
   if (view === "container") {
     return (

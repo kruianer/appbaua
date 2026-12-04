@@ -4,7 +4,7 @@ import { inspectRoute, route } from "./routes";
 // Der Health-Agent ist der einzige Prozess mit dem Docker-Socket (req-032).
 // Was er annimmt und was er abweist, ist damit eine Sicherheitsaussage.
 
-describe("route — genau sechs Aufrufe, sonst nichts", () => {
+describe("route — genau sieben Aufrufe, sonst nichts", () => {
   it("kennt die Container-Liste", () => {
     expect(route("GET", "/containers")).toEqual({ kind: "list" });
   });
@@ -18,6 +18,16 @@ describe("route — genau sechs Aufrufe, sonst nichts", () => {
       id: "abc",
     });
     expect(route("GET", "/containers/abc/stats")).toEqual({ kind: "stats", id: "abc" });
+  });
+
+  it("req-056: kennt die Übersicht der Geheimnisse — nur lesend", () => {
+    expect(route("GET", "/secrets")).toEqual({ kind: "secrets" });
+    expect(route("POST", "/secrets")).toBeNull();
+    expect(route("GET", "/secrets/x")).toBeNull();
+  });
+
+  it("req-056: der lesende Zugang für Worker und Chat kennt sie nicht", () => {
+    expect(inspectRoute("GET", "/secrets")).toBeNull();
   });
 
   it("req-042: die Messwerte werden nur gelesen — POST ist keins", () => {
