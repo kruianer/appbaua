@@ -111,6 +111,32 @@ describe("Übersicht der Geheimnisse (req-056)", () => {
     );
   });
 
+  it("AC6: am iPhone nichts seitlich — lange Namen und Befunde brechen um, keine Tabelle", async () => {
+    const lang = "EIN_SEHR_LANGER_NAME_OHNE_LEERZEICHEN_FUER_EINEN_ZUGANGSSCHLUESSEL_TOKEN";
+    secrets = [
+      {
+        app: "eine-app-mit-sehr-langem-namen-ohne-leerzeichen",
+        env: "dev",
+        name: lang,
+        setAt: "2020-01-01T00:00:00.000Z",
+        exact: false,
+        sharedWith: [{ app: "eine-app-mit-sehr-langem-namen-ohne-leerzeichen", env: "prod", name: lang }],
+      },
+    ];
+    const { container } = render(<SecretOverview now={new Date("2026-12-12T00:00:00.000Z")} />);
+    await screen.findByText(/1 Geheimnisse/);
+    expect(container.querySelector("table")).toBeNull();
+    const row = container.querySelector<HTMLElement>("[data-secret]")!;
+    expect(row.style.flexDirection).toBe("column");
+    expect(row.style.minWidth).toBe("0");
+    for (const sel of ["[data-secret-name]", "[data-secret-origin]", '[data-secret-finding="alt"]', '[data-secret-finding="geteilt"]']) {
+      expect(row.querySelector<HTMLElement>(sel)!.style.overflowWrap).toBe("anywhere");
+    }
+    expect(row.querySelector<HTMLElement>('[data-secret-finding="geteilt"]')!.style.maxWidth).toBe("100%");
+    const group = container.querySelector<HTMLElement>("[data-secret-group]")!;
+    expect(group.firstElementChild instanceof HTMLElement && group.firstElementChild.style.overflowWrap).toBe("anywhere");
+  });
+
   it("ohne Agent sagt die Übersicht, warum sie nichts zeigt", async () => {
     overview = { available: false, reason: "Kein health-agent eingerichtet." };
     render(<SecretOverview />);

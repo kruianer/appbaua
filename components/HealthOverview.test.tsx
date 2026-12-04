@@ -265,6 +265,18 @@ describe("Zustandsseite (req-032)", () => {
     expect(container.querySelector("[data-secrets-scroll]")).not.toBeNull();
   });
 
+  it("AC (req-056): am iPhone rollt die Übersicht der Geheimnisse senkrecht, nicht seitlich", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<HealthOverview />);
+    await user.click(await screen.findByRole("tab", { name: "Geheimnisse" }));
+
+    const scroller = container.querySelector<HTMLElement>("[data-secrets-scroll]")!;
+    expect(scroller.style.overflowY).toBe("auto");
+    expect(scroller.style.overflowX).toBe("clip");
+    // Drei Umschalter passen am iPhone nicht sicher in eine Zeile: sie brechen um.
+    expect(screen.getByRole("tablist", { name: "Zustands-Ansicht" }).style.flexWrap).toBe("wrap");
+  });
+
   it("bricht die Rückfrage ab, ohne etwas anzufassen", async () => {
     const user = userEvent.setup();
     render(<HealthOverview />);

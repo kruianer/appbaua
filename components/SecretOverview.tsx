@@ -8,6 +8,10 @@ import { type SecretEntry, describeSetAt, isOlderThanAYear, secretLabel } from "
 // Wert steht hier nie — die Antwort des Servers enthält keinen. Neu gelesen
 // bei jedem Öffnen der Ansicht: ein gerade gewechseltes Geheimnis steht dann
 // mit seinem neuen Datum da.
+//
+// Am iPhone wird nur senkrecht gerollt: eine Spalte statt einer Tabelle, und
+// jeder Text darf überall umbrechen — Namen wie CLOUDFLARE_TUNNEL_TOKEN haben
+// keine Leerzeichen.
 
 type Overview = { available: true; secrets: SecretEntry[] } | { available: false; reason: string };
 
@@ -115,10 +119,10 @@ export function SecretOverview({ now }: { now?: Date } = {}) {
                 data-secret={`${s.app}|${s.env}|${s.name}`}
                 style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
               >
-                <span style={{ fontWeight: 600, fontFamily: "var(--font-mono, monospace)", fontSize: 13, overflowWrap: "anywhere" }}>
+                <span data-secret-name style={{ fontWeight: 600, fontFamily: "var(--font-mono, monospace)", fontSize: 13, overflowWrap: "anywhere" }}>
                   {s.name}
                 </span>
-                <span style={{ fontSize: 12, color: muted(60) }}>
+                <span data-secret-origin style={{ fontSize: 12, color: muted(60), overflowWrap: "anywhere" }}>
                   App {s.app} · Umgebung {s.env}
                 </span>
                 <span data-secret-set-at style={{ fontSize: 12, color: muted(75) }}>

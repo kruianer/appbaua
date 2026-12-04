@@ -38,7 +38,7 @@ selbst steht dort nie — nur der Name und das Datum.
       Übersicht ansehe, then ist das erkennbar.
 - [x] Given ein Wert wird von dev und prod geteilt, when ich die
       Übersicht ansehe, then ist das als Befund erkennbar.
-- [ ] Given ich sehe die Übersicht auf dem iPhone, when ich sie
+- [x] Given ich sehe die Übersicht auf dem iPhone, when ich sie
       durchgehe, then muss ich nicht seitlich schieben.
 - [x] Given ich habe ein Geheimnis gewechselt, when ich die Übersicht
       erneut öffne, then steht dort das neue Datum.

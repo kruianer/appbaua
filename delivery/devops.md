@@ -127,6 +127,27 @@ in [../watchdog/README.md](../watchdog/README.md). In Kurzform:
 den letzten Herzschlag angenommen hat. Ein gescheiterter Versand steht
 zusätzlich im Verlauf.
 
+## Übersicht der Geheimnisse (req-056)
+
+Unter Zustand → Geheimnisse zeigt appbaua alle Geheimnisse (Namen mit
+TOKEN, SECRET, PASS/PWD, KEY) aller Container mit `-dev`/`-prod` im
+Compose-Projekt: App, Umgebung, wann zuletzt gesetzt, und als Befund
+"älter als ein Jahr" sowie "gleicher Wert wie …" (dev und prod teilen
+einen Wert). Ein Wert steht dort nie.
+
+Woher das Datum kommt: Der health-agent merkt sich je Geheimnis einen
+Abdruck (HMAC mit eigenem Zufallsschlüssel, nicht der Wert) im Volume
+`health-agent-data`. Ändert sich der Abdruck, gilt der Wechsel ab dem
+Entstehen des neu ausgerollten Containers. Beim ersten Sehen kennt er
+den Wechsel nicht — dann gilt das Änderungsdatum der env-Datei (die
+Compose am Container vermerkt; `/home` ist dafür im Agenten nur lesend
+eingehängt), angezeigt als "spätestens am …".
+
+**Ein Geheimnis wechseln bleibt Handarbeit:** neuen Wert in
+`~/<app>-env/dev.env` bzw. `prod.env` eintragen, die Umgebung neu
+ausrollen — beim nächsten Öffnen der Übersicht steht das neue Datum da.
+dev und prod bekommen dabei je einen EIGENEN Wert.
+
 ## Notfall: ausgesperrt (Passkey UND Backup-Codes verloren)
 
 Der Passkey-Schutz (req-023) richtet sich gegen jemanden, der nur die URL
