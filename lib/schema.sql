@@ -68,6 +68,13 @@ ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL 
 -- Default four hours; a row from before simply gets the default.
 ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS run_timeout_minutes INTEGER NOT NULL DEFAULT 240;
 
+-- Added with req-065: the pace of the Business Requirements task — runs per
+-- week and repo (1..50) and how many of them on the same day (1..8), for all
+-- repos together. Before, the quota of 5 per week was fixed in code and never
+-- stored; a row from then simply gets the new defaults 20 and 4.
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS br_weekly_runs INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS br_daily_runs INTEGER NOT NULL DEFAULT 4;
+
 -- Worker run log (req-004). One row per executed step or "nichts zu tun".
 -- status: 'success' | 'error' | 'idle'. repo/task_type null for idle rows.
 -- Retention (>1 year OR >1M rows, oldest first) is enforced on write.

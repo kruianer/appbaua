@@ -38,13 +38,13 @@ bei zehn.
 
 # Acceptance Criteria
 
-- [ ] Given ich öffne die Einstellungen, when ich nach dem Tempo für
+- [x] Given ich öffne die Einstellungen, when ich nach dem Tempo für
       Business Requirements sehe, then kann ich Läufe pro Woche und
       Läufe pro Tag dort ändern.
-- [ ] Given appbaua wurde neu aufgesetzt und ich habe nichts
+- [x] Given appbaua wurde neu aufgesetzt und ich habe nichts
       eingestellt, when ich die Werte ansehe, then stehen dort 20 pro
       Woche und 4 pro Tag.
-- [ ] Given die Werte standen bisher auf 5 pro Woche aus einer früheren
+- [x] Given die Werte standen bisher auf 5 pro Woche aus einer früheren
       Fassung, when ich nach der Umstellung nachsehe, then stehen dort
       20 pro Woche und 4 pro Tag.
 - [ ] Given ich setze 4 Läufe pro Tag und der Task war heute dreimal
@@ -57,17 +57,17 @@ bei zehn.
       zwanzigmal erfolgreich, when der Worker das Repo an die Reihe
       nimmt, then läuft er NICHT und die Bugs und Requirements dieses
       Repos werden unverändert weiter bearbeitet.
-- [ ] Given ich trage 0 oder 51 Läufe pro Woche ein, when ich
+- [x] Given ich trage 0 oder 51 Läufe pro Woche ein, when ich
       speichere, then wird der Wert abgelehnt, der bisherige bleibt
       stehen, und ich sehe einen Hinweis.
-- [ ] Given ich trage 0 oder 9 Läufe pro Tag ein, when ich speichere,
+- [x] Given ich trage 0 oder 9 Läufe pro Tag ein, when ich speichere,
       then wird der Wert abgelehnt und der bisherige bleibt stehen.
-- [ ] Given ich lasse ein Feld leer, when ich speichere, then wird der
+- [x] Given ich lasse ein Feld leer, when ich speichere, then wird der
       Wert abgelehnt und der bisherige bleibt stehen.
 - [ ] Given der Worker hat heute zwei Läufe für Business Requirements
       gemacht, when ich den Verlauf lese, then erkenne ich beide als
       eigene Einträge.
-- [ ] Given ich habe die Werte geändert, when ich appbaua neu starte,
+- [x] Given ich habe die Werte geändert, when ich appbaua neu starte,
       then gelten die geänderten weiter.
 - [ ] Given der Task für Doku, Security, Ideen oder Code-Review war
       heute in einem Repo erfolgreich, when der Worker dieses Repo

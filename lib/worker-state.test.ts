@@ -14,7 +14,15 @@ import {
   MAX_PARALLEL,
   setRunTimeout,
   getRunTimeoutMs,
+  setBusinessRequirementsPace,
 } from "./worker-state";
+import {
+  checkBrDailyRuns,
+  checkBrWeeklyRuns,
+  DEFAULT_BR_PACE,
+  normalizeBrDailyRuns,
+  normalizeBrWeeklyRuns,
+} from "./business-requirements-pace";
 import {
   DEFAULT_RUN_TIMEOUT_MINUTES,
   formatRunTimeout,
@@ -60,9 +68,9 @@ describe("req-061 Obergrenze gleichzeitiger Läufe", () => {
   it("die Obergrenze lässt den Hauptschalter in Ruhe — und umgekehrt", async () => {
     await setWorkerEnabled(false);
     await setMaxParallel(3);
-    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 240 });
+    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 240, brWeeklyRuns: 20, brDailyRuns: 4 });
     await setWorkerEnabled(true);
-    expect(await getWorkerState()).toEqual({ enabled: true, maxParallel: 3, runTimeoutMinutes: 240 });
+    expect(await getWorkerState()).toEqual({ enabled: true, maxParallel: 3, runTimeoutMinutes: 240, brWeeklyRuns: 20, brDailyRuns: 4 });
   });
 
   it("unsinnige Werte werden auf den erlaubten Bereich gebracht", () => {
@@ -129,7 +137,7 @@ describe("req-063 Zeitlimit eines Laufs", () => {
     await setWorkerEnabled(false);
     await setMaxParallel(3);
     await setRunTimeout(90);
-    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 90 });
+    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 90, brWeeklyRuns: 20, brDailyRuns: 4 });
   });
 
   it("formatiert die Grenze lesbar", () => {
@@ -179,5 +187,128 @@ describe("req-063 Zeitlimit übersteht einen Neustart", () => {
       vi.restoreAllMocks();
       await fs.rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// req-065: das Tempo der Business Requirements.
+
+describe("req-065 Tempo der Business Requirements", () => {
+  it("AC2: frisch aufgesetzt gelten 20 pro Woche und 4 pro Tag", async () => {
+    const s = await getWorkerState();
+    expect(s.brWeeklyRuns).toBe(20);
+    expect(s.brDailyRuns).toBe(4);
+    expect(DEFAULT_BR_PACE).toEqual({ weeklyRuns: 20, dailyRuns: 4 });
+  });
+
+  it("übernimmt gültige Werte und lässt den Rest in Ruhe", async () => {
+    await setWorkerEnabled(false);
+    await setRunTimeout(90);
+    const res = await setBusinessRequirementsPace({ weeklyRuns: 50, dailyRuns: "8" });
+    expect(res.error).toBeUndefined();
+    expect(await getWorkerState()).toEqual({
+      enabled: false,
+      maxParallel: 1,
+      runTimeoutMinutes: 90,
+      brWeeklyRuns: 50,
+      brDailyRuns: 8,
+    });
+    await setBusinessRequirementsPace({ weeklyRuns: 1, dailyRuns: 1 });
+    expect((await getWorkerState()).brWeeklyRuns).toBe(1);
+    expect((await getWorkerState()).brDailyRuns).toBe(1);
+  });
+
+  it.each([0, 51, "0", "51", -3, 2.5, "viel"])(
+    "AC7: %s Läufe pro Woche wird abgelehnt, der bisherige bleibt, mit Hinweis",
+    async (value) => {
+      await setBusinessRequirementsPace({ weeklyRuns: 30, dailyRuns: 3 });
+      const res = await setBusinessRequirementsPace({ weeklyRuns: value, dailyRuns: 3 });
+      expect(res.error).toMatch(/Läufe pro Woche/);
+      expect(res.error).toContain("Es bleibt bei 30 pro Woche und 3 pro Tag");
+      expect((await getWorkerState()).brWeeklyRuns).toBe(30);
+    },
+  );
+
+  it.each([0, 9, "0", "9"])(
+    "AC8: %s Läufe pro Tag wird abgelehnt, der bisherige bleibt",
+    async (value) => {
+      await setBusinessRequirementsPace({ weeklyRuns: 30, dailyRuns: 3 });
+      const res = await setBusinessRequirementsPace({ weeklyRuns: 30, dailyRuns: value });
+      expect(res.error).toMatch(/Läufe pro Tag/);
+      expect((await getWorkerState()).brDailyRuns).toBe(3);
+    },
+  );
+
+  it.each([
+    ["Woche", { weeklyRuns: "", dailyRuns: 2 }],
+    ["Tag", { weeklyRuns: 25, dailyRuns: "  " }],
+    ["Woche (null)", { weeklyRuns: null, dailyRuns: 2 }],
+  ])("AC9: leeres Feld (%s) wird abgelehnt — und auch der andere Wert bleibt", async (_n, input) => {
+    await setBusinessRequirementsPace({ weeklyRuns: 30, dailyRuns: 3 });
+    const res = await setBusinessRequirementsPace(input);
+    expect(res.error).toBeTruthy();
+    const s = await getWorkerState();
+    expect(s.brWeeklyRuns).toBe(30);
+    expect(s.brDailyRuns).toBe(3);
+  });
+
+  it("prüft die Grenzen 1..50 und 1..8 ohne Store", () => {
+    expect(checkBrWeeklyRuns(1)).toEqual({ ok: true, runs: 1 });
+    expect(checkBrWeeklyRuns(50)).toEqual({ ok: true, runs: 50 });
+    expect(checkBrWeeklyRuns(51).ok).toBe(false);
+    expect(checkBrDailyRuns(8)).toEqual({ ok: true, runs: 8 });
+    expect(checkBrDailyRuns(9).ok).toBe(false);
+    expect(checkBrDailyRuns(0).ok).toBe(false);
+    expect(normalizeBrWeeklyRuns(undefined)).toBe(20);
+    expect(normalizeBrDailyRuns(99)).toBe(4);
+  });
+});
+
+describe("req-065 Tempo übersteht einen Neustart", () => {
+  it("AC11: der Datei-Store liest die geänderten Werte nach einem Neustart wieder", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "worker-state-"));
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    try {
+      vi.resetModules();
+      const first = await import("./worker-state");
+      first.setWorkerStore(first.createFileWorkerStore());
+      await first.setBusinessRequirementsPace({ weeklyRuns: 35, dailyRuns: 6 });
+
+      vi.resetModules();
+      const second = await import("./worker-state");
+      second.setWorkerStore(second.createFileWorkerStore());
+      const s = await second.getWorkerState();
+      expect(s.brWeeklyRuns).toBe(35);
+      expect(s.brDailyRuns).toBe(6);
+    } finally {
+      vi.restoreAllMocks();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AC3: eine Datei aus der früheren Fassung (Kontingent 5 fest im Code) liest sich als 20 pro Woche und 4 pro Tag", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "worker-state-"));
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    try {
+      await fs.mkdir(path.join(dir, ".data"));
+      await fs.writeFile(
+        path.join(dir, ".data", "worker-state.json"),
+        JSON.stringify({ enabled: true, maxParallel: 1, runTimeoutMinutes: 240 }),
+      );
+      vi.resetModules();
+      const mod = await import("./worker-state");
+      mod.setWorkerStore(mod.createFileWorkerStore());
+      const s = await mod.getWorkerState();
+      expect(s.brWeeklyRuns).toBe(20);
+      expect(s.brDailyRuns).toBe(4);
+    } finally {
+      vi.restoreAllMocks();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AC3: die Datenbank gibt einer Zeile aus der früheren Fassung 20 und 4 als Standard", async () => {
+    const sql = await fs.readFile(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
+    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS br_weekly_runs INTEGER NOT NULL DEFAULT 20;/);
+    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS br_daily_runs INTEGER NOT NULL DEFAULT 4;/);
   });
 });
