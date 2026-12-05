@@ -23,6 +23,16 @@ const RATE_LIMIT_PATTERNS = [
   /\b429\b/,
   /quota (?:exceeded|reached)/i,
   /overloaded/i,
+  // bug-049: "You've hit your 5-hour limit · resets 10:50pm (UTC)" and
+  // "You've hit your weekly limit". bug-011 pinned the word between "your"
+  // and "limit" to "session", but the CLI now names the WINDOW there — a
+  // duration ("5-hour", "weekly") that changes with the plan. So match the
+  // sentence by its frame instead of by that word: "hit ... <anything> limit".
+  // Any future renaming of the window keeps working; what must stay is only
+  // that the message says a limit was hit. A missed limit costs a wrong
+  // "failed" for every package in the queue, which is what req-029 exists to
+  // prevent.
+  /\bhit\b[^.\n]{0,40}\blimit\b/i,
 ];
 
 /** Is this failure text a rate/usage limit? */

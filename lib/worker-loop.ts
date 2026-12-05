@@ -5,6 +5,7 @@ import {
   type TaskType,
 } from "./task-types";
 import { brRunAllowed, startOfDay } from "./business-requirements-pace";
+import { businessRequirementsMayWait } from "./business-requirements-presence";
 import type { RunLogEntry } from "./run-log";
 import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
@@ -163,6 +164,12 @@ export type LoopDeps = {
    * without it a pass only works off what it planned at its start.
    */
   refillTick?: () => Promise<void>;
+  /**
+   * bug-048: Kann in diesem Repo ein Business-Requirements-Dokument liegen?
+   * Gefragt, BEVOR ein Lauf "Business Requirements" beginnt — ohne Dokument
+   * entsteht keiner. Optional: ohne sie beginnt der Lauf wie vor bug-048.
+   */
+  businessRequirementsMayWait?: (repo: Repo) => Promise<boolean>;
 };
 
 const defaultDeps: LoopDeps = {
@@ -188,6 +195,7 @@ const defaultDeps: LoopDeps = {
       // unref: a pending look-ahead must never keep the process alive alone
       setTimeout(r, REFILL_POLL_MS).unref?.();
     }),
+  businessRequirementsMayWait: (repo) => businessRequirementsMayWait(repo.url),
 };
 
 /**
@@ -337,6 +345,16 @@ export async function runOnce(
           );
           const pace = { weeklyRuns: live.brWeeklyRuns, dailyRuns: live.brDailyRuns };
           if (!brRunAllowed(pace, usedThisWeek, usedToday)) {
+            continue;
+          }
+          // bug-048: ohne Dokument im Repo beginnt gar kein Lauf — kein Platz
+          // der gleichzeitigen Läufe, keine Anzeige als laufend, kein Holen
+          // des Repos, keine Zeile im Verlauf. Abgelesen an der Arbeitskopie,
+          // die die Schritte davor gerade aufgefrischt haben.
+          if (
+            deps.businessRequirementsMayWait &&
+            !(await deps.businessRequirementsMayWait(step.repo).catch(() => true))
+          ) {
             continue;
           }
         }

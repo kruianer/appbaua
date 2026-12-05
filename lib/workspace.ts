@@ -91,8 +91,12 @@ export type WorkspaceDeps = {
   sleepImpl?: (ms: number) => Promise<void>;
 };
 
-/** A working copy plus the branch it is sitting on (req-013, req-020). */
-export type PreparedRepo = { dir: string; branch: string };
+/**
+ * A working copy plus the branch it is sitting on (req-013, req-020), and what
+ * an earlier, aborted run had left lying in it and was thrown away before this
+ * one started (bug-047) — empty or absent when there was nothing.
+ */
+export type PreparedRepo = { dir: string; branch: string; discarded?: string[] };
 
 export type PrepareDeps = WorkspaceDeps & {
   /**
@@ -524,7 +528,8 @@ async function syncRepo(
   wait: (ms: number) => Promise<void>,
   root: string = WORK_ROOT,
   withCredentialHelper = false,
-): Promise<{ dir: string; auth: Record<string, string> }> {
+  keepLocalWork = false,
+): Promise<{ dir: string; auth: Record<string, string>; discarded: string[] }> {
   const dir = repoDir(normalizedUrl, root);
   const url = remoteUrl(normalizedUrl);
   const auth = authEnv(token);
@@ -552,6 +557,14 @@ async function syncRepo(
     if (!fetch.ok) throw new Error(`fetch failed: ${redact(fetch.stderr, [token])}`);
   }
 
+  // A run that was cut off mid-work (container restart, deploy) leaves its
+  // edits behind, and the checkout below then refuses to overwrite them — for
+  // every later run of this repo, not just the aborted one (bug-047). So start
+  // from a clean slate, and say what was thrown away. The chat keeps its work
+  // on purpose (bug-040).
+  const discarded =
+    exists && !keepLocalWork ? await discardLeftovers(git, dir) : [];
+
   // Ensure identity so commits succeed in a fresh container.
   await git("git", ["config", "user.email", "worker@appbaua.local"], { cwd: dir });
   await git("git", ["config", "user.name", "appbaua-worker"], { cwd: dir });
@@ -562,7 +575,61 @@ async function syncRepo(
     });
   }
 
-  return { dir, auth };
+  return { dir, auth, discarded };
+}
+
+/**
+ * Throw away whatever uncommitted work lies in the working copy — tracked edits
+ * and untracked files alike — and return the paths that were dropped (bug-047).
+ * Ignored files (node_modules, .env, …) are not leftovers and stay. A clean
+ * working copy costs one `git status` and nothing else.
+ */
+async function discardLeftovers(git: typeof run, dir: string): Promise<string[]> {
+  const status = await git(
+    "git",
+    ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    { cwd: dir },
+  );
+  if (!status.ok) return [];
+  const paths = parsePorcelainZ(status.stdout);
+  if (paths.length === 0) return [];
+  // An interrupted merge would survive a plain reset of the files; drop it too.
+  await git("git", ["merge", "--abort"], { cwd: dir });
+  await git("git", ["reset", "--hard"], { cwd: dir });
+  await git("git", ["clean", "-fd"], { cwd: dir });
+  return paths;
+}
+
+/** Paths out of `git status --porcelain=v1 -z` (a rename names its target). */
+export function parsePorcelainZ(out: string): string[] {
+  const parts = out.split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i];
+    if (entry.length < 4) continue;
+    paths.push(entry.slice(3));
+    // Renames and copies carry their source as the next NUL-separated field.
+    if (entry[0] === "R" || entry[0] === "C") i++;
+  }
+  return paths;
+}
+
+/** How many discarded paths the Verlauf names before it only counts. */
+const DISCARDED_LISTED = 10;
+
+/**
+ * The Verlauf line for what an aborted run had left behind (bug-047), or ""
+ * when nothing was thrown away.
+ */
+export function describeDiscarded(paths: string[]): string {
+  if (paths.length === 0) return "";
+  const shown = paths.slice(0, DISCARDED_LISTED).join(", ");
+  const rest = paths.length - DISCARDED_LISTED;
+  return (
+    "Liegengebliebenes eines abgebrochenen Laufs verworfen: " +
+    shown +
+    (rest > 0 ? ` und ${rest} weitere` : "")
+  );
 }
 
 /**
@@ -686,12 +753,13 @@ export async function prepareRepoOnConvention(
   const git = deps.runImpl ?? run;
   const wait = deps.sleepImpl ?? sleep;
   const read = deps.readFileImpl ?? readRepoFile;
-  const { dir, auth } = await syncRepo(
+  const { dir, auth, discarded } = await syncRepo(
     normalizedUrl,
     token,
     git,
     wait,
     deps.root ?? WORK_ROOT,
+    deps.keepLocalWork === true,
     deps.keepLocalWork === true,
   );
 
@@ -718,7 +786,7 @@ export async function prepareRepoOnConvention(
       }
     }
     await clean();
-    return { dir, branch };
+    return { dir, branch, discarded };
   }
 
   let branch: string;
@@ -740,7 +808,7 @@ export async function prepareRepoOnConvention(
 
   await checkoutTracking(git, dir, branch, token, keep);
   await clean();
-  return { dir, branch };
+  return { dir, branch, discarded };
 }
 
 /**
@@ -817,11 +885,17 @@ export async function defaultBranch(
 export async function prepareRepoOnDevOrDefault(
   normalizedUrl: string,
   token: string,
-  deps: WorkspaceDeps = {},
-): Promise<{ dir: string; branch: string }> {
+  deps: WorkspaceDeps & { root?: string } = {},
+): Promise<PreparedRepo> {
   const git = deps.runImpl ?? run;
   const wait = deps.sleepImpl ?? sleep;
-  const { dir, auth } = await syncRepo(normalizedUrl, token, git, wait);
+  const { dir, auth, discarded } = await syncRepo(
+    normalizedUrl,
+    token,
+    git,
+    wait,
+    deps.root ?? WORK_ROOT,
+  );
 
   const branch = (await remoteHasBranch(git, dir, auth, DEV_BRANCH, wait))
     ? DEV_BRANCH
@@ -834,7 +908,7 @@ export async function prepareRepoOnDevOrDefault(
   // Same reason as in prepareRepo: untracked leftovers of an earlier run must
   // not be swept into this commit (bug-002).
   await git("git", ["clean", "-fd"], { cwd: dir });
-  return { dir, branch };
+  return { dir, branch, discarded };
 }
 
 /**

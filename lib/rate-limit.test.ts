@@ -27,11 +27,39 @@ describe("isRateLimit (req-029)", () => {
     expect(isRateLimit("your limit exceeded")).toBe(true);
   });
 
+  it("recognises the CLI's window-limit wording (bug-049)", () => {
+    // The exact wording seen in prod (05.12., Mitdenka und Landhus): the word
+    // between "your" and "limit" is now the WINDOW, not "session". Seventeen
+    // untouched packages of Mitdenka were parked in failed/ because of this.
+    expect(
+      isRateLimit(
+        "Claude-Lauf fehlgeschlagen: You've hit your 5-hour limit · resets 10:50pm (UTC)",
+      ),
+    ).toBe(true);
+    expect(isRateLimit("You've hit your weekly limit · resets Monday")).toBe(true);
+    // Whatever that window is called next must keep working.
+    expect(isRateLimit("You have hit your daily limit")).toBe(true);
+    expect(isRateLimit("you've hit your 20-hour limit")).toBe(true);
+  });
+
   it("does not fire on an unrelated failure", () => {
     expect(isRateLimit("FAIL lib/foo.test.ts > kaputt")).toBe(false);
     expect(isRateLimit("Repo vorbereiten fehlgeschlagen: no such host")).toBe(false);
     expect(isRateLimit("")).toBe(false);
     expect(isRateLimit(null)).toBe(false);
+  });
+
+  it("does not mistake unrelated sentences that merely contain both words", () => {
+    // "hit ... limit" must not swallow a real failure just because the two
+    // words happen to appear. A sentence boundary or a long gap ends the match.
+    expect(
+      isRateLimit("Der Test hit nicht. Ein limit gibt es in diesem Repo nicht."),
+    ).toBe(false);
+    expect(
+      isRateLimit(
+        "hit the wrong button, then a very long unrelated clause about something else entirely, limit",
+      ),
+    ).toBe(false);
   });
 });
 
@@ -97,5 +125,15 @@ describe("pauseUntilFrom (req-029)", () => {
       NOW,
     );
     expect(until).toBe(Date.UTC(2026, 6, 26, 22, 50, 0));
+  });
+
+  it("pauses until the named reset for the 5-hour-limit message (bug-049)", () => {
+    // Detection and reset time must BOTH work: before the fix the clock was
+    // read correctly while isRateLimit said false, so the pause never happened
+    // and the queue was worked off package by package into failed/.
+    const text =
+      "Claude-Lauf fehlgeschlagen: You've hit your 5-hour limit · resets 10:50pm (UTC)";
+    expect(isRateLimit(text)).toBe(true);
+    expect(pauseUntilFrom(text, NOW)).toBe(Date.UTC(2026, 6, 26, 22, 50, 0));
   });
 });

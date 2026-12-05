@@ -5122,3 +5122,34 @@ describe("executeStep — einmal pro Tag (req-065)", () => {
     expect(prepareRepo).toHaveBeenCalled(); // kein Tages-Skip vor dem Klonen
   });
 });
+
+describe("executeStep — Liegengebliebenes eines abgebrochenen Laufs (bug-047)", () => {
+  it("der Verlauf nennt, was vor dem Lauf verworfen wurde", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          discarded: ["tests/plugins-tidy.test.ts"],
+        })),
+        listReady: folders({ ready: ["bug-001.md"] }),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    expect(d.kind !== "skip" && d.message).toContain(
+      "Liegengebliebenes eines abgebrochenen Laufs verworfen: tests/plugins-tidy.test.ts",
+    );
+  });
+
+  it("ohne Liegengebliebenes bleibt die Meldung wie bisher", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }) }),
+    );
+    expect(d.kind !== "skip" && d.message).not.toContain("Liegengebliebenes");
+  });
+});
