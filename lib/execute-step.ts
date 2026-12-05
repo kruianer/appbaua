@@ -15,6 +15,7 @@ import {
   newMdFiles,
   oldestMd,
   ranTodayForRepo,
+  reportedTodayForRepo,
   readyDir,
   runsOncePerDay,
   sourceFor,
@@ -29,6 +30,7 @@ import {
   listReady,
   moveMd,
   prepareRepoOnConvention,
+  strandedOnDefaultBranch,
   readRepoFile,
   repoPathExists,
   writeRepoFile,
@@ -266,10 +268,25 @@ export const PUSH_FAILED_MESSAGE = "Push fehlgeschlagen";
 export const PHASE_CLAUDE = "Claude-Lauf";
 export const PHASE_FILE_MOVE = "Datei verschieben";
 
+/**
+ * What the Verlauf leads with when a package waits in ready/ on the repo's
+ * default branch only, where the worker never looks (bug-044).
+ */
+export const STRANDED_MESSAGE = "Paket nur auf dem Standard-Branch";
+
 export type ExecuteDeps = {
   /** Clone/fetch and check out the branch the target repo itself names (req-020). */
   prepareRepo: typeof prepareRepoOnConvention;
   listReady: typeof listReady;
+  /**
+   * Packages in ready/ on the default branch the working branch knows nowhere
+   * (bug-044). Null when there are none or the look did not work.
+   */
+  findStranded: (
+    dir: string,
+    branch: string,
+    base: string,
+  ) => Promise<{ branch: string; mds: string[] } | null>;
   runClaude: typeof runClaude;
   /**
    * Das Zeitlimit eines Laufs aus den Einstellungen (req-063), in ms. Einmal
@@ -403,6 +420,7 @@ async function remindOfOldIdeas(
 const defaultDeps = (): ExecuteDeps => ({
   prepareRepo: prepareRepoOnConvention,
   listReady,
+  findStranded: (dir, branch, base) => strandedOnDefaultBranch(dir, branch, base),
   runClaude,
   getRunTimeoutMs,
   commitAndPush,
@@ -555,7 +573,34 @@ async function runStep(
 
     const files = await d.listReady(dir, readyDir(src.base));
     const md = oldestMd(files);
-    if (!md) return { kind: "skip" }; // file-driven + empty => silent skip
+    if (!md) {
+      // bug-044: an empty ready/ here is not the whole story when the operator
+      // put a package into ready/ on the default branch (main) and this branch
+      // (dev) never got it — the worker would stay silent about it forever.
+      // Said once a day per repo × type, so it does not fill the Verlauf
+      // every five minutes. Packages dev already worked off and that only
+      // wait on main for the promotion are not reported.
+      if (src.kind === "file") {
+        const stranded = await d
+          .findStranded(dir, branch, src.base)
+          .catch(() => null);
+        if (
+          stranded &&
+          stranded.mds.length > 0 &&
+          !reportedTodayForRepo(recentLog, repo.name, taskType.label, STRANDED_MESSAGE, d.now())
+        ) {
+          return {
+            kind: "error",
+            message:
+              `${STRANDED_MESSAGE} (${repo.name}): ${stranded.mds.join(", ")} ` +
+              `${stranded.mds.length > 1 ? "liegen" : "liegt"} in ready/ nur auf ${stranded.branch}, nicht auf ${branch} — ` +
+              `der Worker arbeitet auf ${branch} und holt es erst, wenn es dort liegt.`,
+            md: stranded.mds[0],
+          };
+        }
+      }
+      return { kind: "skip" }; // file-driven + empty => silent skip
+    }
 
     // Can this repo be checked at all (req-052)? Asked before the claim, so a
     // missing tool leaves NOTHING behind: no Claude run, no commit, the .md

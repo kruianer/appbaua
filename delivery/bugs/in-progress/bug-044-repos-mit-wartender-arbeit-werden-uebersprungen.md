@@ -47,3 +47,39 @@ nicht lautlos aus seiner Aufmerksamkeit.
 2. Verlauf nach Knipsa / Requirements filtern
 3. Letzter Eintrag ist vom 07.11. — seitdem nur Ideen, Security und
    Code-Review, obwohl das Requirement die ganze Zeit wartet
+
+# Ursache (Analyse 2026-12-05)
+
+Die drei Pakete wurden **nicht** übersehen — der Worker hat sie alle
+abgearbeitet; auf `dev` liegen sie in `done/`:
+
+| Repo | Paket | auf dev abgearbeitet |
+|---|---|---|
+| Uftischa | req-052-probelauf-laeuft-von-selbst.md | 25.09. |
+| LivingGardenKeeper | req-001-auslegung-v1-mechanik.md | 13.10. |
+| Knipsa | req-052-weiteres-geraet-per-qr-code.md | 07.11. (= der "letzte Requirements-Lauf") |
+
+In `ready/` stehen sie nur noch auf `main` (dem Standard-Branch, den
+GitHub zeigt), weil `main` seither nicht befördert wurde. Der Worker
+liest `ready/` auf dem Arbeits-Branch aus der devops.md des Repos (hier
+`dev`). Dort war `ready/` leer, deshalb gab es keinen Versuch und keinen
+Fehler. Der DNS-Ausfall vom 16.11. hat damit nichts zu tun.
+
+Eine echte Lücke steckte trotzdem dahinter: Der Betreiber legt
+Requirements auch direkt auf `main` ab (Knipsa, LivingGardenKeeper).
+Das ging bisher gut, weil `dev` gerade auf `main` stand. Ist `dev`
+voraus, sieht der Worker so ein Paket nie und schreibt dazu nichts.
+
+# Fix
+
+Findet der Bugs- oder Requirements-Schritt `ready/` auf dem
+Arbeits-Branch leer, schaut er in `ready/` des Standard-Branches nach.
+Ein Paket, das der Arbeits-Branch in keinem Ordner kennt (weder ready/
+noch in-progress/, done/, failed/ oder draft/), steht als Fehler im
+Verlauf ("Paket nur auf dem Standard-Branch …"), höchstens einmal pro Tag
+je Repo und Aufgabe. Erledigte Pakete, die auf `main` nur auf die
+Beförderung warten, bleiben still. Ein Fehler bei diesem Nachsehen
+macht den Schritt nie rot.
+
+Angenommen: Das Paket wird **nicht** selbst nach `dev` übernommen. Ob
+ein Paket auf `main` gilt, entscheidet der Betreiber (sicher vor schnell).

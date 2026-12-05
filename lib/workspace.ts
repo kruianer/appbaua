@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { redact } from "./redact";
 import { isTransientNetworkError } from "./network-errors";
 import { DEVOPS_FILE, devBranchFrom } from "./dev-branch";
+import { strandedMds } from "./task-source";
 
 /** What commitAndPush reports when the working copy holds nothing to commit. */
 export const NO_CHANGES_DETAIL = "keine Aenderungen";
@@ -1096,6 +1097,53 @@ export async function listReady(dir: string, readyRel: string): Promise<string[]
     return await fs.readdir(path.join(dir, readyRel));
   } catch {
     return [];
+  }
+}
+
+/**
+ * bug-044: Packages that wait in `<base>/ready/` on the repo's DEFAULT branch
+ * (main) but that the working branch (`branch`, e.g. dev) knows nowhere below
+ * `<base>`. The worker reads ready/ on its working branch only, so such a
+ * package would never be picked up — and without this look, never be
+ * mentioned either.
+ *
+ * Purely local: the step's own fetch has just brought every `origin/*` up to
+ * date, and `origin/HEAD` (set by the clone) names the default branch. Null
+ * when the working branch IS the default branch, or when anything cannot be
+ * read — this is a hint for the Verlauf, never a reason for a step to fail.
+ */
+export async function strandedOnDefaultBranch(
+  dir: string,
+  branch: string,
+  base: string,
+  deps: WorkspaceDeps = {},
+): Promise<{ branch: string; mds: string[] } | null> {
+  const git = deps.runImpl ?? run;
+  try {
+    await fs.stat(path.join(dir, ".git"));
+    const head = await git(
+      "git",
+      ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+      { cwd: dir },
+    );
+    const defaultName = head.stdout.trim().replace(/^origin\//, "");
+    if (!head.ok || !defaultName || defaultName === branch) return null;
+
+    const there = await git(
+      "git",
+      ["ls-tree", "--name-only", `origin/${defaultName}`, "--", `${base}/ready/`],
+      { cwd: dir },
+    );
+    const here = await git("git", ["ls-tree", "-r", "--name-only", "HEAD", "--", base], {
+      cwd: dir,
+    });
+    if (!there.ok || !here.ok) return null;
+
+    const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const mds = strandedMds(lines(there.stdout), lines(here.stdout));
+    return mds.length ? { branch: defaultName, mds } : null;
+  } catch {
+    return null;
   }
 }
 

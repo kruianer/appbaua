@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   PREPARE_FAILED_MESSAGE,
   PUSH_FAILED_MESSAGE,
+  STRANDED_MESSAGE,
   executeStep,
   type ExecuteDeps,
   type StepDecision,
@@ -191,6 +192,8 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     findMissingTools: vi.fn(async (_dir: string, _stack: string | null) => [] as string[]),
     // dev answers by default (req-059); the req-059 tests take it away.
     probeDev: vi.fn(async (_url: string | null) => ({ ok: true }) as const),
+    // Nothing waits on the default branch only by default (bug-044).
+    findStranded: vi.fn(async (_dir: string, _branch: string, _base: string) => null),
     setCurrentMd: vi.fn(async (_md: string | null) => {}),
     setCurrentOutput: vi.fn(async (_text: string | null) => {}),
     ...(() => {
@@ -4867,5 +4870,97 @@ describe("Zeitlimit eines Laufs (req-063)", () => {
       "delivery/bugs/ready/bug-001.md",
       "delivery/bugs/failed/bug-001.md",
     );
+  });
+});
+
+// bug-044: ready/ is read on the worker's branch (dev) only. A package the
+// operator put into ready/ on the default branch (main) that dev does not know
+// at all never got picked up and never got a line in the Verlauf — the
+// standstill looked like "nothing to do". Packages dev already worked off
+// (main only waiting for the promotion) are not that case and stay silent.
+describe("executeStep — package only on the default branch (bug-044)", () => {
+  const strandedReq = vi.fn(async (_dir: string, _branch: string, _base: string) => ({
+    branch: "main",
+    mds: ["req-070-nur-auf-main.md"],
+  }));
+
+  it("an empty ready/ on dev with a package only on main says so in the Verlauf", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const findStranded = vi.fn(strandedReq);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders(), findStranded, runClaude }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(STRANDED_MESSAGE);
+    expect(d.message).toContain("req-070-nur-auf-main.md");
+    expect(d.message).toContain("main");
+    expect(d.message).toContain("dev");
+    expect(d.md).toBe("req-070-nur-auf-main.md");
+    expect(findStranded).toHaveBeenCalledWith(PREPARED.dir, "dev", "delivery/requirements");
+    expect(runClaude).not.toHaveBeenCalled();
+  });
+
+  it("works for bugs too", async () => {
+    const findStranded = vi.fn(strandedReq);
+    const d = await executeStep(repo, bug, [], deps({ listReady: folders(), findStranded }));
+    expect(d.kind).toBe("error");
+    expect(findStranded).toHaveBeenCalledWith(PREPARED.dir, "dev", "delivery/bugs");
+  });
+
+  it("says it once a day, not on every pass", async () => {
+    const recent: RunLogEntry[] = [
+      {
+        id: 1,
+        startedAt: now.toISOString(),
+        endedAt: now.toISOString(),
+        repo: repo.name,
+        taskType: requirement.label,
+        status: "error",
+        message: `${STRANDED_MESSAGE} (${repo.name}): req-070-nur-auf-main.md …`,
+        md: "req-070-nur-auf-main.md",
+      },
+    ];
+    const d = await executeStep(
+      repo,
+      requirement,
+      recent,
+      deps({ listReady: folders(), findStranded: vi.fn(strandedReq) }),
+    );
+    expect(d.kind).toBe("skip");
+  });
+
+  it("stays a silent skip when main holds nothing dev does not know", async () => {
+    const d = await executeStep(repo, requirement, [], deps({ listReady: folders() }));
+    expect(d.kind).toBe("skip");
+  });
+
+  it("a look at main that blows up never turns into an error row", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders(),
+        findStranded: vi.fn(async () => {
+          throw new Error("git kaputt");
+        }),
+      }),
+    );
+    expect(d.kind).toBe("skip");
+  });
+
+  it("does not look at main while dev has work waiting — that comes first", async () => {
+    const findStranded = vi.fn(strandedReq);
+    await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: ["req-001.md"] }), findStranded }),
+    );
+    expect(findStranded).not.toHaveBeenCalled();
   });
 });
