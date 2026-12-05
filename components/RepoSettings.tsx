@@ -182,7 +182,9 @@ export function RepoSettings({
           }
         />
         {/* req-044: wie viele Bugs+Requirements der Worker hier pro Woche
-            höchstens abarbeitet; leer = unbegrenzt. */}
+            höchstens abarbeitet; leer = kein Budget. req-066: was die Zahl
+            bedeutet und was ein leeres Feld bedeutet, steht dabei; der
+            Verbrauch ist eine eigene Angabe darunter. */}
         <SettingRow
           label="Wochenbudget"
           control={
@@ -191,21 +193,43 @@ export function RepoSettings({
               min={1}
               inputMode="numeric"
               aria-label={`${r.name}: Wochenbudget`}
+              aria-describedby={`budget-hint-${r.id}`}
               value={r.weeklyBudget ?? ""}
               onChange={(e) => {
                 const raw = e.target.value;
                 onBudgetChange(raw === "" ? null : Number(raw));
               }}
               onBlur={onBudgetCommit}
-              placeholder="unbegrenzt"
-              style={{ ...fieldStyle, width: 90 }}
+              placeholder="kein Budget"
+              style={{ ...fieldStyle, width: 110 }}
             />
           }
         >
+          <div
+            id={`budget-hint-${r.id}`}
+            data-budget-hint
+            style={{ fontSize: 12, lineHeight: 1.35, color: muted(55) }}
+          >
+            Höchstens so viele Bugs und Requirements pro Woche. Leer = kein
+            Budget, der Worker arbeitet ohne Grenze.
+          </div>
           {r.weeklyBudget != null && (
-            <span style={{ fontSize: 12, color: muted(70) }}>
-              {usage}/{r.weeklyBudget} diese Woche
-            </span>
+            <div
+              data-budget-usage
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "var(--space-3)",
+                marginTop: "var(--space-2)",
+                fontSize: 13,
+                color: muted(80),
+              }}
+            >
+              <span>Diese Woche verbraucht</span>
+              <span>
+                {usage} von {r.weeklyBudget}
+              </span>
+            </div>
           )}
         </SettingRow>
         {/* req-032: überwachen — eigene Bedeutung, unabhängig vom Aktiv-Schalter. */}

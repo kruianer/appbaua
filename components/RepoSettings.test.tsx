@@ -170,3 +170,48 @@ describe("Repo-Einstellungen — Umstellen (req-066)", () => {
     expect(msg.style.borderLeft).not.toContain("var(--color-bad)");
   });
 });
+
+describe("Repo-Einstellungen — Wochenbudget (req-066)", () => {
+  it("AC4: beim Feld steht, dass die Zahl Bugs und Requirements pro Woche begrenzt", () => {
+    const { container } = renderSettings();
+    const input = screen.getByLabelText("appbaua: Wochenbudget");
+    const hint = container.querySelector<HTMLElement>("[data-budget-hint]")!;
+    expect(hint).toHaveTextContent(/Bugs und Requirements pro Woche/);
+    // Die Erklärung steht in der Zeile des Wochenbudgets und gehört zum Feld.
+    expect(input.closest("[data-setting]")).toContainElement(hint);
+    expect(input).toHaveAttribute("aria-describedby", hint.id);
+  });
+
+  it("AC5: ein leeres Feld ist als 'kein Budget' erkennbar", () => {
+    const { container } = renderSettings({ repo: { ...repo, weeklyBudget: null } });
+    const input = screen.getByLabelText("appbaua: Wochenbudget");
+    expect(input).toHaveValue(null);
+    expect(input).toHaveAttribute("placeholder", "kein Budget");
+    expect(container.querySelector("[data-budget-hint]")).toHaveTextContent(
+      /Leer = kein Budget/,
+    );
+  });
+
+  it("AC6: bei Budget 10 und 3 verbrauchten Läufen steht '3 von 10' als eigene Angabe", () => {
+    const { container } = renderSettings({
+      repo: { ...repo, weeklyBudget: 10 },
+      usage: 3,
+    });
+    const usage = container.querySelector<HTMLElement>("[data-budget-usage]")!;
+    expect(usage).toHaveTextContent("Diese Woche verbraucht");
+    expect(within(usage).getByText("3 von 10")).toBeInTheDocument();
+    // Eigene Angabe: nicht in der Zeile von Beschriftung und Feld.
+    const input = screen.getByLabelText("appbaua: Wochenbudget");
+    expect(input.parentElement).not.toContainElement(usage);
+    expect(usage.tagName).toBe("DIV");
+  });
+
+  it("AC7: ohne Wochenbudget steht keine Verbrauchsangabe", () => {
+    const { container } = renderSettings({
+      repo: { ...repo, weeklyBudget: null },
+      usage: 3,
+    });
+    expect(container.querySelector("[data-budget-usage]")).toBeNull();
+    expect(screen.queryByText(/verbraucht/)).not.toBeInTheDocument();
+  });
+});

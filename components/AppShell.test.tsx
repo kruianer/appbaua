@@ -931,7 +931,9 @@ describe("Repo-Zeile — aufklappbar (req-030)", () => {
 
     await user.click(nameToggle(document.body, "r1"));
 
-    expect(screen.getByText("2/3 diese Woche")).toBeInTheDocument();
+    // req-066: als eigene Angabe, "2 von 3".
+    expect(screen.getByText("Diese Woche verbraucht")).toBeInTheDocument();
+    expect(screen.getByText("2 von 3")).toBeInTheDocument();
   });
 
   it("req-044: ohne Budget wird kein Verbrauch angezeigt", async () => {
@@ -939,7 +941,7 @@ describe("Repo-Zeile — aufklappbar (req-030)", () => {
     await openRepos(user);
     await user.click(nameToggle(document.body, "r1"));
 
-    expect(screen.queryByText(/diese Woche/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verbraucht/)).not.toBeInTheDocument();
   });
 
   it("AC: nach ausgelöster Umstellung bleibt der Bereich mit der Ergebnismeldung offen", async () => {

@@ -44,15 +44,15 @@ Zeilen sind.
       Rollen nötig.
 - [x] Given ich klappe auf dem iPad ein Repo auf, when ich es ansehe,
       then stehen zwei Einstellungen nebeneinander.
-- [ ] Given ich sehe das Feld für das Wochenbudget, when ich es ansehe,
+- [x] Given ich sehe das Feld für das Wochenbudget, when ich es ansehe,
       then steht dabei, dass die Zahl Bugs und Requirements pro Woche
       begrenzt.
-- [ ] Given das Feld für das Wochenbudget ist leer, when ich es ansehe,
+- [x] Given das Feld für das Wochenbudget ist leer, when ich es ansehe,
       then erkenne ich, dass dann kein Budget gilt.
-- [ ] Given für ein Repo ist ein Wochenbudget von 10 eingetragen und
+- [x] Given für ein Repo ist ein Wochenbudget von 10 eingetragen und
       3 Läufe sind verbraucht, when ich das Repo aufklappe, then sehe
       ich, dass 3 von 10 verbraucht sind.
-- [ ] Given für ein Repo ist KEIN Wochenbudget eingetragen, when ich
+- [x] Given für ein Repo ist KEIN Wochenbudget eingetragen, when ich
       das Repo aufklappe, then steht dort KEINE Verbrauchsangabe.
 - [x] Given ich klappe ein Repo auf, when ich es ansehe, then ist der
       Knopf zum Umstellen von den Einstellungen räumlich abgesetzt.
