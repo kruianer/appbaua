@@ -44,21 +44,21 @@ Dokument hineinlege.
       appbaua vergleiche, then ist es derselbe Inhalt.
 - [x] Given Knipsa hat eine ältere Fassung der Anleitung, when ich das
       Repo erneut umstelle, then steht dort danach die aktuelle.
-- [ ] Given ich stelle ein Repo um, when ich danach die
+- [x] Given ich stelle ein Repo um, when ich danach die
       Anweisungsdateien der Delivery-Struktur ansehe (etwa die zu
       Deploy, Technik oder Vision), then sind sie unverändert.
-- [ ] Given ein Repo hat noch keine solche Anweisungsdatei, when ich es
+- [x] Given ein Repo hat noch keine solche Anweisungsdatei, when ich es
       umstelle, then entsteht dort KEINE.
 - [ ] Given ich stelle ein Repo um und lege KEIN Dokument in den
       Ordner, when der Worker das Repo danach mehrfach an die Reihe
       nimmt, then entsteht dort KEIN Entwurf und KEIN Fehlereintrag.
-- [ ] Given ich stelle ein Repo um, in dem schon ein
+- [x] Given ich stelle ein Repo um, in dem schon ein
       Business-Requirements-Dokument liegt, when ich danach ins Repo
       sehe, then ist dieses Dokument unverändert vorhanden.
-- [ ] Given ich stelle dasselbe Repo zweimal hintereinander um, when
+- [x] Given ich stelle dasselbe Repo zweimal hintereinander um, when
       ich nach dem zweiten Mal ins Repo sehe, then hat sich gegenüber
       dem ersten Mal nichts geändert.
-- [ ] Given das Umstellen schlägt mitten im Vorgang fehl, when ich ins
+- [x] Given das Umstellen schlägt mitten im Vorgang fehl, when ich ins
       Ziel-Repo sehe, then ist dort NICHTS verändert.
 
 # Constraints
