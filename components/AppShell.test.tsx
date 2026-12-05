@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -985,6 +986,83 @@ describe("Repo-Einstellungen in der App (req-066)", () => {
   it("AC3: am iPad stehen zwei Einstellungen nebeneinander", async () => {
     const { grid } = await openFirstRepo(820);
     await waitFor(() => expect(grid.dataset.columns).toBe("2"));
+  });
+
+  it("AC12: am iPhone ist ein geändertes Wochenbudget nach dem Verlassen des Felds gespeichert", async () => {
+    const { user } = await openFirstRepo(390);
+    const input = screen.getByLabelText("appbaua: Wochenbudget");
+    await user.clear(input);
+    await user.type(input, "7");
+    expect(serverRepos.find((r) => r.id === "r1")?.weeklyBudget).toBeUndefined();
+    await user.tab(); // Feld verlassen
+    await waitFor(() =>
+      expect(serverRepos.find((r) => r.id === "r1")?.weeklyBudget).toBe(7),
+    );
+  });
+
+  it("AC13: am iPhone umgeschaltetes 'überwachen' und 'Selbstauftrag' sind nach dem Neuladen erhalten", async () => {
+    const { user } = await openFirstRepo(390);
+    await user.click(screen.getByRole("switch", { name: "appbaua überwachen" }));
+    await user.click(screen.getByRole("switch", { name: "appbaua Selbstauftrag" }));
+    await waitFor(() => {
+      const r1 = serverRepos.find((r) => r.id === "r1")!;
+      expect(r1.monitored).toBe(true);
+      expect(r1.selfAssign).toBe(true);
+    });
+
+    // Neu laden: die Seite bekommt den Stand frisch vom Server.
+    cleanup();
+    render(
+      <AppShell
+        initialRepos={serverRepos}
+        initialTaskTypes={defaultTaskTypes()}
+        initialWorkerEnabled
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Repos" }));
+    await screen.findByText("github.com/kruianer/appbaua");
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        '[data-repo-row][data-id="r1"] button',
+      )!,
+    );
+    expect(
+      screen.getByRole("switch", { name: "appbaua überwachen" }),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(
+      screen.getByRole("switch", { name: "appbaua Selbstauftrag" }),
+    ).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("AC14: klappe ich ein anderes Repo auf, ist nur noch das zweite offen", async () => {
+    const { user } = await openFirstRepo(820);
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        '[data-repo-row][data-id="r2"] button',
+      )!,
+    );
+    const open = document.querySelectorAll("[data-repo-settings]");
+    expect(open).toHaveLength(1);
+    expect(
+      document.querySelector('[data-repo-row][data-id="r2"]'),
+    ).toContainElement(open[0] as HTMLElement);
+  });
+
+  it("AC15: ohne aufgeklapptes Repo sieht die Liste aus wie bisher", async () => {
+    setWindowWidth(390);
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(screen.getByRole("button", { name: "Repos" }));
+    await screen.findByText("github.com/kruianer/appbaua");
+    expect(document.querySelector("[data-repo-settings]")).toBeNull();
+    for (const row of document.querySelectorAll<HTMLElement>("[data-repo-row]")) {
+      // Griff, Nummer, Name/URL, Aktiv-Schalter, Entfernen — nichts dazu.
+      expect(row.children).toHaveLength(5);
+      expect(row.style.display).toBe("flex");
+      expect(row.style.alignItems).toBe("center");
+      expect(within(row).getAllByRole("switch")).toHaveLength(1);
+      expect(within(row).getByRole("button", { name: /entfernen$/ })).toBeInTheDocument();
+    }
   });
 
   it("AC8/AC9: nach dem Umstellen steht die Meldung unter dem Knopf, abgesetzt von den Einstellungen", async () => {

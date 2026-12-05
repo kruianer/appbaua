@@ -65,14 +65,14 @@ Zeilen sind.
 - [x] Given das Umstellen ist fehlgeschlagen, when ich die Meldung
       lese, then erkenne ich an ihrer Darstellung, dass es ein Fehler
       war.
-- [ ] Given ich ändere auf dem iPhone das Wochenbudget, when ich das
+- [x] Given ich ändere auf dem iPhone das Wochenbudget, when ich das
       Feld verlasse, then ist der Wert gespeichert.
-- [ ] Given ich schalte auf dem iPhone "überwachen" oder
+- [x] Given ich schalte auf dem iPhone "überwachen" oder
       "Selbstauftrag" um, when ich die Seite neu lade, then ist die
       Änderung erhalten.
-- [ ] Given ein Repo ist aufgeklappt, when ich ein anderes aufklappe,
+- [x] Given ein Repo ist aufgeklappt, when ich ein anderes aufklappe,
       then ist nur noch das zweite offen.
-- [ ] Given ich sehe die Liste der Repos, when kein Repo aufgeklappt
+- [x] Given ich sehe die Liste der Repos, when kein Repo aufgeklappt
       ist, then sieht sie aus wie bisher.
 
 # Constraints
