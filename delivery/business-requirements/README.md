@@ -37,11 +37,13 @@ deines — der Worker liest es nur.
 
 ## Was dann passiert
 
-- Pro Lauf (höchstens einmal am Tag, höchstens 5 Läufe pro Woche und
-  Repo) nimmt der Worker die nächsten 10 noch offenen Business
+- Pro Lauf nimmt der Worker die nächsten 10 noch offenen Business
   Requirements und schreibt für jedes einen Entwurf nach
   `delivery/requirements/draft/`. Dort wartet er auf deine Freigabe:
   Erst wenn du ihn nach `ready/` schiebst, wird er umgesetzt.
+- Wie viele Läufe es pro Woche und Repo gibt und wie viele davon am
+  selben Tag, stellst du in appbaua unter Einstellungen → "Tempo der
+  Business Requirements" ein (Standard: 20 pro Woche, 4 pro Tag).
 - Was der Worker annehmen musste, steht im Entwurf unter "# Annahmen".
 - Woher ein Entwurf stammt, steht in seinem Frontmatter
   (`business_requirements_dokument`, `business_requirement`) und unter

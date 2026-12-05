@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getWorkerState,
+  setBusinessRequirementsPace,
   setMaxParallel,
   setRunTimeout,
   setWorkerEnabled,
@@ -19,12 +20,27 @@ export async function GET() {
  *
  * A senseless time limit is rejected with 400: nothing is stored, and `error`
  * says why and which value still applies.
+ *
+ * req-065: `brWeeklyRuns` / `brDailyRuns` set the pace of the Business
+ * Requirements task. A senseless value (empty, 0, out of bounds) is rejected
+ * the same way — 400, nothing stored, `error` names the values that still apply.
  */
 export async function PUT(request: Request) {
   const body = await request.json().catch(() => ({}));
   const has = (key: string) => !!body && typeof body === "object" && key in body;
   const hasLimit = has("maxParallel");
   const hasTimeout = has("runTimeoutMinutes");
+  const hasBrWeekly = has("brWeeklyRuns");
+  const hasBrDaily = has("brDailyRuns");
+  if (hasBrWeekly || hasBrDaily) {
+    const pace: { weeklyRuns?: unknown; dailyRuns?: unknown } = {};
+    if (hasBrWeekly) pace.weeklyRuns = body.brWeeklyRuns;
+    if (hasBrDaily) pace.dailyRuns = body.brDailyRuns;
+    const res = await setBusinessRequirementsPace(pace);
+    if (res.error) {
+      return NextResponse.json({ state: res.state, error: res.error }, { status: 400 });
+    }
+  }
   if (hasTimeout) {
     const res = await setRunTimeout(body.runTimeoutMinutes);
     if (res.error) {
@@ -33,7 +49,7 @@ export async function PUT(request: Request) {
   }
   let state = await getWorkerState();
   if (hasLimit) state = await setMaxParallel(body.maxParallel);
-  if ((!hasLimit && !hasTimeout) || has("enabled")) {
+  if ((!hasLimit && !hasTimeout && !hasBrWeekly && !hasBrDaily) || has("enabled")) {
     state = await setWorkerEnabled(!!body.enabled);
   }
   return NextResponse.json({ state });

@@ -36,12 +36,13 @@ import type { RunLogEntry } from "./run-log";
 // for approval like a hand-written one; the idea itself goes on to done/. It
 // never touches app code. See idea-release.ts for what the step decides.
 
-// req-060 adds the ninth shape, "business-requirements": once per repo and
-// calendar day like the idea type, fed by the operator's documents in
+// req-060 adds the ninth shape, "business-requirements": originally once per
+// repo and calendar day like the idea type (req-065 lifts that: its pace is
+// set in the Einstellungen, runs per week and per day), fed by the operator's documents in
 // delivery/business-requirements/. Each run turns the next ten open Business
 // Requirements into drafts in delivery/requirements/draft/; which ones are open
 // is read off the drafts themselves. It never touches app code, and it has a
-// weekly quota of its own (see business-requirements.ts and worker-loop.ts).
+// pace of its own (see business-requirements-pace.ts and worker-loop.ts).
 
 export type TaskKind =
   | "file"
@@ -140,6 +141,12 @@ export function sourceFor(taskId: string): TaskTypeSource {
  * way "file" is.
  */
 export function runsOncePerDay(src: TaskTypeSource): boolean {
+  // req-065: Business Requirements has its own, adjustable pace (runs per week
+  // AND per day, checked in worker-loop.ts) — the once-a-day rule would cap it
+  // at one run no matter what the operator set. Every other non-queue type
+  // keeps it: Doku, Security, Ideen, Code-Review check a state that does not
+  // change several times a day.
+  if (src.kind === "business-requirements") return false;
   return !isQueueDriven(src.kind);
 }
 
@@ -209,5 +216,44 @@ export function ranTodayForRepo(
     if (e.repo !== repoName || e.taskType !== taskLabel) return false;
     const t = new Date(e.startedAt);
     return t.getFullYear() === y && t.getMonth() === m && t.getDate() === d;
+  });
+}
+
+/**
+ * bug-044: Which .md files from the default branch's ready/ the working branch
+ * knows NOWHERE. `defaultReady` are the names in ready/ on the default branch
+ * (main), `knownHere` every path below the same base on the working branch
+ * (dev) — ready/, in-progress/, done/, failed/, draft/ alike. A package dev
+ * already worked off only waits on main for the promotion and is no case; only
+ * one dev has never seen is stranded. Sorted, for a stable message.
+ */
+export function strandedMds(defaultReady: string[], knownHere: string[]): string[] {
+  const known = new Set(knownHere.map((p) => p.split("/").pop() ?? p));
+  return sortedMds(defaultReady.map((p) => p.split("/").pop() ?? p)).filter(
+    (name) => !known.has(name),
+  );
+}
+
+/**
+ * bug-044: Did this repo × task type already get a row starting with `prefix`
+ * today? Keeps a note that stays true across passes (a package only on main)
+ * to once a day instead of one row every five minutes.
+ */
+export function reportedTodayForRepo(
+  entries: RunLogEntry[],
+  repoName: string,
+  taskLabel: string,
+  prefix: string,
+  now: Date,
+): boolean {
+  return entries.some((e) => {
+    if (e.repo !== repoName || e.taskType !== taskLabel) return false;
+    if (!e.message.startsWith(prefix)) return false;
+    const t = new Date(e.startedAt);
+    return (
+      t.getFullYear() === now.getFullYear() &&
+      t.getMonth() === now.getMonth() &&
+      t.getDate() === now.getDate()
+    );
   });
 }

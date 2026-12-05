@@ -12,6 +12,7 @@ import {
   normalizeMaxParallel,
 } from "./worker-state";
 import { normalizeRunTimeout } from "./run-timeout";
+import { normalizeBrDailyRuns, normalizeBrWeeklyRuns } from "./business-requirements-pace";
 import {
   type NewRunLogEntry,
   type RunLogEntry,
@@ -249,26 +250,38 @@ export function createPgWorkerStore(): WorkerStateStore {
         enabled: boolean;
         max_parallel: number | null;
         run_timeout_minutes: number | null;
+        br_weekly_runs: number | null;
+        br_daily_runs: number | null;
       }>(
-        "SELECT enabled, max_parallel, run_timeout_minutes FROM worker_state WHERE id = 'worker'",
+        "SELECT enabled, max_parallel, run_timeout_minutes, br_weekly_runs, br_daily_runs FROM worker_state WHERE id = 'worker'",
       );
       if (res.rows.length === 0) return { ...DEFAULT_WORKER_STATE }; // default on
       return {
         enabled: res.rows[0].enabled,
         maxParallel: normalizeMaxParallel(res.rows[0].max_parallel),
         runTimeoutMinutes: normalizeRunTimeout(res.rows[0].run_timeout_minutes),
+        brWeeklyRuns: normalizeBrWeeklyRuns(res.rows[0].br_weekly_runs),
+        brDailyRuns: normalizeBrDailyRuns(res.rows[0].br_daily_runs),
       };
     },
     async set(state: WorkerState): Promise<WorkerState> {
       await ensureSchema();
       await getPool().query(
-        `INSERT INTO worker_state (id, enabled, max_parallel, run_timeout_minutes)
-         VALUES ('worker', $1, $2, $3)
+        `INSERT INTO worker_state (id, enabled, max_parallel, run_timeout_minutes, br_weekly_runs, br_daily_runs)
+         VALUES ('worker', $1, $2, $3, $4, $5)
          ON CONFLICT (id) DO UPDATE SET
            enabled = EXCLUDED.enabled,
            max_parallel = EXCLUDED.max_parallel,
-           run_timeout_minutes = EXCLUDED.run_timeout_minutes`,
-        [state.enabled, state.maxParallel, state.runTimeoutMinutes],
+           run_timeout_minutes = EXCLUDED.run_timeout_minutes,
+           br_weekly_runs = EXCLUDED.br_weekly_runs,
+           br_daily_runs = EXCLUDED.br_daily_runs`,
+        [
+          state.enabled,
+          state.maxParallel,
+          state.runTimeoutMinutes,
+          state.brWeeklyRuns,
+          state.brDailyRuns,
+        ],
       );
       return state;
     },

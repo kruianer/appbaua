@@ -40,14 +40,8 @@ export const ALREADY_BUILT_DIR = `${BUSINESS_REQUIREMENTS_DIR}/schon-gebaut`;
 /** Wie viele BRs ein Lauf höchstens bearbeitet (Constraint: 10). */
 export const BUSINESS_REQUIREMENTS_PER_RUN = 10;
 
-/**
- * Wie viele erfolgreiche Läufe dieser Task je Repo und Woche hat — sein eigenes
- * Wochenkontingent, getrennt vom Wochenbudget für Bugs und Requirements
- * (req-044). Zusammen mit "höchstens einmal am Tag" heißt das: höchstens 50
- * Entwürfe pro Woche und Repo; ein Dokument mit 208 BRs ist in gut vier Wochen
- * durch, ohne an einem einzigen Tag die übrigen Repos zu verdrängen.
- */
-export const BUSINESS_REQUIREMENTS_WEEKLY_RUNS = 5;
+// Wie viele Läufe dieser Task je Repo und Woche bzw. Tag bekommt, steht seit
+// req-065 in den Einstellungen (business-requirements-pace.ts) — nicht mehr hier.
 
 /** Die Frontmatter-Felder, an denen ein Entwurf seine Herkunft trägt (AC3). */
 export const BR_KEY_FIELD = "business_requirement";

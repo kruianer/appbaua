@@ -181,7 +181,8 @@ describe("Repo-Verwaltung — Auf appbaua umstellen (req-012)", () => {
 
     await user.click(rolloutButton("leer-repo"));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
+    // req-066 AC11: ein Fehler meldet sich als Fehler (alert), nicht als status.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Umstellung fehlgeschlagen",
     );
     expect(screen.queryByText("Wird umgestellt …")).not.toBeInTheDocument();

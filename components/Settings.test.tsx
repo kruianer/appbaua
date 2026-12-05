@@ -244,6 +244,16 @@ describe("Einstellungen — Zeitlimit eines Laufs", () => {
     render(<Settings />);
     expect(screen.getByText("Zeitlimit eines Laufs")).toBeInTheDocument();
     expect(screen.getByLabelText("Zeitlimit")).not.toBeDisabled();
-    expect(screen.getByRole("button", { name: "Speichern" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Speichern" }).length).toBeGreaterThan(0);
+  });
+});
+
+// req-065 AC1: das Tempo der Business Requirements steht in den Einstellungen.
+describe("Einstellungen — Tempo der Business Requirements", () => {
+  it("zeigt Läufe pro Woche und Läufe pro Tag als änderbare Felder", async () => {
+    render(<Settings />);
+    expect(screen.getByText("Tempo der Business Requirements")).toBeInTheDocument();
+    expect(screen.getByLabelText("Läufe pro Woche")).not.toBeDisabled();
+    expect(screen.getByLabelText("Läufe pro Tag")).not.toBeDisabled();
   });
 });

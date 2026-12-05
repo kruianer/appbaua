@@ -12,6 +12,14 @@ import {
   formatRunTimeout,
   normalizeRunTimeout,
 } from "./run-timeout";
+import {
+  checkBrDailyRuns,
+  checkBrWeeklyRuns,
+  DEFAULT_BR_DAILY_RUNS,
+  DEFAULT_BR_WEEKLY_RUNS,
+  normalizeBrDailyRuns,
+  normalizeBrWeeklyRuns,
+} from "./business-requirements-pace";
 
 export {
   DEFAULT_MAX_PARALLEL,
@@ -33,12 +41,21 @@ export type WorkerState = {
    * für alle Repos gemeinsam und für den Chat. Standard vier Stunden.
    */
   runTimeoutMinutes: number;
+  /**
+   * Tempo des Task-Typs "Business Requirements" (req-065): Läufe pro Woche und
+   * Repo, und wie viele davon am selben Tag stattfinden dürfen — für alle
+   * Repos gemeinsam. Standard 20 pro Woche, 4 pro Tag.
+   */
+  brWeeklyRuns: number;
+  brDailyRuns: number;
 };
 
 export const DEFAULT_WORKER_STATE: WorkerState = {
   enabled: true,
   maxParallel: DEFAULT_MAX_PARALLEL,
   runTimeoutMinutes: DEFAULT_RUN_TIMEOUT_MINUTES,
+  brWeeklyRuns: DEFAULT_BR_WEEKLY_RUNS,
+  brDailyRuns: DEFAULT_BR_DAILY_RUNS,
 };
 
 export interface WorkerStateStore {
@@ -59,6 +76,8 @@ export function createFileWorkerStore(): WorkerStateStore {
           enabled: parsed.enabled !== false,
           maxParallel: normalizeMaxParallel(parsed.maxParallel),
           runTimeoutMinutes: normalizeRunTimeout(parsed.runTimeoutMinutes),
+          brWeeklyRuns: normalizeBrWeeklyRuns(parsed.brWeeklyRuns),
+          brDailyRuns: normalizeBrDailyRuns(parsed.brDailyRuns),
         };
       } catch {
         return { ...DEFAULT_WORKER_STATE }; // default: worker on
@@ -151,4 +170,38 @@ export async function getRunTimeoutMs(): Promise<number> {
     // Ein nicht lesbarer Store darf keinen Lauf verhindern.
     return DEFAULT_RUN_TIMEOUT_MINUTES * 60_000;
   }
+}
+
+/**
+ * Setzt das Tempo der Business Requirements (req-065). Nur die genannten
+ * Felder werden angefasst. Ist auch nur einer der Werte unsinnig (leer, keine
+ * ganze Zahl, außerhalb der Grenzen), wird NICHTS gespeichert — der bisherige
+ * Stand bleibt, und `error` sagt warum samt dem, was weiter gilt.
+ */
+export async function setBusinessRequirementsPace(input: {
+  weeklyRuns?: unknown;
+  dailyRuns?: unknown;
+}): Promise<{ state: WorkerState; error?: string }> {
+  const current = await getWorkerStore().get();
+  const next = { ...current };
+  const errors: string[] = [];
+  if ("weeklyRuns" in input) {
+    const check = checkBrWeeklyRuns(input.weeklyRuns);
+    if (check.ok) next.brWeeklyRuns = check.runs;
+    else errors.push(check.error);
+  }
+  if ("dailyRuns" in input) {
+    const check = checkBrDailyRuns(input.dailyRuns);
+    if (check.ok) next.brDailyRuns = check.runs;
+    else errors.push(check.error);
+  }
+  if (errors.length) {
+    return {
+      state: current,
+      error:
+        `${errors.join(" ")} Es bleibt bei ${current.brWeeklyRuns} pro Woche ` +
+        `und ${current.brDailyRuns} pro Tag.`,
+    };
+  }
+  return { state: await getWorkerStore().set(next) };
 }

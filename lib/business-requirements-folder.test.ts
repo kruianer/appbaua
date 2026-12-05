@@ -10,7 +10,8 @@ import {
 // req-060 AC14: der Ordner für Business-Requirements-Dokumente gehört zur
 // Delivery-Struktur — und es steht beschrieben, wie ein Dokument hineinkommt.
 // Weil der appbaua-Standard die Ordner von delivery/ ausrollt (req-012),
-// bekommt ihn auch jedes umgestellte Repo.
+// bekommt ihn auch jedes umgestellte Repo — und seit req-064 auch diese
+// README als Anleitung darin (BR_GUIDE in appbaua-standard.ts).
 
 const root = path.resolve(__dirname, "..");
 const readme = path.join(root, BUSINESS_REQUIREMENTS_DIR, "README.md");
