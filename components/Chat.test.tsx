@@ -1073,7 +1073,10 @@ describe("Kein seitliches Rollen (bug-042)", () => {
       const messageEl = bubble.parentElement as HTMLElement;
       expect(messageEl.style.minWidth).toBe("0");
     }
-  });
+    // Den langen Pfad Zeichen für Zeichen zu tippen dauert unter der vollen
+    // Suite länger als die üblichen 5 s — der Test ist nicht langsam, die
+    // Maschine ist es (bug-046 sah ihn dadurch sporadisch rot).
+  }, 20_000);
 
   it("die Schritte brechen lange Inhalte ebenfalls um", async () => {
     const user = userEvent.setup();

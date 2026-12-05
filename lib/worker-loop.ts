@@ -57,6 +57,14 @@ function seenFor(decision: { diagnostics?: string[] }): string[] | null {
 export const EMPTY_PAUSE_MS = 5 * 60_000;
 
 /**
+ * bug-046: how often a pass that still has runs going looks again whether a
+ * repo got work in the meantime, as long as a slot is free. Same cadence as
+ * the pause after an empty pass — a busy worker should not react more slowly
+ * to new work than an idle one, but neither ask GitHub more often.
+ */
+export const REFILL_POLL_MS = EMPTY_PAUSE_MS;
+
+/**
  * How long one slice of a pause sleeps before the loop looks up again whether
  * the pause still stands (bug-022). Short enough that ending a pause by hand
  * takes effect right away, long enough not to poll the store all day.
@@ -149,6 +157,12 @@ export type LoopDeps = {
    * (req-061). Optional: without it the pause shows once the pass has ended.
    */
   announcePause?: (iso: string, reason: string) => Promise<void>;
+  /**
+   * bug-046: resolves when a pass with runs still going and a free slot
+   * should look again for repos that got work in the meantime. Optional:
+   * without it a pass only works off what it planned at its start.
+   */
+  refillTick?: () => Promise<void>;
 };
 
 const defaultDeps: LoopDeps = {
@@ -169,6 +183,11 @@ const defaultDeps: LoopDeps = {
   getPauseUntil: async () => (await getWorkerStatusStore().get()).pauseUntil,
   isEnabled: async () => (await getWorkerState()).enabled,
   announcePause,
+  refillTick: () =>
+    new Promise((r) => {
+      // unref: a pending look-ahead must never keep the process alive alone
+      setTimeout(r, REFILL_POLL_MS).unref?.();
+    }),
 };
 
 /**
@@ -427,9 +446,21 @@ export async function runOnce(
   // order decides who gets a free slot; when a run ends, the next repo in line
   // moves up. The limit and the main switch are re-read before every new run,
   // so changing either takes effect on the next free slot.
+  //
+  // bug-046: the plan made at the start of the pass is not the last word. A
+  // repo that gets work while long runs are going (a req pushed to ready/
+  // after its own check came up empty) used to wait for the WHOLE pass to end
+  // — up to an hour. While a slot is free and runs are still going, the pass
+  // now looks again every REFILL_POLL_MS: it plans afresh and hands the free
+  // slots to the repos without a run, in repo order. Budgets, pace and
+  // due-ness are checked inside runRepo as for any other run.
   const pending = groupByRepo(steps);
   const running = new Set<Promise<void>>();
+  /** Repo ids with a run in progress — never a second one beside it. */
+  const busy = new Set<string>();
+  let refill: Promise<"refill"> | null = null;
   while (pending.length > 0 || running.size > 0) {
+    let free = false;
     while (pending.length > 0 && !halted) {
       const live = await getWorkerState();
       if (!live.enabled) {
@@ -438,11 +469,34 @@ export async function runOnce(
       }
       if (running.size >= live.maxParallel) break;
       const group = pending.shift() as PlannedStep[];
-      const run: Promise<void> = runRepo(group).finally(() => running.delete(run));
+      const repoId = group[0].repo.id;
+      if (busy.has(repoId)) continue;
+      busy.add(repoId);
+      const run: Promise<void> = runRepo(group).finally(() => {
+        running.delete(run);
+        busy.delete(repoId);
+      });
       running.add(run);
     }
     if (running.size === 0) break;
-    await Promise.race(running);
+    if (pending.length === 0 && !halted && deps.refillTick) {
+      const live = await getWorkerState();
+      free = live.enabled && running.size < live.maxParallel;
+    }
+    if (free && refill === null) {
+      refill = deps.refillTick!().then(() => "refill" as const);
+    }
+    const woke = await Promise.race<unknown>(refill ? [...running, refill] : [...running]);
+    if (woke !== "refill") continue;
+    refill = null;
+    if (halted) continue;
+    const live = await getWorkerState();
+    if (!live.enabled || running.size >= live.maxParallel) continue;
+    const fresh = planRun(await listRepos(), await listTaskTypes(), deps.now());
+    pending.push(...groupByRepo(fresh).filter((g) => !busy.has(g[0].repo.id)));
+    await deps.updatePreview().catch(() => {
+      /* best-effort, as at the start of the pass */
+    });
   }
   await deps.clearRunningStep(); // no step running after the pass
   if (failure !== null) throw failure;
