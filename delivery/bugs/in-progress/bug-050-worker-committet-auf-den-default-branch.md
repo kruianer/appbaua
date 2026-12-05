@@ -55,3 +55,26 @@ nicht entstanden.
 1. Repo ohne `dev`-Branch in die Repo-Liste nehmen.
 2. Business-Requirements-Lauf starten.
 3. Reflog der Arbeitskopie ansehen und mit dem Verlauf vergleichen.
+
+# Umsetzung
+
+- Fehlt `dev` und nennt die `delivery/devops.md` keinen Arbeits-Branch,
+  beginnt der Lauf nicht. Der Verlauf meldet einmal am Tag je Repo „Kein
+  Arbeits-Branch“ samt Abhilfe. `dev` wird dabei NICHT angelegt: Ein Repo,
+  das keinen will, soll keinen bekommen (req-013). Der Chat darf weiterhin
+  auf dem Default-Branch sitzen.
+- Der Reflog zeigte den Verlust auch auf `dev` (22:53–22:57 UTC: drei
+  Entwürfe committet, dann „Reset to origin/dev“). Deshalb setzt die
+  Vorbereitung eines Laufs ungepushte Commits nicht mehr weg. Sie werden
+  auf den Server-Stand gesetzt und nachgeschoben. Passen sie nicht mehr,
+  landen sie auf einem eigenen Branch `worker-gesichert/<branch>-<Zeit>`.
+- Ein Branch, den der Server noch nicht hat, zählt beim Push nicht mehr als
+  „nichts zu pushen“.
+- Ein Business-Requirements-Lauf, der nicht pushen konnte, meldet seine
+  Entwürfe als „NICHT auf dem Server“, nicht als „warten auf Freigabe“.
+
+Beobachtet beim Abarbeiten: Während dieser Lauf in der appbaua-Arbeitskopie
+arbeitete, hat ein weiterer Durchgang dieselbe Kopie vorbereitet
+(`reset --hard`/`clean` um 23:45:57 UTC) und die noch nicht committeten
+Änderungen verworfen. Zwei Läufe teilen sich also eine Arbeitskopie. Das ist
+ein eigener Bug, er ist hier nicht behoben.

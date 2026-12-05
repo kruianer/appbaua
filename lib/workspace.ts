@@ -96,7 +96,37 @@ export type WorkspaceDeps = {
  * an earlier, aborted run had left lying in it and was thrown away before this
  * one started (bug-047) — empty or absent when there was nothing.
  */
-export type PreparedRepo = { dir: string; branch: string; discarded?: string[] };
+export type PreparedRepo = {
+  dir: string;
+  branch: string;
+  discarded?: string[];
+  /**
+   * What happened to commits an earlier run had made but never got onto the
+   * server (bug-050) — pushed now, kept for the next push, or parked on a
+   * branch of their own. Empty or absent when there were none.
+   */
+  rescued?: Rescued[];
+};
+
+/** One Verlauf note about rescued commits (bug-050): what happened, and whether they are on the server now. */
+export type Rescued = { message: string; onServer: boolean };
+
+/**
+ * Thrown when a target repo has no branch the worker may work on (bug-050): no
+ * `dev` on the server, and the repo's devops.md does not name one. Falling back
+ * to the default branch is exactly what cost Landhus eleven drafts — so the
+ * step does not start, and the Verlauf says what is missing.
+ */
+export class NoWorkBranchError extends Error {
+  constructor(readonly defaultBranch: string | null) {
+    super(
+      "Branch `dev` gibt es auf dem Server nicht, und delivery/devops.md nennt keinen Arbeits-Branch" +
+        (defaultBranch ? ` — der Worker arbeitet nicht auf dem Default-Branch \`${defaultBranch}\`` : "") +
+        `. Abhilfe: Branch \`dev\` anlegen oder ihn in delivery/devops.md unter "## Environments" nennen.`,
+    );
+    this.name = "NoWorkBranchError";
+  }
+}
 
 export type PrepareDeps = WorkspaceDeps & {
   /**
@@ -122,6 +152,8 @@ export type PrepareDeps = WorkspaceDeps & {
    * existing caller is unaffected.
    */
   root?: string;
+  /** The clock that names a branch rescued commits are parked on (bug-050). */
+  now?: () => Date;
 };
 
 // bug-023: Ein Aufruf nimmt seinen GANZEN Prozessbaum mit, nicht nur sein
@@ -670,11 +702,12 @@ async function checkoutTracking(
   branch: string,
   token: string,
   keepLocalWork = false,
-): Promise<void> {
+  now: () => Date = () => new Date(),
+): Promise<Rescued[]> {
   if (keepLocalWork) {
     // Already on the branch: touch nothing. Otherwise switch to the existing
     // local branch (keeping its unpushed commits) or create it from the remote.
-    if ((await currentBranch(git, dir)) === branch) return;
+    if ((await currentBranch(git, dir)) === branch) return [];
     const local = await git(
       "git",
       ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
@@ -690,8 +723,13 @@ async function checkoutTracking(
     if (!sw.ok) {
       throw new Error(`checkout ${branch} failed: ${redact(sw.stderr, [token])}`);
     }
-    return;
+    return [];
   }
+  // Commits an earlier run made but never got onto the server must not be
+  // reset away (bug-050): that is how Landhus lost eleven drafts while the
+  // Verlauf listed them as written.
+  const rescue = await rescueUnpushed(git, dir, branch, token, now);
+  if (rescue.onBranch) return rescue.notes;
   const co = await git("git", ["checkout", "-B", branch, `origin/${branch}`], {
     cwd: dir,
   });
@@ -699,6 +737,88 @@ async function checkoutTracking(
     throw new Error(`checkout ${branch} failed: ${redact(co.stderr, [token])}`);
   }
   await git("git", ["reset", "--hard", `origin/${branch}`], { cwd: dir });
+  return rescue.notes;
+}
+
+/** Prefix of the branch unpushed commits are parked on when they no longer fit (bug-050). */
+export const RESCUE_BRANCH_PREFIX = "worker-gesichert";
+
+/**
+ * Commits on the local `branch` the server does not have (bug-050).
+ *
+ * They are finished work of an earlier run whose push failed or never came —
+ * the worker commits each Business-Requirements draft locally and pushes once
+ * at the end. Resetting onto the remote would throw them away silently. So:
+ *
+ *  - they are replayed onto the remote state and pushed right away; the
+ *    working copy stays on the branch (`onBranch`), nothing is reset;
+ *  - when the push fails again, they stay on the branch all the same and go
+ *    out with this run's push — still nothing thrown away;
+ *  - when they do not fit onto the remote state any more (a real conflict),
+ *    they are parked on a branch of their own, pushed there, and the working
+ *    copy is reset as before. Gone they are never.
+ *
+ * No commits ahead (or no answer from git) costs one `rev-list` and nothing
+ * else.
+ */
+async function rescueUnpushed(
+  git: typeof run,
+  dir: string,
+  branch: string,
+  token: string,
+  now: () => Date,
+): Promise<{ onBranch: boolean; notes: Rescued[] }> {
+  const ahead = await git(
+    "git",
+    ["rev-list", "--count", `origin/${branch}..refs/heads/${branch}`],
+    { cwd: dir },
+  );
+  const n = ahead.ok ? Number(ahead.stdout.trim()) : 0;
+  if (!Number.isFinite(n) || n <= 0) return { onBranch: false, notes: [] };
+  const what = `${n} ungepushte(r) Commit(s) eines früheren Laufs`;
+
+  const co = await git("git", ["checkout", branch], { cwd: dir });
+  if (co.ok) {
+    const rebase = await git("git", ["rebase", `origin/${branch}`], { cwd: dir });
+    if (rebase.ok) {
+      const pushed = await pushWithRebaseRetry(git, dir, branch, token);
+      return {
+        onBranch: true,
+        notes: [
+          pushed.ok
+            ? { message: `${what} auf ${branch} nachgeschoben`, onServer: true }
+            : {
+                message: `${what} behalten, Push fehlgeschlagen: ${redact(pushed.stderr, [token])} — sie gehen mit dem nächsten Push mit`,
+                onServer: false,
+              },
+        ],
+      };
+    }
+    await git("git", ["rebase", "--abort"], { cwd: dir });
+  }
+
+  const stamp = now().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  const parked = `${RESCUE_BRANCH_PREFIX}/${branch}-${stamp}`;
+  await git("git", ["branch", "-f", parked, `refs/heads/${branch}`], { cwd: dir });
+  const pushed = await git("git", ["push", "origin", parked], {
+    cwd: dir,
+    env: authEnv(token),
+  });
+  return {
+    onBranch: false,
+    notes: [
+      {
+        message:
+          `${what} passten nicht mehr auf den Stand von ${branch} — ` +
+          (pushed.ok
+            ? `gesichert auf dem Branch ${parked}`
+            : `nur lokal gesichert im Branch ${parked}, Push fehlgeschlagen: ${redact(pushed.stderr, [token])}`),
+        // Auf dem Server, aber nicht auf dem Arbeits-Branch: das braucht einen
+        // Blick des Betreibers, also zählt es wie nicht angekommen.
+        onServer: false,
+      },
+    ],
+  };
 }
 
 /**
@@ -732,8 +852,11 @@ async function currentBranch(
  *    `feature/*`-Branch"): the branch the working copy is already on, i.e. the
  *    one the repo itself has checked out. NOTHING is created here — a repo that
  *    deliberately has no `dev` must not grow one;
- *  - the devops.md says nothing usable: the behaviour of req-013 — the repo's
- *    `dev` if it has one, otherwise its default branch.
+ *  - the devops.md says nothing usable: the repo's `dev` if it has one. If it
+ *    has none, the worker does not start (NoWorkBranchError, bug-050) — it no
+ *    longer falls back to the default branch, and it creates nothing either.
+ *    Only the chat (keepLocalWork) still takes the default branch there: it is
+ *    the operator's own session.
  *
  * The convention is read out of the working copy right after the fetch, i.e.
  * off the branch the clone landed on. That is the repo's own instruction file
@@ -773,12 +896,27 @@ export async function prepareRepoOnConvention(
 
   if (stated?.kind === "named") {
     const branch = stated.branch;
+    let rescued: Rescued[] = [];
     if (await remoteHasBranch(git, dir, auth, branch, wait)) {
-      await checkoutTracking(git, dir, branch, token, keep);
+      rescued = await checkoutTracking(git, dir, branch, token, keep, deps.now);
     } else {
       // The repo names a branch the remote does not have yet: create it where
-      // the clone stands, exactly as the worker always did for `dev`.
-      const created = await git("git", ["checkout", "-B", branch], { cwd: dir });
+      // the clone stands, exactly as the worker always did for `dev`. A local
+      // branch of that name from an earlier run is switched to, not re-created
+      // — `checkout -B` would reset it and drop the commits that never made it
+      // to the server (bug-050).
+      const local = await git(
+        "git",
+        ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
+        { cwd: dir },
+      );
+      const created = await git(
+        "git",
+        local.ok && local.stdout.trim()
+          ? ["checkout", branch]
+          : ["checkout", "-B", branch],
+        { cwd: dir },
+      );
       if (!created.ok) {
         throw new Error(
           `checkout ${branch} failed: ${redact(created.stderr, [token])}`,
@@ -786,7 +924,7 @@ export async function prepareRepoOnConvention(
       }
     }
     await clean();
-    return { dir, branch, discarded };
+    return { dir, branch, discarded, rescued };
   }
 
   let branch: string;
@@ -799,16 +937,26 @@ export async function prepareRepoOnConvention(
       here && (await remoteHasBranch(git, dir, auth, here, wait))
         ? here
         : await defaultBranch(dir, token, deps);
-  } else {
+  } else if (await remoteHasBranch(git, dir, auth, DEV_BRANCH, wait)) {
     // The repo says nothing: req-013's answer, and no branch is ever created.
-    branch = (await remoteHasBranch(git, dir, auth, DEV_BRANCH, wait))
-      ? DEV_BRANCH
-      : await defaultBranch(dir, token, deps);
+    branch = DEV_BRANCH;
+  } else if (keep) {
+    // The chat is the operator's own session: it may sit on the default
+    // branch, the operator decides there what gets committed (bug-040).
+    branch = await defaultBranch(dir, token, deps);
+  } else {
+    // No `dev`, and the repo names no other branch. The worker does NOT fall
+    // back to the default branch (bug-050): it committed there, the push did
+    // not go through, and the next run reset the drafts away. It does not
+    // create `dev` either — a repo that never asked for one must not grow one
+    // (req-013). The step does not start, and the Verlauf says what is missing.
+    const fallback = await defaultBranch(dir, token, deps).catch(() => null);
+    throw new NoWorkBranchError(fallback);
   }
 
-  await checkoutTracking(git, dir, branch, token, keep);
+  const rescued = await checkoutTracking(git, dir, branch, token, keep, deps.now);
   await clean();
-  return { dir, branch, discarded };
+  return { dir, branch, discarded, rescued };
 }
 
 /**
@@ -942,11 +1090,22 @@ export async function unpushedCommitCount(
   deps: WorkspaceDeps = {},
 ): Promise<number> {
   const git = deps.runImpl ?? run;
-  const res = await git(
+  let res = await git(
     "git",
     ["rev-list", "--count", `origin/${branch}..HEAD`],
     { cwd: dir },
   );
+  if (!res.ok) {
+    // The server does not have the branch yet — the worker just created it
+    // because the repo's devops.md names it (req-020). Then every commit the
+    // server has on no branch at all is unpushed. Answering 0 here is what
+    // left such a run with "nichts gepusht" (bug-050).
+    res = await git(
+      "git",
+      ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"],
+      { cwd: dir },
+    );
+  }
   if (!res.ok) return 0;
   const n = Number(res.stdout.trim());
   return Number.isFinite(n) && n > 0 ? n : 0;

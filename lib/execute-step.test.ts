@@ -4,6 +4,8 @@ import {
   PREPARE_FAILED_MESSAGE,
   PUSH_FAILED_MESSAGE,
   STRANDED_MESSAGE,
+  NO_WORK_BRANCH_MESSAGE,
+  UNPUSHED_KEPT_MESSAGE,
   executeStep,
   type ExecuteDeps,
   type StepDecision,
@@ -21,7 +23,7 @@ import {
   SCREENSHOT_DIR,
   type ShotResult,
 } from "./doc-screenshots";
-import { NO_CHANGES_DETAIL } from "./workspace";
+import { NO_CHANGES_DETAIL, NoWorkBranchError } from "./workspace";
 import {
   GATE_GREEN_MESSAGE,
   GATE_RED_MESSAGE,
@@ -5182,5 +5184,97 @@ describe("executeStep — Liegengebliebenes eines abgebrochenen Laufs (bug-047)"
       deps({ listReady: folders({ ready: ["bug-001.md"] }) }),
     );
     expect(d.kind !== "skip" && d.message).not.toContain("Liegengebliebenes");
+  });
+});
+
+// bug-050: Fehlt der Arbeits-Branch, beginnt der Schritt gar nicht — statt auf
+// den Default-Branch auszuweichen, dort zu committen und es beim nächsten
+// Reset zu verlieren. Und was ein früherer Lauf ungepusht liegen ließ, nennt
+// der Verlauf.
+describe("executeStep — kein Arbeits-Branch, ungepushte Commits (bug-050)", () => {
+  const noBranch = () =>
+    vi.fn(async () => {
+      throw new NoWorkBranchError("main");
+    });
+
+  it("Repro: ohne Arbeits-Branch kein Claude-Lauf, kein Commit — und der Verlauf sagt, was fehlt", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf main gepusht" }));
+    const d = await executeStep(
+      repo,
+      security,
+      [],
+      deps({ prepareRepo: noBranch(), runClaude, commitAndPush }),
+    );
+
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message.startsWith(`${NO_WORK_BRANCH_MESSAGE} (appbaua)`)).toBe(true);
+    expect(d.message).toContain("Default-Branch `main`");
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(commitAndPush).not.toHaveBeenCalled();
+  });
+
+  it("einmal am Tag gesagt, nicht bei jedem Durchgang je Task-Typ", async () => {
+    const earlier: RunLogEntry = {
+      id: 1,
+      startedAt: new Date(2026, 6, 24, 9, 0, 0).toISOString(),
+      endedAt: new Date(2026, 6, 24, 9, 0, 1).toISOString(),
+      repo: "appbaua",
+      taskType: "Bug",
+      status: "error",
+      message: `${NO_WORK_BRANCH_MESSAGE} (appbaua): …`,
+    };
+    const d = await executeStep(repo, security, [earlier], deps({ prepareRepo: noBranch() }));
+    expect(d.kind).toBe("skip");
+  });
+
+  it("nachgeschobene Commits stehen beim Ergebnis des Schritts", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          rescued: [{ message: "3 ungepushte(r) Commit(s) eines früheren Laufs auf dev nachgeschoben", onServer: true }],
+        })),
+      }),
+    );
+    if (d.kind === "skip") throw new Error("skip");
+    expect(d.message).toContain("auf dev nachgeschoben");
+  });
+
+  it("hat der Schritt sonst nichts zu tun, bleibt nicht Angekommenes trotzdem sichtbar — als Fehler", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          rescued: [{ message: "2 ungepushte(r) Commit(s) eines früheren Laufs behalten, Push fehlgeschlagen: x", onServer: false }],
+        })),
+      }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message.startsWith(`${UNPUSHED_KEPT_MESSAGE} (appbaua)`)).toBe(true);
+  });
+
+  it("alles angekommen und nichts zu tun: der Schritt bleibt still", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          rescued: [{ message: "1 ungepushte(r) Commit(s) eines früheren Laufs auf dev nachgeschoben", onServer: true }],
+        })),
+      }),
+    );
+    expect(d.kind).toBe("skip");
   });
 });

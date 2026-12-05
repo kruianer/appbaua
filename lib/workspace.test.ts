@@ -16,6 +16,8 @@ import {
   unpushedCommitCount,
   prepareRepoOnConvention,
   prepareRepoOnDevOrDefault,
+  NoWorkBranchError,
+  RESCUE_BRANCH_PREFIX,
   remoteUrl,
   repoDir,
   type RunOptions,
@@ -830,7 +832,7 @@ describe("Branch-Konvention des Zielrepos (req-020)", () => {
     expect(calls.some((c) => c.args[0] === "reset")).toBe(false); // nichts zum Zurücksetzen
   });
 
-  it("ohne devops.md bleibt es beim bisherigen Verhalten: dev, sonst Default (req-013)", async () => {
+  it("ohne devops.md: dev, wenn es ihn gibt — sonst KEIN Ausweichen auf den Default (bug-050)", async () => {
     const withDev = fakeGit(remote({ branches: ["dev", "main"], head: "main" }));
     const onDev = await prepareRepoOnConvention(FRESH, PAT, {
       runImpl: withDev.runImpl,
@@ -839,11 +841,12 @@ describe("Branch-Konvention des Zielrepos (req-020)", () => {
     expect(onDev.branch).toBe("dev");
 
     const noDev = fakeGit(remote({ branches: ["master"], head: "master" }));
-    const onDefault = await prepareRepoOnConvention(FRESH, PAT, {
+    const err = await prepareRepoOnConvention(FRESH, PAT, {
       runImpl: noDev.runImpl,
       readFileImpl: reading(null),
-    });
-    expect(onDefault.branch).toBe("master");
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(NoWorkBranchError);
+    expect(noDev.calls.some((c) => c.args[0] === "checkout")).toBe(false);
     expect(touchesDev(noDev.calls)).toBe(false); // kein dev angelegt
   });
 
@@ -1090,5 +1093,172 @@ describe("commitLocal (req-060)", () => {
     const res = await commitLocal("/work/x", "worker: Entwurf", { runImpl });
     expect(res).toEqual({ committed: false, detail: "keine Aenderungen" });
     expect(sub(calls, "commit")).toBeUndefined();
+  });
+});
+
+// bug-050: Bei Landhus fehlte `dev`. Der Worker wich auf `main` aus, committete
+// dort seine Business-Requirements-Entwürfe, der Push ging nicht durch — und
+// der nächste Lauf setzte per `reset --hard origin/main` alles weg. Der Reflog
+// zeigt dasselbe später auch auf `dev`: drei Entwürfe committet, dann
+// "Reset to origin/dev". 11 von 21 gemeldeten Entwürfen waren verloren.
+describe("Kein Ausweichen auf den Default-Branch, kein Wegsetzen ungepushter Commits (bug-050)", () => {
+  /** ls-remote: welche Branches das Remote hat, wohin sein HEAD zeigt. */
+  const remote = (branches: string[], head = "main") => (args: string[]) => {
+    if (args[0] !== "ls-remote") return undefined;
+    if (args.includes("--symref")) return { stdout: `ref: refs/heads/${head}\tHEAD\n` };
+    const wanted = args[args.length - 1].replace("refs/heads/", "");
+    return branches.includes(wanted) ? undefined : { ok: false, code: 2 };
+  };
+  const namesDev = [
+    "## Environments",
+    "",
+    "| Environment | Branch | URL |",
+    "|---|---|---|",
+    "| dev | dev | keine |",
+  ].join("\n");
+  const reading = (md: string | null) => async () => md;
+  const isAhead = (args: string[]) =>
+    args[0] === "rev-list" && args.includes("origin/dev..refs/heads/dev");
+  const hardReset = (calls: GitCall[]) =>
+    calls.some((c) => c.args[0] === "reset" && c.args.includes("origin/dev"));
+  const now = () => new Date("2026-12-05T21:15:21Z");
+
+  it("Repro: ohne dev und ohne Angabe beginnt der Lauf NICHT auf main, und der Fehler sagt, was fehlt", async () => {
+    const { runImpl, calls } = fakeGit(remote(["main"]));
+
+    const err = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(null),
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(NoWorkBranchError);
+    expect(String(err)).toContain("`dev`");
+    expect(String(err)).toContain("Default-Branch `main`");
+    expect(String(err)).toContain("delivery/devops.md");
+    // weder auf main gewechselt noch zurückgesetzt noch etwas angelegt
+    expect(calls.some((c) => ["checkout", "reset", "push"].includes(c.args[0]))).toBe(false);
+  });
+
+  it("der Chat (Sitzung des Betreibers) darf weiterhin auf dem Default-Branch sitzen", async () => {
+    const { runImpl } = fakeGit(remote(["main"]));
+
+    const { branch } = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(null),
+      keepLocalWork: true,
+    });
+
+    expect(branch).toBe("main");
+  });
+
+  it("Repro: ungepushte Commits auf dev werden nachgeschoben statt per Reset verworfen", async () => {
+    const { runImpl, calls } = fakeGit(
+      (args) => (isAhead(args) ? { stdout: "3\n" } : remote(["dev", "main"])(args)),
+    );
+
+    const prepared = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(namesDev),
+      now,
+    });
+
+    expect(prepared.branch).toBe("dev");
+    expect(hardReset(calls)).toBe(false);
+    expect(calls.some((c) => c.args.join(" ") === "checkout -B dev origin/dev")).toBe(false);
+    const order = calls.map((c) => c.args.join(" "));
+    expect(order).toContain("checkout dev");
+    expect(order.indexOf("rebase origin/dev")).toBeGreaterThan(order.indexOf("checkout dev"));
+    expect(order.indexOf("push origin dev")).toBeGreaterThan(order.indexOf("rebase origin/dev"));
+    expect(prepared.rescued).toEqual([
+      { message: expect.stringContaining("3 ungepushte(r) Commit(s)"), onServer: true },
+    ]);
+    expect(prepared.rescued![0].message).toContain("nachgeschoben");
+  });
+
+  it("scheitert der Push dabei, bleiben die Commits trotzdem auf dem Branch", async () => {
+    const { runImpl, calls } = fakeGit((args) => {
+      if (isAhead(args)) return { stdout: "2\n" };
+      if (args[0] === "push") return { ok: false, code: 1, stderr: "protected branch" };
+      return remote(["dev"])(args);
+    });
+
+    const prepared = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(namesDev),
+      now,
+    });
+
+    expect(hardReset(calls)).toBe(false);
+    expect(prepared.rescued).toEqual([
+      { message: expect.stringContaining("behalten, Push fehlgeschlagen"), onServer: false },
+    ]);
+  });
+
+  it("passen sie nicht mehr auf den Server-Stand, werden sie auf einem eigenen Branch gesichert", async () => {
+    const { runImpl, calls } = fakeGit((args) => {
+      if (isAhead(args)) return { stdout: "4\n" };
+      if (args[0] === "rebase" && args[1] !== "--abort")
+        return { ok: false, code: 1, stderr: "CONFLICT" };
+      return remote(["dev"])(args);
+    });
+
+    const prepared = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(namesDev),
+      now,
+    });
+
+    const parked = `${RESCUE_BRANCH_PREFIX}/dev-20261205-211521`;
+    const order = calls.map((c) => c.args.join(" "));
+    expect(order).toContain("rebase --abort");
+    expect(order).toContain(`branch -f ${parked} refs/heads/dev`);
+    expect(order).toContain(`push origin ${parked}`);
+    // erst gesichert, dann zurückgesetzt
+    expect(order.indexOf(`push origin ${parked}`)).toBeLessThan(
+      order.indexOf("reset --hard origin/dev"),
+    );
+    expect(prepared.rescued).toEqual([
+      { message: expect.stringContaining(`gesichert auf dem Branch ${parked}`), onServer: false },
+    ]);
+  });
+
+  it("ohne ungepushte Commits bleibt alles wie bisher", async () => {
+    const { runImpl, calls } = fakeGit(remote(["dev"]));
+
+    const prepared = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(namesDev),
+    });
+
+    expect(prepared.rescued).toEqual([]);
+    expect(hardReset(calls)).toBe(true);
+    expect(calls.some((c) => c.args[0] === "rebase")).toBe(false);
+  });
+
+  it("ein genannter, noch nicht gepushter Branch wird nicht per -B neu angelegt, wenn er lokal schon da ist", async () => {
+    const { runImpl, calls } = fakeGit((args) =>
+      args[0] === "rev-parse" && args.includes("refs/heads/dev")
+        ? { stdout: "abc123\n" }
+        : remote(["main"])(args),
+    );
+
+    await prepareRepoOnConvention(FRESH, PAT, { runImpl, readFileImpl: reading(namesDev) });
+
+    expect(sub(calls, "checkout")?.args).toEqual(["checkout", "dev"]);
+  });
+
+  it("Repro: auf einem Branch, den der Server noch nicht hat, zählen alle ungepushten Commits", async () => {
+    // Vorher: `origin/dev..HEAD` scheitert, die Antwort war 0 — und der Lauf
+    // meldete "Push fehlgeschlagen: nichts gepusht".
+    const { runImpl, calls } = fakeGit((args) => {
+      if (args[0] !== "rev-list") return undefined;
+      if (args.includes("origin/dev..HEAD")) return { ok: false, code: 128, stderr: "unknown revision" };
+      return { stdout: "5\n" };
+    });
+
+    expect(await unpushedCommitCount(repoDir(FRESH), "dev", { runImpl })).toBe(5);
+    expect(calls.map((c) => c.args.join(" "))).toContain(
+      "rev-list --count HEAD --not --remotes=origin",
+    );
   });
 });

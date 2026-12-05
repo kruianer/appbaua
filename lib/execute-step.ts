@@ -31,6 +31,8 @@ import {
   moveMd,
   prepareRepoOnConvention,
   describeDiscarded,
+  NoWorkBranchError,
+  type Rescued,
   strandedOnDefaultBranch,
   readRepoFile,
   repoPathExists,
@@ -262,6 +264,32 @@ export type StepDecision =
 /** What the Verlauf leads with when a repo could not be made ready (req-020). */
 export const PREPARE_FAILED_MESSAGE = "Repo vorbereiten fehlgeschlagen";
 
+/**
+ * What the Verlauf leads with when a repo has no branch the worker may work on
+ * (bug-050). Said once a day per repo — not once per task type and pass.
+ */
+export const NO_WORK_BRANCH_MESSAGE = "Kein Arbeits-Branch";
+
+/** Did the Verlauf already say today, for any task type, that this repo lacks a work branch? */
+function noWorkBranchReportedToday(
+  entries: RunLogEntry[],
+  repoName: string,
+  now: Date,
+): boolean {
+  return entries.some((e) => {
+    if (e.repo !== repoName || !e.message.startsWith(NO_WORK_BRANCH_MESSAGE)) return false;
+    const t = new Date(e.startedAt);
+    return (
+      t.getFullYear() === now.getFullYear() &&
+      t.getMonth() === now.getMonth() &&
+      t.getDate() === now.getDate()
+    );
+  });
+}
+
+/** What the Verlauf leads with when a quiet step found unpushed commits it could not deliver (bug-050). */
+export const UNPUSHED_KEPT_MESSAGE = "Ungepushte Commits";
+
 /** What the Verlauf leads with when the work never left the container (req-020). */
 export const PUSH_FAILED_MESSAGE = "Push fehlgeschlagen";
 
@@ -479,12 +507,31 @@ export async function executeStep(
   // ließ, wird vor diesem Lauf verworfen — und der Verlauf nennt es, egal, wie
   // dieser Lauf ausgeht.
   const leftovers: string[] = [];
-  const ran = await runStep(repo, taskType, recentLog, deps, trail, leftovers);
-  const note = describeDiscarded(leftovers);
-  const decision =
-    ran.kind === "skip" || !note
-      ? ran
-      : { ...ran, message: `${ran.message} — ${note}` };
+  // bug-050: was ein früherer Lauf committet, aber nie auf den Server gebracht
+  // hat, wird vor diesem Lauf nachgeschoben oder gesichert — auch das nennt der
+  // Verlauf.
+  const rescued: Rescued[] = [];
+  const ran = await runStep(repo, taskType, recentLog, deps, trail, leftovers, rescued);
+  const note = [describeDiscarded(leftovers), ...rescued.map((r) => r.message)]
+    .filter(Boolean)
+    .join(" — ");
+  // Ein Schritt, der sonst nichts zu tun hatte, bleibt still — es sei denn,
+  // Gerettetes liegt noch nicht auf dem Arbeits-Branch des Servers: das muss
+  // der Betreiber sehen. Als Fehler, nicht als Erfolg, damit ein Tages-Task
+  // dadurch nicht als "heute gelaufen" gilt.
+  const stranded = rescued.filter((r) => !r.onServer);
+  const decision: StepDecision =
+    ran.kind === "skip"
+      ? stranded.length > 0
+        ? {
+            kind: "error",
+            message: `${UNPUSHED_KEPT_MESSAGE} (${repo.name}): ${stranded.map((r) => r.message).join(" — ")}`,
+            md: RECURRING_MD,
+          }
+        : ran
+      : note
+        ? { ...ran, message: `${ran.message} — ${note}` }
+        : ran;
   const seen = trail.lines();
   if (decision.kind === "skip" || seen.length === 0) return decision;
   return { ...decision, diagnostics: seen };
@@ -497,6 +544,7 @@ async function runStep(
   deps: Partial<ExecuteDeps>,
   trail: SystemLookTrail,
   leftovers: string[] = [],
+  rescued: Rescued[] = [],
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
@@ -544,7 +592,20 @@ async function runStep(
     dir = prepared.dir;
     branch = prepared.branch;
     leftovers.push(...(prepared.discarded ?? []));
+    rescued.push(...(prepared.rescued ?? []));
   } catch (err) {
+    if (err instanceof NoWorkBranchError) {
+      // Nicht anfangen, statt auf dem Default-Branch zu arbeiten (bug-050) —
+      // und das einmal am Tag sagen, nicht bei jedem Durchgang je Task-Typ.
+      if (noWorkBranchReportedToday(recentLog, repo.name, d.now())) {
+        return { kind: "skip" };
+      }
+      return {
+        kind: "error",
+        message: `${NO_WORK_BRANCH_MESSAGE} (${repo.name}): ${err.message}`,
+        md: runMd(),
+      };
+    }
     return {
       kind: "error",
       message: `${PREPARE_FAILED_MESSAGE} (${repo.name}): ${String(err)}`,
