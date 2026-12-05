@@ -409,6 +409,35 @@ describe("Verlauf und Entscheidungen (req-060)", () => {
     }
   });
 
+  it("req-064 AC6: frisch umgestellt, nur die Anleitung im Ordner — mehrere Läufe bleiben still", async () => {
+    // So sieht ein umgestelltes Repo aus: die echte Anleitung von appbaua und
+    // leere Ordner mit Platzhalter, aber kein Dokument.
+    const { readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const guide = readFileSync(path.resolve(__dirname, "..", BR_DIR, "README.md"), "utf8");
+    const { repoFs, deps } = memoryRepo({
+      [`${BR_DIR}/README.md`]: guide,
+      [`${DRAFT}/.gitkeep`]: "",
+      ["delivery/requirements/ready/.gitkeep"]: "",
+    });
+    const runClaude = writingClaude(repoFs);
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    for (const day of [4, 5, 6]) {
+      const d = await executeStep(
+        repo,
+        brTask,
+        [],
+        baseDeps({ ...deps, runClaude, commitAndPush, now: () => new Date(2026, 11, day, 15, 0, 0) }),
+      );
+      expect(d.kind).toBe("skip");
+    }
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(repoFs.pushedCommits).toBe(0);
+    expect(repoFs.files(DRAFT)).toEqual([`${DRAFT}/.gitkeep`]);
+    expect(repoFs.tree.get(`${BR_DIR}/README.md`)).toBe(guide);
+  });
+
   it("AC15: zwei Dokumente werden in fester Reihenfolge abgearbeitet — nach Dateiname, jedes von vorn nach hinten", async () => {
     const { repoFs, deps } = memoryRepo({
       [`${BR_DIR}/zweites.md`]: brDoc(3, "ZW"),

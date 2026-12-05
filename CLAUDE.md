@@ -42,7 +42,9 @@ Ein Dokument mit vielen Business Requirements (was die App tun soll,
 nicht wie) legt der Betreiber als .md-Datei in
 [delivery/business-requirements/](delivery/business-requirements) ab
 (Task-Typ "Business Requirements", req-060). Wie das Dokument aufgebaut
-sein muss, steht in der README.md dieses Ordners. Der Worker schreibt
+sein muss, steht in der README.md dieses Ordners; sie reist beim
+Umstellen eines Repos auf den appbaua-Standard als einzige Datei aus
+`delivery/` mit und ersetzt dort eine ältere Fassung (req-064). Der Worker schreibt
 daraus höchstens einmal am Tag die nächsten 10 offenen Business
 Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
 auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was

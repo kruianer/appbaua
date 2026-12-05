@@ -49,7 +49,7 @@ Dokument hineinlege.
       Deploy, Technik oder Vision), then sind sie unverändert.
 - [x] Given ein Repo hat noch keine solche Anweisungsdatei, when ich es
       umstelle, then entsteht dort KEINE.
-- [ ] Given ich stelle ein Repo um und lege KEIN Dokument in den
+- [x] Given ich stelle ein Repo um und lege KEIN Dokument in den
       Ordner, when der Worker das Repo danach mehrfach an die Reihe
       nimmt, then entsteht dort KEIN Entwurf und KEIN Fehlereintrag.
 - [x] Given ich stelle ein Repo um, in dem schon ein
