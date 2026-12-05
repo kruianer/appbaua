@@ -67,3 +67,20 @@ Was dabei verworfen wird, nennt der Verlauf.
 2. Mitten darin den Worker-Container neu starten
 3. Zusehen, wie der nächste Lauf dieses Repos am `checkout` scheitert
 4. Dasselbe gilt für jede weitere Aufgabe dieses Repos
+
+# Ursache und Fix (2026-12-05)
+
+`syncRepo` holte nach dem `fetch` direkt `checkout -B <branch> origin/<branch>`;
+erst danach kamen `reset --hard` und `git clean`. Eine liegengebliebene
+Änderung an einer Datei, die auf dem Ziel-Branch anders aussieht, ließ den
+Checkout scheitern — bevor aufgeräumt werden konnte. Jeder weitere Lauf des
+Repos lief in dieselbe Wand.
+
+Jetzt räumt `syncRepo` eine bestehende Arbeitskopie VOR dem Checkout auf
+(`git status` → bei Liegengebliebenem `merge --abort`, `reset --hard`,
+`clean -fd`; ignorierte Dateien wie `node_modules`/`.env` bleiben) und gibt
+die verworfenen Pfade als `discarded` zurück. Der Verlauf des Laufs nennt sie
+("Liegengebliebenes eines abgebrochenen Laufs verworfen: …", ab 10 Dateien
+gekürzt). Der Chat (`keepLocalWork`, bug-040) räumt weiterhin nichts weg.
+
+Nachgestellt mit echtem git in `lib/leftover-cleanup.test.ts`.

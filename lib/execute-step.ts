@@ -30,6 +30,7 @@ import {
   listReady,
   moveMd,
   prepareRepoOnConvention,
+  describeDiscarded,
   strandedOnDefaultBranch,
   readRepoFile,
   repoPathExists,
@@ -474,7 +475,16 @@ export async function executeStep(
   // hat, hängt am Ergebnis — egal, wie der Schritt ausgeht. Gerade ein
   // gescheiterter Lauf ist der, bei dem man wissen will, was er gesehen hat.
   const trail = createSystemLookTrail();
-  const decision = await runStep(repo, taskType, recentLog, deps, trail);
+  // bug-047: was ein abgebrochener früherer Lauf in der Arbeitskopie liegen
+  // ließ, wird vor diesem Lauf verworfen — und der Verlauf nennt es, egal, wie
+  // dieser Lauf ausgeht.
+  const leftovers: string[] = [];
+  const ran = await runStep(repo, taskType, recentLog, deps, trail, leftovers);
+  const note = describeDiscarded(leftovers);
+  const decision =
+    ran.kind === "skip" || !note
+      ? ran
+      : { ...ran, message: `${ran.message} — ${note}` };
   const seen = trail.lines();
   if (decision.kind === "skip" || seen.length === 0) return decision;
   return { ...decision, diagnostics: seen };
@@ -486,6 +496,7 @@ async function runStep(
   recentLog: RunLogEntry[],
   deps: Partial<ExecuteDeps>,
   trail: SystemLookTrail,
+  leftovers: string[] = [],
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
@@ -532,6 +543,7 @@ async function runStep(
     const prepared = await d.prepareRepo(repo.url, token);
     dir = prepared.dir;
     branch = prepared.branch;
+    leftovers.push(...(prepared.discarded ?? []));
   } catch (err) {
     return {
       kind: "error",
