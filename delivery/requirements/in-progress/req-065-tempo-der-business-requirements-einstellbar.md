@@ -47,13 +47,13 @@ bei zehn.
 - [x] Given die Werte standen bisher auf 5 pro Woche aus einer früheren
       Fassung, when ich nach der Umstellung nachsehe, then stehen dort
       20 pro Woche und 4 pro Tag.
-- [ ] Given ich setze 4 Läufe pro Tag und der Task war heute dreimal
+- [x] Given ich setze 4 Läufe pro Tag und der Task war heute dreimal
       erfolgreich, when der Worker das Repo erneut an die Reihe nimmt,
       then läuft er ein viertes Mal.
-- [ ] Given ich setze 4 Läufe pro Tag und der Task war heute viermal
+- [x] Given ich setze 4 Läufe pro Tag und der Task war heute viermal
       erfolgreich, when der Worker das Repo erneut an die Reihe nimmt,
       then läuft er NICHT noch einmal.
-- [ ] Given ich setze 20 Läufe pro Woche und der Task war diese Woche
+- [x] Given ich setze 20 Läufe pro Woche und der Task war diese Woche
       zwanzigmal erfolgreich, when der Worker das Repo an die Reihe
       nimmt, then läuft er NICHT und die Bugs und Requirements dieses
       Repos werden unverändert weiter bearbeitet.
@@ -64,16 +64,16 @@ bei zehn.
       then wird der Wert abgelehnt und der bisherige bleibt stehen.
 - [x] Given ich lasse ein Feld leer, when ich speichere, then wird der
       Wert abgelehnt und der bisherige bleibt stehen.
-- [ ] Given der Worker hat heute zwei Läufe für Business Requirements
+- [x] Given der Worker hat heute zwei Läufe für Business Requirements
       gemacht, when ich den Verlauf lese, then erkenne ich beide als
       eigene Einträge.
 - [x] Given ich habe die Werte geändert, when ich appbaua neu starte,
       then gelten die geänderten weiter.
-- [ ] Given der Task für Doku, Security, Ideen oder Code-Review war
+- [x] Given der Task für Doku, Security, Ideen oder Code-Review war
       heute in einem Repo erfolgreich, when der Worker dieses Repo
       erneut an die Reihe nimmt, then läuft dieser Task heute NICHT
       noch einmal.
-- [ ] Given ich setze die Läufe pro Tag auf 1, when der Worker das Repo
+- [x] Given ich setze die Läufe pro Tag auf 1, when der Worker das Repo
       mehrfach an die Reihe nimmt, then verhält sich der Task wie
       bisher.
 

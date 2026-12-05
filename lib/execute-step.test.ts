@@ -4964,3 +4964,35 @@ describe("executeStep — package only on the default branch (bug-044)", () => {
     expect(findStranded).not.toHaveBeenCalled();
   });
 });
+
+// req-065: die Begrenzung auf einmal pro Tag entfällt NUR für Business
+// Requirements — dessen Tempo prüft die Worker-Schleife selbst.
+describe("executeStep — einmal pro Tag (req-065)", () => {
+  const ranTodayAs = (label: string, times = 1): RunLogEntry[] =>
+    Array.from({ length: times }, (_, i) => ({
+      id: i + 1,
+      startedAt: new Date(2026, 6, 24, 9, i).toISOString(),
+      endedAt: new Date(2026, 6, 24, 9, i).toISOString(),
+      repo: "appbaua",
+      taskType: label,
+      status: "success" as const,
+      message: "",
+    }));
+
+  it.each([doku, security, ideen, review])(
+    "AC12: $label war heute schon erfolgreich → läuft heute NICHT noch einmal",
+    async (type) => {
+      const prepareRepo = vi.fn(async () => PREPARED);
+      const d = await executeStep(repo, type, ranTodayAs(type.label), deps({ prepareRepo }));
+      expect(d.kind).toBe("skip");
+      expect(prepareRepo).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Business Requirements wird nach drei Läufen heute NICHT als 'schon gelaufen' übersprungen", async () => {
+    const br = defaultTaskTypes().find((t) => t.id === "business-requirements")!;
+    const prepareRepo = vi.fn(async () => PREPARED);
+    await executeStep(repo, br, ranTodayAs(br.label, 3), deps({ prepareRepo }));
+    expect(prepareRepo).toHaveBeenCalled(); // kein Tages-Skip vor dem Klonen
+  });
+});

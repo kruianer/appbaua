@@ -4,7 +4,7 @@ import {
   SELF_ASSIGN_TASK_ID,
   type TaskType,
 } from "./task-types";
-import { BUSINESS_REQUIREMENTS_WEEKLY_RUNS } from "./business-requirements";
+import { brRunAllowed, startOfDay } from "./business-requirements-pace";
 import type { RunLogEntry } from "./run-log";
 import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
@@ -296,17 +296,28 @@ export async function runOnce(
           }
         }
 
-        // req-060: the Business Requirements task has a weekly quota of its OWN —
-        // counted on its own successes, never on the Bugs+Requirements budget
-        // above, and never counted against it. Used up, the step is skipped
-        // silently; this repo's bugs and requirements carry on unchanged.
+        // req-060/req-065: the Business Requirements task has a pace of its OWN
+        // — runs per week and per day, set in the Einstellungen for all repos
+        // together (read live, so a change applies from the next step on).
+        // Counted on its own successes in THIS repo, never on the
+        // Bugs+Requirements budget above, and never counted against it. Used
+        // up, the step is skipped silently; this repo's bugs and requirements
+        // carry on unchanged. This is the task's only per-day gate: unlike the
+        // other recurring types it is not limited to once a day
+        // (runsOncePerDay in task-source.ts).
         if (step.taskType.id === BUSINESS_REQUIREMENTS_TASK_ID) {
           const usedThisWeek = await log.countSuccessSince(
             step.repo.name,
             [step.taskType.label],
             startOfWeek(deps.now()).toISOString(),
           );
-          if (isBudgetExhausted(BUSINESS_REQUIREMENTS_WEEKLY_RUNS, usedThisWeek)) {
+          const usedToday = await log.countSuccessSince(
+            step.repo.name,
+            [step.taskType.label],
+            startOfDay(deps.now()).toISOString(),
+          );
+          const pace = { weeklyRuns: live.brWeeklyRuns, dailyRuns: live.brDailyRuns };
+          if (!brRunAllowed(pace, usedThisWeek, usedToday)) {
             continue;
           }
         }

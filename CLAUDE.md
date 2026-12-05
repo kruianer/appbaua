@@ -45,12 +45,13 @@ nicht wie) legt der Betreiber als .md-Datei in
 sein muss, steht in der README.md dieses Ordners; sie reist beim
 Umstellen eines Repos auf den appbaua-Standard als einzige Datei aus
 `delivery/` mit und ersetzt dort eine ältere Fassung (req-064). Der Worker schreibt
-daraus höchstens einmal am Tag die nächsten 10 offenen Business
+daraus je Lauf die nächsten 10 offenen Business
 Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
 auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was
 bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
 `delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
-hat ein eigenes Wochenkontingent und ändert keinen Code.
+hat ein eigenes Tempo — Läufe pro Woche und pro Tag, für alle Repos
+gemeinsam in den Einstellungen (req-065) — und ändert keinen Code.
 
 ## Health
 
@@ -148,7 +149,8 @@ ergänzt.
 - **Worker-Steuerung** — Konfiguration und Kontrolle des autonomen
   Workers: welche Repos er bearbeitet, in welcher Reihenfolge, aktiv/
   inaktiv, Task-Typen mit Zeiten, Hauptschalter. (req-001, req-002,
-  req-003, req-012, req-013, req-018, req-028, req-030, req-063)
+  req-003, req-012, req-013, req-018, req-028, req-030, req-063,
+  req-065)
 - **Worker-Ausführung** — Laufzeitverhalten des Workers: das Durchgehen
   von Repos × Task-Typen, Protokollierung der Schritte und deren Anzeige.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,

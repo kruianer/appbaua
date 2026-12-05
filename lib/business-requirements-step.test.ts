@@ -300,7 +300,10 @@ describe("Fortsetzen über Läufe hinweg (req-060)", () => {
     expect(keys).toEqual(["BR-003", "BR-011", "BR-012"]);
   });
 
-  it("läuft höchstens einmal am Tag — ein Erfolg von heute lässt den Task ruhen", async () => {
+  // req-065: die Begrenzung auf einmal am Tag entfällt für diesen Task — wie
+  // oft er am Tag läuft, entscheidet das eingestellte Tempo in der
+  // Worker-Schleife (worker-loop.test.ts), nicht der Schritt selbst.
+  it("ein Erfolg von heute lässt den Task NICHT mehr ruhen (req-065)", async () => {
     const { repoFs, deps } = memoryRepo({ [`${BR_DIR}/ischenka.md`]: brDoc(30) });
     const runClaude = writingClaude(repoFs);
     const today: RunLogEntry = {
@@ -313,8 +316,8 @@ describe("Fortsetzen über Läufe hinweg (req-060)", () => {
       message: "ok",
     } as RunLogEntry;
     const d = await executeStep(repo, brTask, [today], baseDeps({ ...deps, runClaude }));
-    expect(d.kind).toBe("skip");
-    expect(runClaude).not.toHaveBeenCalled();
+    expect(d.kind).toBe("success");
+    expect(runClaude).toHaveBeenCalled();
   });
 });
 

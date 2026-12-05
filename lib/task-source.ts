@@ -36,12 +36,13 @@ import type { RunLogEntry } from "./run-log";
 // for approval like a hand-written one; the idea itself goes on to done/. It
 // never touches app code. See idea-release.ts for what the step decides.
 
-// req-060 adds the ninth shape, "business-requirements": once per repo and
-// calendar day like the idea type, fed by the operator's documents in
+// req-060 adds the ninth shape, "business-requirements": originally once per
+// repo and calendar day like the idea type (req-065 lifts that: its pace is
+// set in the Einstellungen, runs per week and per day), fed by the operator's documents in
 // delivery/business-requirements/. Each run turns the next ten open Business
 // Requirements into drafts in delivery/requirements/draft/; which ones are open
 // is read off the drafts themselves. It never touches app code, and it has a
-// weekly quota of its own (see business-requirements.ts and worker-loop.ts).
+// pace of its own (see business-requirements-pace.ts and worker-loop.ts).
 
 export type TaskKind =
   | "file"
@@ -140,6 +141,12 @@ export function sourceFor(taskId: string): TaskTypeSource {
  * way "file" is.
  */
 export function runsOncePerDay(src: TaskTypeSource): boolean {
+  // req-065: Business Requirements has its own, adjustable pace (runs per week
+  // AND per day, checked in worker-loop.ts) — the once-a-day rule would cap it
+  // at one run no matter what the operator set. Every other non-queue type
+  // keeps it: Doku, Security, Ideen, Code-Review check a state that does not
+  // change several times a day.
+  if (src.kind === "business-requirements") return false;
   return !isQueueDriven(src.kind);
 }
 

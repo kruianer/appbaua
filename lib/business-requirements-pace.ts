@@ -80,3 +80,18 @@ export function normalizeBrDailyRuns(value: unknown): number {
   const check = checkBrDailyRuns(value);
   return check.ok ? check.runs : DEFAULT_BR_DAILY_RUNS;
 }
+
+/** 00:00:00.000 Ortszeit des Tages von `now` — dort beginnt die Tageszählung. */
+export function startOfDay(now: Date): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/**
+ * Darf der Task "Business Requirements" in diesem Repo jetzt noch einmal
+ * laufen (req-065)? `usedThisWeek` / `usedToday` sind seine eigenen
+ * erfolgreichen Läufe in diesem Repo seit Wochen- bzw. Tagesbeginn — nie die
+ * von Bugs und Requirements. Beide Grenzen müssen noch Luft haben.
+ */
+export function brRunAllowed(pace: BrPace, usedThisWeek: number, usedToday: number): boolean {
+  return usedThisWeek < pace.weeklyRuns && usedToday < pace.dailyRuns;
+}
