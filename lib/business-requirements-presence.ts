@@ -1,0 +1,39 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { BUSINESS_REQUIREMENTS_DIR, businessRequirementDocs } from "./business-requirements";
+import { listReady, repoDir } from "./workspace";
+
+// bug-048: Ob ein Repo überhaupt ein Business-Requirements-Dokument hat, lässt
+// sich am Repo ablesen — bevor ein Lauf beginnt. Ohne diese Vorabprüfung
+// belegte der Task in jedem Repo ohne Dokument einen Platz der gleichzeitigen
+// Läufe, stand in der Aktivität als laufend und holte das Repo neu, nur um
+// danach festzustellen, dass nichts zu tun ist.
+//
+// Gelesen wird die Arbeitskopie, die der Worker ohnehin von dem Repo hält: Die
+// Schritte vor diesem (Bugs, Requirements …) haben sie in derselben Runde
+// gerade auf den Stand des Remotes gebracht. Gibt es noch keine Arbeitskopie,
+// weiß der Worker es nicht — dann beginnt der Lauf wie bisher, holt das Repo
+// und überspringt still, falls wirklich nichts da ist.
+
+/** Liegt in `dir` mindestens ein Business-Requirements-Dokument (README zählt nicht)? */
+export async function hasBusinessRequirementDocs(dir: string): Promise<boolean> {
+  const files = await listReady(dir, BUSINESS_REQUIREMENTS_DIR);
+  return businessRequirementDocs(files).length > 0;
+}
+
+/**
+ * Soll für dieses Repo ein Lauf "Business Requirements" beginnen? Nein nur,
+ * wenn die Arbeitskopie existiert und kein Dokument enthält; im Zweifel ja.
+ */
+export async function businessRequirementsMayWait(
+  repoUrl: string,
+  root?: string,
+): Promise<boolean> {
+  const dir = root === undefined ? repoDir(repoUrl) : repoDir(repoUrl, root);
+  const known = await fs
+    .stat(path.join(dir, ".git"))
+    .then(() => true)
+    .catch(() => false);
+  if (!known) return true;
+  return hasBusinessRequirementDocs(dir);
+}

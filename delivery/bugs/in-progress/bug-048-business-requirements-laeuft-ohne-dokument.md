@@ -47,3 +47,14 @@ Ein Repo mit Dokument verhält sich unverändert.
 2. Warten, bis der Worker es an die Reihe nimmt
 3. Im Verlauf steht ein Lauf "Business Requirements", der nichts
    bewirkt hat
+
+# Fix
+
+Bevor ein Lauf "Business Requirements" beginnt, sieht die Worker-Schleife
+in der Arbeitskopie des Repos nach, ob unter `delivery/business-requirements/`
+ein Dokument liegt (die README zählt nicht). Ohne Dokument beginnt kein
+Lauf: kein belegter Platz, keine Anzeige als laufend, kein Holen des Repos,
+keine Zeile im Verlauf. Die Arbeitskopie haben die Schritte davor in
+derselben Runde gerade aufgefrischt. Gibt es noch keine Arbeitskopie,
+beginnt der Lauf wie bisher und überspringt still, falls nichts da ist.
+Ein Repo mit Dokument verhält sich unverändert.

@@ -1025,6 +1025,54 @@ describe("worker loop — Wochenkontingent der Business Requirements (req-060)",
   });
 });
 
+describe("worker loop — Business Requirements ohne Dokument (bug-048)", () => {
+  const onlyBugsAndBr = () =>
+    defaultTaskTypes().filter((t) => ["bug", "business-requirements"].includes(t.id));
+
+  it("Repo ohne Dokument → kein Lauf: kein Schritt, keine Anzeige als laufend, keine Zeile", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore(repos));
+    const started: string[] = [];
+    const ran: string[] = [];
+    await runOnce(
+      { n: 0 },
+      deps({
+        // appbaua hat ein Dokument, worker nicht
+        businessRequirementsMayWait: async (repo) => repo.name === "appbaua",
+        setRunningStep: async (repo, label) => {
+          started.push(`${repo}:${label}`);
+        },
+        runStep: async (repo, taskType) => {
+          ran.push(`${repo.name}:${taskType.label}`);
+          return { kind: "skip" };
+        },
+      }),
+    );
+    expect(ran).toContain("appbaua:Business Requirements"); // mit Dokument unverändert
+    expect(ran).toContain("worker:Bugs");
+    expect(ran).not.toContain("worker:Business Requirements");
+    expect(started).not.toContain("worker:Business Requirements");
+    const rows = await logStore.list(0, 20);
+    expect(rows.some((r) => r.repo === "worker" && r.taskType === "Business Requirements")).toBe(false);
+  });
+
+  it("die Vorabprüfung gilt nur für Business Requirements", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    const asked: string[] = [];
+    await runOnce(
+      { n: 0 },
+      deps({
+        businessRequirementsMayWait: async (repo) => {
+          asked.push(repo.name);
+          return true;
+        },
+      }),
+    );
+    expect(asked).toEqual(["appbaua"]);
+  });
+});
+
 describe("worker loop — Tempo der Business Requirements (req-065)", () => {
   const BR = "Business Requirements";
   const today = (h: number, m = 0) => new Date(2026, 6, 22, h, m); // WED_18's day
