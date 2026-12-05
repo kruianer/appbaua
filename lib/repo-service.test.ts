@@ -285,6 +285,7 @@ describe("convertRepoToAppbaua (req-012)", () => {
     siteFolders: 3,
     siteFoldersCreated: 3,
     claudeMd: "angelegt" as const,
+    brGuide: true,
     branch: "dev",
     pushDetail: "auf dev gepusht",
   };

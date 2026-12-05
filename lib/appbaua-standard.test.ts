@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  BR_GUIDE,
   CLAUDE_MD,
   COMMIT_MESSAGE,
   FALLBACK_CLAUDE_MD,
@@ -330,6 +331,7 @@ describe("Rückmeldung am Button (req-012)", () => {
       siteFolders: 2,
       siteFoldersCreated: 0,
       claudeMd: "angelegt" as const,
+      brGuide: false,
       branch: "dev",
       pushDetail: "auf dev gepusht",
     };
@@ -849,5 +851,74 @@ describe("Umstellungen laufen nacheinander (req-012)", () => {
 
     expect(failing.ok).toBe(false);
     expect(next.ok).toBe(true);
+  });
+});
+
+// req-064: die Anleitung für Business-Requirements-Dokumente ist die eine Datei
+// unter delivery/, die mitreist — und die im Ziel immer die aktuelle ist.
+
+const GUIDE = "# Business Requirements\n\n## So legst du ein Dokument ab\n\nFassung 2.\n";
+
+/** appbaua mit seiner Anleitung (und damit dem Ordner) — wie im echten Repo. */
+function sourceWithGuide(): Fake {
+  const src = appbauaSource();
+  src.write(BR_GUIDE, GUIDE);
+  return src;
+}
+
+describe("Anleitung für Business-Requirements-Dokumente (req-064)", () => {
+  it("die Anleitung ist genau die README im BR-Ordner", () => {
+    expect(BR_GUIDE).toBe("delivery/business-requirements/README.md");
+  });
+
+  it("AC1: nach dem Umstellen liegt die Anleitung im Repo", async () => {
+    const tgt = fakeFs();
+
+    const res = await convert(sourceWithGuide(), tgt);
+
+    expect(tgt.files.has(BR_GUIDE)).toBe(true);
+    expect(res.message).toContain("Anleitung für Business Requirements aktuell");
+  });
+
+  it("AC2: die Anleitung im Ziel hat denselben Inhalt wie in appbaua", async () => {
+    const src = sourceWithGuide();
+    const tgt = fakeFs();
+
+    await convert(src, tgt);
+
+    expect(tgt.files.get(BR_GUIDE)).toBe(src.files.get(BR_GUIDE));
+  });
+
+  it("AC3: eine ältere Fassung im Ziel wird durch die aktuelle ersetzt", async () => {
+    const tgt = fakeFs();
+    tgt.write(BR_GUIDE, "# Business Requirements\n\nFassung 1, veraltet.\n");
+
+    await convert(sourceWithGuide(), tgt);
+
+    expect(tgt.files.get(BR_GUIDE)).toBe(GUIDE);
+  });
+
+  it("der Ordner mit der Anleitung braucht keinen Platzhalter", async () => {
+    const tgt = fakeFs();
+
+    await convert(sourceWithGuide(), tgt);
+
+    expect(tgt.files.has(`delivery/business-requirements/${GITKEEP}`)).toBe(false);
+  });
+
+  it("die echte Anleitung von appbaua liegt dort, wo die Umstellung sie sucht", async () => {
+    const { existsSync } = await import("node:fs");
+    const path = await import("node:path");
+    expect(existsSync(path.resolve(__dirname, "..", BR_GUIDE))).toBe(true);
+  });
+
+  it("ohne Anleitung in der Quelle wird keine ausgerollt und keine gelöscht", async () => {
+    const tgt = fakeFs();
+    tgt.write(BR_GUIDE, "alt");
+
+    const res = await convert(appbauaSource(), tgt);
+
+    expect(tgt.files.get(BR_GUIDE)).toBe("alt");
+    expect(res.message).not.toContain("Anleitung");
   });
 });

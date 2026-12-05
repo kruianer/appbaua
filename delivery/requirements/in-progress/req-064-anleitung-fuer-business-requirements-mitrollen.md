@@ -37,12 +37,12 @@ Dokument hineinlege.
 
 # Acceptance Criteria
 
-- [ ] Given ich stelle das Repo "Knipsa" auf den appbaua-Standard um,
+- [x] Given ich stelle das Repo "Knipsa" auf den appbaua-Standard um,
       when ich danach ins Repo sehe, then liegt dort die Anleitung für
       Business-Requirements-Dokumente.
-- [ ] Given ich lese die Anleitung in Knipsa, when ich sie mit der in
+- [x] Given ich lese die Anleitung in Knipsa, when ich sie mit der in
       appbaua vergleiche, then ist es derselbe Inhalt.
-- [ ] Given Knipsa hat eine ältere Fassung der Anleitung, when ich das
+- [x] Given Knipsa hat eine ältere Fassung der Anleitung, when ich das
       Repo erneut umstelle, then steht dort danach die aktuelle.
 - [ ] Given ich stelle ein Repo um, when ich danach die
       Anweisungsdateien der Delivery-Struktur ansehe (etwa die zu
