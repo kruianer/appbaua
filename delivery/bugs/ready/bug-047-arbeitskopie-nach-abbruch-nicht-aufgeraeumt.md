@@ -32,6 +32,19 @@ die abgebrochen wurde. Und es fällt schlecht auf: Die Läufe scheitern
 in Sekunden, also sieht der Verlauf nach Betrieb aus, nicht nach
 Stillstand.
 
+**Dazu kommt ein zweiter Schaden, der schwerer wiegt:** Der Worker
+probierte alle fünf Aufgaben Mitdenkas in fünf Sekunden durch
+(16:30:43 bis 16:30:47). Danach galt das Repo für diesen Durchgang als
+bearbeitet — obwohl nichts geschehen war. Ich habe die Arbeitskopie
+danach von Hand freigeräumt, aber der Worker nimmt Mitdenka erst im
+nächsten Durchgang wieder vor. Sieben Requirements warten dort in
+`ready/`.
+
+Das heißt: Ein blockiertes Repo verbrennt nicht nur seine Aufgaben,
+sondern auch seine Runde. Ein Fix, der nur aufräumt, löst das halb —
+ein Repo, dessen Hindernis beseitigt wurde, sollte in derselben Runde
+noch drankommen.
+
 Vermutlich dieselbe Ursache wie bug-044 (Knipsa, Uftischa und
 LivingGardenKeeper standen seit dem 16.11. still, nachdem dort ein Lauf
 an einem DNS-Ausfall gescheitert war).
@@ -47,6 +60,8 @@ Was dabei verworfen wird, nennt der Verlauf.
 
 # Steps
 
+0. Sieben Requirements in ein Repo legen, damit sichtbar wird, was
+   liegen bleibt
 1. Einen langen Lauf in einem Repo starten (etwa ein Requirement, an
    dem Claude Dateien schreibt)
 2. Mitten darin den Worker-Container neu starten
