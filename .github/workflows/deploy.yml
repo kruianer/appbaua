@@ -65,6 +65,9 @@ jobs:
 
       - name: Build images
         if: steps.check.outputs.ready == 'true'
+        # bug-045: die Kennung, die die App unter /api/version meldet.
+        env:
+          APP_COMMIT: ${{ github.sha }}
         run: |
           docker compose \
             -p "${{ steps.env.outputs.project }}" \

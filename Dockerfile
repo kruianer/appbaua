@@ -94,6 +94,13 @@ COPY --from=builder /app/systemblick /usr/local/bin/systemblick
 RUN mkdir -p .data /work /chat-work /claude-home/.claude/projects \
   && chown -R nextjs:nodejs .data /work /chat-work /claude-home
 
+# bug-045: welcher Stand hier läuft, für /api/version. Der Deploy-Workflow
+# reicht die Commit-Kennung durch (docker-compose.yml build.args); so weiß der
+# Worker nach dem Push, ob dev schon seine Fassung ausliefert. Erst hier, damit
+# eine neue Kennung den Build-Cache der Schichten davor nicht verwirft.
+ARG APP_COMMIT=""
+ENV APP_COMMIT=${APP_COMMIT}
+
 USER nextjs
 EXPOSE 3000
 ENV PORT=3000

@@ -17,6 +17,15 @@ describe("middleware isPublic (req-023)", () => {
     expect(isPublic("/api/auth/invitations/abc123/finish")).toBe(true);
   });
 
+  it("bug-045: welcher Stand läuft, ist ohne Anmeldung abfragbar — und nur das", () => {
+    expect(isPublic("/api/version")).toBe(true);
+    expect(isPublic("/api/versionen")).toBe(false);
+  });
+
+  it("bug-045: der Nachweis-Zugang liegt unter /api/auth (die Route selbst prüft den Schlüssel)", () => {
+    expect(isPublic("/api/auth/proof-session")).toBe(true);
+  });
+
   it("AC3: the app's own surface is NOT public", () => {
     expect(isPublic("/")).toBe(false);
     expect(isPublic("/api/repos")).toBe(false);

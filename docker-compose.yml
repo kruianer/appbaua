@@ -22,6 +22,8 @@
 #                   optional (req-034): where the Ausfallwächter at the
 #                   webhoster listens and the shared token — see
 #                   watchdog/README.md
+#   PROOF_ACCESS_KEY  optional, NUR dev.env (bug-045): Nachweis-Zugang der App
+#   DEV_PROOF_KEY     optional (bug-045): derselbe Wert, für den Worker
 # DATABASE_URL is assembled from the POSTGRES_* vars below.
 
 services:
@@ -44,6 +46,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # bug-045: die Commit-Kennung, die /api/version meldet. Setzt der
+      # Deploy-Workflow; von Hand gebaut bleibt sie leer ("unbekannt").
+      args:
+        APP_COMMIT: ${APP_COMMIT:-}
     restart: unless-stopped
     depends_on:
       db:
@@ -106,6 +112,12 @@ services:
       WATCHDOG_URL: ${WATCHDOG_URL:-}
       WATCHDOG_TOKEN: ${WATCHDOG_TOKEN:-}
       WATCHDOG_INTERVAL_MINUTES: ${WATCHDOG_INTERVAL_MINUTES:-}
+      # Nachweis-Zugang (bug-045): NUR in dev.env setzen (mind. 32 Zeichen).
+      # Damit meldet sich der Worker für den Nachweis in dev an
+      # (/api/auth/proof-session) — Passkeys hat er nicht. Die App öffnet den
+      # Zugang ohnehin nur, wenn APP_ORIGIN eine dev-Adresse ist
+      # (lib/proof-access.ts); in prod bleibt er zu, auch wenn er hier stünde.
+      PROOF_ACCESS_KEY: ${PROOF_ACCESS_KEY:-}
     volumes:
       # Read-only Blick auf das Host-/proc für die System-Kacheln (req-009) —
       # kein Docker-Socket. Dort stehen ALLE Prozesse des Rechners, also auch
@@ -196,6 +208,11 @@ services:
       # (und mehr, siehe `systemblick hilfe`). Kein Docker-Socket hier — die
       # Entscheidung aus bug-005 bleibt: nur der health-agent hat ihn.
       SYSTEM_INSPECT_URL: http://health-agent:3101
+      # Der Schlüssel, mit dem der Nachweis-Lauf sich in der dev-Umgebung
+      # anmeldet (bug-045) — derselbe Wert wie PROOF_ACCESS_KEY in dev.env.
+      # Claude bekommt ihn nur als Variable und schreibt ihn nie aus; der
+      # Verlauf wird zusätzlich davon gesäubert (lib/dev-proof.ts).
+      DEV_PROOF_KEY: ${DEV_PROOF_KEY:-}
     volumes:
       - claude-home:/claude-home
       # Die Arbeitskopien der Ziel-Repos (WORKER_WORKDIR=/work). Als Volume,
