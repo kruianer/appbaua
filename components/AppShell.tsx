@@ -11,8 +11,6 @@ import {
 import {
   type Repo,
   type RepoModel,
-  REPO_MODELS,
-  REPO_MODEL_LABELS,
 } from "@/lib/repos";
 import type { TaskType } from "@/lib/task-types";
 import type { GithubRepo } from "@/lib/github-repos";
@@ -27,6 +25,7 @@ import { HealthOverview } from "./HealthOverview";
 import { Chat } from "./Chat";
 import { Sidebar } from "./Sidebar";
 import { ReleaseInfo } from "./ReleaseInfo";
+import { RepoSettings } from "./RepoSettings";
 
 // req-041: ab dieser Fensterbreite wandert die Navigation von der unteren
 // Leiste in die Seitenleiste am linken Rand.
@@ -693,235 +692,35 @@ export function AppShell({
                         >
                           <Icon name="trash" size={18} />
                         </button>
-                        {/* req-012/req-028, aufklappbar seit req-030: bring
-                            this repo up to the appbaua standard and pick its
-                            model. Own line, so the entry above stays
-                            readable; hidden until the entry is expanded. */}
+                        {/* req-012/req-028, aufklappbar seit req-030,
+                            übersichtlich seit req-066: beschriftete Zeilen,
+                            ab Tablet-Breite zwei nebeneinander; Umstellen
+                            abgesetzt darunter. */}
                         {openRepoId === r.id && (
-                          <div
-                            style={{
-                              flexBasis: "100%",
-                              minWidth: 0,
-                              display: "flex",
-                              alignItems: "center",
-                              flexWrap: "wrap",
-                              gap: "var(--space-2)",
-                            }}
-                          >
-                            <button
-                              className="btn btn-secondary"
-                              aria-label={`${r.name} auf appbaua umstellen`}
-                              onClick={() => convert(r.id)}
-                              disabled={converting !== null}
-                              style={{
-                                flex: "none",
-                                fontSize: 12,
-                                padding: "6px 10px",
-                              }}
-                            >
-                              <Icon name="sync" size={15} />
-                              {busy ? "Wird umgestellt …" : "Auf appbaua umstellen"}
-                            </button>
-                            {/* req-028: which Claude model this repo's runs
-                                use. Persists until changed; a running step
-                                finishes with its own model. */}
-                            <select
-                              aria-label={`${r.name}: Modell`}
-                              value={r.model}
-                              onChange={(e) =>
-                                setModel(r.id, e.target.value as RepoModel)
-                              }
-                              style={{
-                                flex: "none",
-                                fontSize: 12,
-                                padding: "5px 8px",
-                                borderRadius: "var(--radius-sm, 6px)",
-                                background: "var(--color-surface)",
-                                color: "var(--color-text)",
-                                border:
-                                  "1px solid color-mix(in srgb, var(--color-text) 20%, transparent)",
-                              }}
-                            >
-                              {REPO_MODELS.map((m) => (
-                                <option key={m} value={m}>
-                                  {REPO_MODEL_LABELS[m]}
-                                </option>
-                              ))}
-                            </select>
-                            {/* req-044: wie viele Bugs+Requirements der
-                                Worker hier pro Woche höchstens abarbeitet;
-                                leer = unbegrenzt. */}
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "var(--space-2)",
-                                flex: "none",
-                                fontSize: 12,
-                                color: muted(70),
-                              }}
-                            >
-                              Wochenbudget
-                              <input
-                                type="number"
-                                min={1}
-                                inputMode="numeric"
-                                aria-label={`${r.name}: Wochenbudget`}
-                                value={r.weeklyBudget ?? ""}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const parsed =
-                                    raw === "" ? null : Number(raw);
-                                  setRepos((prev) =>
-                                    prev.map((x) =>
-                                      x.id === r.id
-                                        ? { ...x, weeklyBudget: parsed }
-                                        : x,
-                                    ),
-                                  );
-                                }}
-                                onBlur={() =>
-                                  setWeeklyBudget(r.id, r.weeklyBudget ?? null)
-                                }
-                                placeholder="unbegrenzt"
-                                style={{
-                                  width: 60,
-                                  flex: "none",
-                                  fontSize: 12,
-                                  padding: "5px 8px",
-                                  borderRadius: "var(--radius-sm, 6px)",
-                                  background: "var(--color-surface)",
-                                  color: "var(--color-text)",
-                                  border:
-                                    "1px solid color-mix(in srgb, var(--color-text) 20%, transparent)",
-                                }}
-                              />
-                              {/* req-044 AC10: wie viel vom Wochenbudget
-                                  schon verbraucht ist — nur sichtbar, wenn
-                                  überhaupt eines eingetragen ist. */}
-                              {r.weeklyBudget != null && (
-                                <span>
-                                  {weeklyUsage[r.id] ?? 0}/{r.weeklyBudget}{" "}
-                                  diese Woche
-                                </span>
-                              )}
-                            </span>
-                            {/* req-032: überwachen — eigener Schalter, eigene
-                                Bedeutung. Eine App kann überwacht werden, ohne
-                                dass der Worker an ihr arbeitet, und umgekehrt. */}
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "var(--space-2)",
-                                flex: "none",
-                                fontSize: 12,
-                                color: muted(70),
-                              }}
-                            >
-                              überwachen
-                              <button
-                                role="switch"
-                                aria-checked={r.monitored}
-                                aria-label={`${r.name} überwachen`}
-                                onClick={() => toggleMonitored(r.id)}
-                                style={{
-                                  flex: "none",
-                                  width: 40,
-                                  height: 24,
-                                  borderRadius: 999,
-                                  border: "none",
-                                  padding: 3,
-                                  display: "flex",
-                                  cursor: "pointer",
-                                  justifyContent: r.monitored
-                                    ? "flex-end"
-                                    : "flex-start",
-                                  background: r.monitored
-                                    ? "var(--color-accent)"
-                                    : "color-mix(in srgb, var(--color-text) 22%, transparent)",
-                                  transition: "background .15s ease",
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    width: 18,
-                                    height: 18,
-                                    borderRadius: 999,
-                                    background: "var(--color-bg)",
-                                    boxShadow: "0 1px 2px rgba(0,0,0,.4)",
-                                  }}
-                                />
-                              </button>
-                            </span>
-                            {/* req-047: Selbstauftrag — gehört dem Repo, nicht
-                                der Task-Art; eigener Schalter je Repo, aus bis
-                                jemand ihn bewusst einschaltet. */}
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "var(--space-2)",
-                                flex: "none",
-                                fontSize: 12,
-                                color: muted(70),
-                              }}
-                            >
-                              Selbstauftrag
-                              <button
-                                role="switch"
-                                aria-checked={Boolean(r.selfAssign)}
-                                aria-label={`${r.name} Selbstauftrag`}
-                                onClick={() => toggleSelfAssign(r.id)}
-                                style={{
-                                  flex: "none",
-                                  width: 40,
-                                  height: 24,
-                                  borderRadius: 999,
-                                  border: "none",
-                                  padding: 3,
-                                  display: "flex",
-                                  cursor: "pointer",
-                                  justifyContent: r.selfAssign
-                                    ? "flex-end"
-                                    : "flex-start",
-                                  background: r.selfAssign
-                                    ? "var(--color-accent)"
-                                    : "color-mix(in srgb, var(--color-text) 22%, transparent)",
-                                  transition: "background .15s ease",
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    width: 18,
-                                    height: 18,
-                                    borderRadius: 999,
-                                    background: "var(--color-bg)",
-                                    boxShadow: "0 1px 2px rgba(0,0,0,.4)",
-                                  }}
-                                />
-                              </button>
-                            </span>
-                            {result && (
-                              <span
-                                role="status"
-                                style={{
-                                  // Beside the button while it fits, on its own
-                                  // line as soon as it does not.
-                                  flex: "1 1 160px",
-                                  minWidth: 0,
-                                  fontSize: 12,
-                                  lineHeight: 1.35,
-                                  wordBreak: "break-word",
-                                  color: result.ok
-                                    ? muted(70)
-                                    : "var(--color-accent-300)",
-                                }}
-                              >
-                                {result.text}
-                              </span>
-                            )}
-                          </div>
+                          <RepoSettings
+                            repo={r}
+                            columns={width >= SIDEBAR_BREAKPOINT ? 2 : 1}
+                            usage={weeklyUsage[r.id] ?? 0}
+                            busy={busy}
+                            convertDisabled={converting !== null}
+                            result={result}
+                            onConvert={() => convert(r.id)}
+                            onModel={(m) => setModel(r.id, m)}
+                            onBudgetChange={(parsed) =>
+                              setRepos((prev) =>
+                                prev.map((x) =>
+                                  x.id === r.id
+                                    ? { ...x, weeklyBudget: parsed }
+                                    : x,
+                                ),
+                              )
+                            }
+                            onBudgetCommit={() =>
+                              setWeeklyBudget(r.id, r.weeklyBudget ?? null)
+                            }
+                            onToggleMonitored={() => toggleMonitored(r.id)}
+                            onToggleSelfAssign={() => toggleSelfAssign(r.id)}
+                          />
                         )}
                       </div>
                     );

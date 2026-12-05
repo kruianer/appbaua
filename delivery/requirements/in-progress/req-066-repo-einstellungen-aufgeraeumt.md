@@ -36,13 +36,13 @@ Zeilen sind.
 
 # Acceptance Criteria
 
-- [ ] Given ich klappe auf dem iPhone ein Repo auf, when ich es ansehe,
+- [x] Given ich klappe auf dem iPhone ein Repo auf, when ich es ansehe,
       then steht jede Einstellung in einer eigenen Zeile mit ihrer
       Beschriftung.
-- [ ] Given ich klappe auf dem iPhone ein Repo auf, when ich es ansehe,
+- [x] Given ich klappe auf dem iPhone ein Repo auf, when ich es ansehe,
       then ist KEINE Beschriftung abgeschnitten und KEIN seitliches
       Rollen nötig.
-- [ ] Given ich klappe auf dem iPad ein Repo auf, when ich es ansehe,
+- [x] Given ich klappe auf dem iPad ein Repo auf, when ich es ansehe,
       then stehen zwei Einstellungen nebeneinander.
 - [ ] Given ich sehe das Feld für das Wochenbudget, when ich es ansehe,
       then steht dabei, dass die Zahl Bugs und Requirements pro Woche
@@ -54,15 +54,15 @@ Zeilen sind.
       ich, dass 3 von 10 verbraucht sind.
 - [ ] Given für ein Repo ist KEIN Wochenbudget eingetragen, when ich
       das Repo aufklappe, then steht dort KEINE Verbrauchsangabe.
-- [ ] Given ich klappe ein Repo auf, when ich es ansehe, then ist der
+- [x] Given ich klappe ein Repo auf, when ich es ansehe, then ist der
       Knopf zum Umstellen von den Einstellungen räumlich abgesetzt.
-- [ ] Given ich habe ein Repo umgestellt, when die Meldung erscheint,
+- [x] Given ich habe ein Repo umgestellt, when die Meldung erscheint,
       then steht sie unter dem Knopf als eigener Block und NICHT in
       derselben Zeile wie ein Schalter.
-- [ ] Given die Meldung nach dem Umstellen ist mehrere Zeilen lang,
+- [x] Given die Meldung nach dem Umstellen ist mehrere Zeilen lang,
       when ich sie auf dem iPhone lese, then ist jede Zeile
       vollständig lesbar.
-- [ ] Given das Umstellen ist fehlgeschlagen, when ich die Meldung
+- [x] Given das Umstellen ist fehlgeschlagen, when ich die Meldung
       lese, then erkenne ich an ihrer Darstellung, dass es ein Fehler
       war.
 - [ ] Given ich ändere auf dem iPhone das Wochenbudget, when ich das

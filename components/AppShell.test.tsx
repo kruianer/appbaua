@@ -957,3 +957,43 @@ describe("Repo-Zeile — aufklappbar (req-030)", () => {
     expect(modelSelect()).toBeInTheDocument();
   });
 });
+
+// req-066: die aufgeklappten Einstellungen passen sich der Breite an — ein
+// Layout für alle Geräte, am iPhone eine Spalte, am iPad zwei.
+describe("Repo-Einstellungen in der App (req-066)", () => {
+  async function openFirstRepo(width: number) {
+    setWindowWidth(width);
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(screen.getByRole("button", { name: "Repos" }));
+    await screen.findByText("github.com/kruianer/appbaua");
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        '[data-repo-row][data-id="r1"] button',
+      )!,
+    );
+    return { user, grid: document.querySelector<HTMLElement>("[data-settings-grid]")! };
+  }
+
+  it("AC1: am iPhone steht eine Einstellung pro Zeile", async () => {
+    const { grid } = await openFirstRepo(390);
+    expect(grid.dataset.columns).toBe("1");
+  });
+
+  it("AC3: am iPad stehen zwei Einstellungen nebeneinander", async () => {
+    const { grid } = await openFirstRepo(820);
+    await waitFor(() => expect(grid.dataset.columns).toBe("2"));
+  });
+
+  it("AC8/AC9: nach dem Umstellen steht die Meldung unter dem Knopf, abgesetzt von den Einstellungen", async () => {
+    const { user } = await openFirstRepo(390);
+    await user.click(
+      screen.getByRole("button", { name: "appbaua auf appbaua umstellen" }),
+    );
+    const msg = await screen.findByText("Umstellung abgeschlossen.");
+    expect(
+      document.querySelector("[data-convert-section]"),
+    ).toContainElement(msg);
+    expect(document.querySelector("[data-settings-grid]")).not.toContainElement(msg);
+  });
+});
