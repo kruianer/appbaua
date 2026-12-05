@@ -28,10 +28,18 @@ export const RUNTIME_MARKER = "LAUFZEITVERHALTEN:";
 /** Marker, mit dem der Nachweis-Lauf sein Ergebnis meldet. */
 export const DEV_PROOF_MARKER = "DEV-NACHWEIS:";
 
-export type DevProofVerdict = "gelungen" | "misslungen" | "unerreichbar";
+/**
+ * "ohne Zugang" (bug-045): alles, was der Lauf prüfen konnte, stimmte — der
+ * Rest scheiterte NUR am fehlenden Zugang (Anmeldung). Das Requirement ist
+ * dann nicht fehlgeschlagen; der Verlauf nennt, was ungeprüft blieb.
+ */
+export type DevProofVerdict = "gelungen" | "misslungen" | "unerreichbar" | "ohne Zugang";
 
 /** Wie der Verlauf einen gelungenen Nachweis einleitet. */
 export const DEV_PROOF_OK_LABEL = "Nachweis in dev";
+
+/** Wie der Verlauf einen Nachweis einleitet, dem nur der Zugang fehlte (bug-045). */
+export const DEV_PROOF_NO_ACCESS_LABEL = "Nachweis in dev ohne Zugang zu Teilen";
 
 /** Wie der Verlauf einen misslungenen Nachweis einleitet. */
 export const DEV_PROOF_FAILED_MESSAGE = "Nachweis in dev misslungen";
@@ -87,9 +95,12 @@ export function parseDevProof(report: string): DevProof {
   const idx = report.lastIndexOf(DEV_PROOF_MARKER);
   if (idx === -1) return { verdict: "misslungen", findings: NO_VERDICT_REASON };
   const rest = report.slice(idx + DEV_PROOF_MARKER.length);
-  const m = rest.match(/^\s*\**\s*(gelungen|misslungen|unerreichbar)\b\**[ \t]*[:—-]?/i);
+  const m = rest.match(
+    /^\s*\**\s*\**(gelungen|misslungen|unerreichbar|ohne[ \t]+zugang)\b\**[ \t]*[:—-]?/i,
+  );
   if (!m) return { verdict: "misslungen", findings: NO_VERDICT_REASON };
-  const verdict = m[1].toLowerCase() as DevProofVerdict;
+  const word = m[1].toLowerCase().replace(/\s+/g, " ");
+  const verdict = (word === "ohne zugang" ? "ohne Zugang" : word) as DevProofVerdict;
   const findings = rest.slice(m[0].length).trim();
   return { verdict, findings };
 }
@@ -114,6 +125,15 @@ const PROOF_RULES: [RegExp, string][] = [
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g, REDACTED],
 ];
 
+/**
+ * Zählt dieses Ergebnis als erbracht? "gelungen" ja, und "ohne Zugang" auch
+ * (bug-045): ein Nachweis, der nur am fehlenden Zugang scheitert, macht das
+ * Requirement nicht zum Fehlschlag.
+ */
+export function proofCounts(proof: DevProof): boolean {
+  return proof.verdict === "gelungen" || proof.verdict === "ohne Zugang";
+}
+
 /** Den Nachweis von Zugangsschlüsseln und Passwörtern befreien (AC6). */
 export function scrubProof(text: string, extraSecrets: string[] = []): string {
   let out = redact(text, extraSecrets);
@@ -137,9 +157,11 @@ export function devProofText(proof: DevProof, extraSecrets: string[] = []): stri
   const label =
     proof.verdict === "gelungen"
       ? DEV_PROOF_OK_LABEL
-      : proof.verdict === "unerreichbar"
-        ? DEV_UNREACHABLE_MESSAGE
-        : DEV_PROOF_FAILED_MESSAGE;
+      : proof.verdict === "ohne Zugang"
+        ? DEV_PROOF_NO_ACCESS_LABEL
+        : proof.verdict === "unerreichbar"
+          ? DEV_UNREACHABLE_MESSAGE
+          : DEV_PROOF_FAILED_MESSAGE;
   return findings ? `${label}: ${findings}` : label;
 }
 
@@ -194,4 +216,95 @@ export async function probeDev(
     }
   }
   return { ok: false, reason: `${reason} — ${attempts} Versuch(e)` };
+}
+
+// ---------------------------------------------------------------------------
+// Welcher Stand läuft in dev (bug-045)?
+//
+// Bei req-064 und req-065 lief der Nachweis, bevor der Deploy fertig war —
+// "erreichbar" hieß nur, dass die ALTE Fassung antwortete. Seit bug-045 meldet
+// die App unter VERSION_PATH ihre Commit-Kennung; der Worker wartet, bis dort
+// sein eben gepushter Stand steht. Apps, die das (noch) nicht anbieten, melden
+// "unbekannt" — dann muss der Nachweis-Lauf es selbst feststellen.
+
+/** Wo eine App ihren laufenden Stand meldet: JSON `{ "commit": "<sha>" }`. */
+export const VERSION_PATH = "/api/version";
+
+export type DevCommitState =
+  | { state: "läuft"; running: string }
+  | { state: "alt"; running: string }
+  | { state: "unbekannt" };
+
+/** Wie der Verlauf einen dev meldet, der den neuen Stand nicht ausliefert. */
+export const DEV_OLD_STATE_MESSAGE = "dev liefert den neuen Stand nicht aus";
+
+/** Gleiche Kennung, auch wenn eine davon gekürzt ist (mind. 7 Zeichen). */
+export function sameCommit(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (x.length < 7 || y.length < 7) return false;
+  return x.startsWith(y) || y.startsWith(x);
+}
+
+/** Wie lange der Worker auf den neuen Stand wartet: der Deploy baut und testet. */
+export const COMMIT_ATTEMPTS = 30;
+export const COMMIT_WAIT_MS = 30_000;
+
+/**
+ * Wartet, bis dev den Stand `commit` ausliefert. "läuft", sobald er dort
+ * steht; "alt", wenn dev nach allen Versuchen eine andere Kennung meldet;
+ * "unbekannt", wenn dev keine Kennung meldet (kein VERSION_PATH, keine
+ * Kennung im Abbild) — dann ist nicht zu entscheiden, und es wird nicht
+ * länger gewartet als nötig. Wirft nie.
+ */
+export async function awaitDevCommit(
+  url: string,
+  commit: string | null,
+  deps: ProbeDeps = {},
+): Promise<DevCommitState> {
+  if (!commit) return { state: "unbekannt" };
+  const doFetch = deps.fetchImpl ?? fetch;
+  const sleep = deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
+  const attempts = Math.max(1, deps.attempts ?? COMMIT_ATTEMPTS);
+  const target = `${url.replace(/\/+$/, "")}${VERSION_PATH}`;
+  let running: string | null = null;
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) await sleep(deps.waitMs ?? COMMIT_WAIT_MS);
+    let reported: string | null = null;
+    let unsupported = false;
+    try {
+      const res = await doFetch(target, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(deps.timeoutMs ?? PROBE_TIMEOUT_MS),
+      });
+      if (DOWN_STATUSES.has(res.status)) {
+        // mitten im Neustart — weiter warten
+      } else if (!res.ok) {
+        unsupported = true;
+      } else {
+        const body = (await res.json().catch(() => null)) as { commit?: unknown } | null;
+        if (body && typeof body.commit === "string" && body.commit.trim()) {
+          reported = body.commit.trim();
+        } else {
+          unsupported = true;
+        }
+      }
+    } catch {
+      // Netzfehler während des Neustarts — weiter warten
+    }
+    if (reported) {
+      if (sameCommit(reported, commit)) return { state: "läuft", running: reported };
+      running = reported;
+    } else if (unsupported && running === null) {
+      // Die App meldet keinen Stand. War vorher auch keiner zu sehen, bietet
+      // sie es nicht an — darauf zu warten, hieße zehn Minuten umsonst.
+      return { state: "unbekannt" };
+    }
+  }
+  return running ? { state: "alt", running } : { state: "unbekannt" };
+}
+
+/** Was der Verlauf sagt, wenn dev nach dem Warten noch einen anderen Stand ausliefert. */
+export function oldStateText(commit: string, running: string): string {
+  return `${DEV_OLD_STATE_MESSAGE}: dort läuft ${running.slice(0, 12)} statt ${commit}`;
 }

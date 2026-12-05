@@ -108,6 +108,12 @@ Nachweis nicht oder ist dev nicht erreichbar, ist das Requirement nicht
 fertig und landet in `failed/`. Bugs und reine Logik brauchen keinen
 Nachweis.
 
+Hinter die Anmeldung kommt der Worker in dev über den Nachweis-Zugang
+(bug-045, siehe [delivery/devops.md](delivery/devops.md)), und über
+`/api/version` erfährt er, ob dev schon seinen Stand ausliefert. Was er
+nicht prüfen kann, nennt er beim Namen; scheitert der Nachweis NUR am
+fehlenden Zugang ("ohne Zugang"), ist das Requirement nicht fehlgeschlagen.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in

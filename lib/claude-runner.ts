@@ -10,7 +10,16 @@ import {
   BR_DOC_FIELD,
   BR_KEY_FIELD,
 } from "./business-requirements";
-import { DEV_PROOF_MARKER, RUNTIME_MARKER } from "./dev-proof";
+import {
+  DEV_PROOF_MARKER,
+  RUNTIME_MARKER,
+  VERSION_PATH,
+  type DevCommitState,
+} from "./dev-proof";
+import { PROOF_KEY_HEADER, PROOF_SESSION_PATH } from "./proof-access";
+
+/** Die Umgebungsvariable, in der der Worker den Nachweis-Schlüssel hat (bug-045). */
+export const DEV_PROOF_KEY_ENV = "DEV_PROOF_KEY";
 import { DEFAULT_RUN_TIMEOUT_MINUTES, formatRunTimeout } from "./run-timeout";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
@@ -241,28 +250,63 @@ export function devProofPrompt(args: {
   mdRelPath: string;
   devUrl: string;
   commit: string | null;
+  /** Was /api/version in dev über den laufenden Stand gesagt hat (bug-045). */
+  deployed?: DevCommitState;
+  /** Hat der Worker einen Nachweis-Schlüssel (DEV_PROOF_KEY) für Seiten hinter der Anmeldung? */
+  hasAccessKey?: boolean;
 }): string {
+  const deployed = args.deployed ?? { state: "unbekannt" as const };
+  const stateLines =
+    deployed.state === "läuft"
+      ? [
+          `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden, und dev liefert ihn`,
+          `  nachweislich aus: ${args.devUrl}${VERSION_PATH} meldet ${deployed.running}. Belege das im Ergebnis.`,
+        ]
+      : [
+          args.commit
+            ? `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`
+            : `- Der fertige Stand ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`,
+          `  dev meldet unter ${VERSION_PATH} keinen Stand. Stelle selbst fest, dass dev diesen Stand`,
+          `  ausliefert (warte notfalls auf den Deploy), und schreibe, woran du es erkannt hast — oder`,
+          `  dass du es nicht feststellen konntest. Läuft dort nachweislich noch der alte Stand, ist der`,
+          `  Nachweis misslungen.`,
+        ];
+  const accessLines = args.hasAccessKey
+    ? [
+        `- Seiten hinter der Anmeldung: Der Nachweis-Schlüssel steht in der Umgebungsvariable`,
+        `  $${DEV_PROOF_KEY_ENV}. Benutze ihn NUR über diese Variable, gib ihn nie aus und schreibe ihn`,
+        `  in keine Datei. Wie die App ihn annimmt, steht — falls vorhanden — im Abschnitt`,
+        `  "Nachweis-Zugang" der delivery/devops.md dieses Repos; bei appbaua ist es`,
+        `  POST ${args.devUrl}${PROOF_SESSION_PATH} mit dem Kopf "${PROOF_KEY_HEADER}: $${DEV_PROOF_KEY_ENV}",`,
+        `  danach gilt das gesetzte Sitzungs-Cookie (im Browser z.B. per Playwright`,
+        `  context.request.post, bei curl mit -c/-b).`,
+      ]
+    : [
+        `- Seiten hinter der Anmeldung: Für diesen Lauf ist kein Nachweis-Schlüssel eingerichtet`,
+        `  ($${DEV_PROOF_KEY_ENV} ist leer). Versuche nicht, die Anmeldung zu umgehen.`,
+      ];
   return [
     `Weise in der dev-Umgebung nach, dass ${args.mdRelPath} dort wirklich so funktioniert,`,
     `wie seine Akzeptanzkriterien es beschreiben — grüne Tests genügen hier nicht.`,
     ``,
     `- dev-Umgebung: ${args.devUrl}. Prüfe AUSSCHLIESSLICH dagegen, NIE gegen prod.`,
-    args.commit
-      ? `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`
-      : `- Der fertige Stand ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`,
-    `  Stelle zuerst fest, dass dev diesen Stand ausliefert (warte notfalls auf den Deploy).`,
-    `  Läuft dort nachweislich noch der alte Stand, ist der Nachweis misslungen.`,
+    ...stateLines,
     `- Prüfe jedes Kriterium, das laufendes Verhalten beschreibt, in dev selbst — mit HTTP-Aufrufen,`,
     `  einem Browser, den Logs der Umgebung. Kriterien, die nur Logik beschreiben, lässt du aus.`,
+    ...accessLines,
+    `- Was du geprüft hast, belegst du (was aufgerufen, was gesehen). Was du NICHT prüfen konntest,`,
+    `  nennst du beim Namen — je Kriterium, mit dem Grund.`,
     `- Ändere KEINEN Code, committe und pushe NICHTS. Du prüfst, du reparierst nicht.`,
     `- Schreibe in deine Antwort KEINEN Zugangsschlüssel, kein Passwort, keinen Token und kein Cookie —`,
     `  auch nicht gekürzt. Nenne stattdessen, DASS du dich angemeldet hast.`,
     ``,
     `Beende deine letzte Antwort mit einer eigenen Zeile`,
-    `"${DEV_PROOF_MARKER} gelungen", "${DEV_PROOF_MARKER} misslungen" oder`,
+    `"${DEV_PROOF_MARKER} gelungen", "${DEV_PROOF_MARKER} misslungen",`,
+    `"${DEV_PROOF_MARKER} ohne Zugang" (alles, was du prüfen konntest, stimmte, und der Rest`,
+    `scheiterte NUR daran, dass du nicht hinter die Anmeldung kamst) oder`,
     `"${DEV_PROOF_MARKER} unerreichbar" (wenn dev nicht antwortet), danach in wenigen`,
     `Zeilen, was du in dev festgestellt hast — je geprüftem Kriterium, was du aufgerufen`,
-    `und was du gesehen hast. Der Betreiber liest das vor der Abnahme.`,
+    `und was du gesehen hast, und je ungeprüftem, warum nicht. Der Betreiber liest das vor der Abnahme.`,
     `Arbeite vollständig autonom; frage nichts.`,
   ].join("\n");
 }

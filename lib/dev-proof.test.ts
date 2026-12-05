@@ -158,3 +158,120 @@ describe("probeDev (req-059)", () => {
     });
   });
 });
+
+// bug-045: ein Nachweis, der nur am fehlenden Zugang scheitert, ist kein
+// Fehlschlag; und der Worker erfährt, welcher Stand in dev läuft.
+import {
+  DEV_PROOF_NO_ACCESS_LABEL,
+  awaitDevCommit,
+  oldStateText,
+  proofCounts,
+  sameCommit,
+} from "./dev-proof";
+
+describe("Nachweis ohne Zugang (bug-045)", () => {
+  it("liest 'ohne Zugang' als eigenes Ergebnis, auch fett oder mit Doppelpunkt", () => {
+    for (const r of [
+      "DEV-NACHWEIS: ohne Zugang\n- Seite X: nicht geprüft",
+      "**DEV-NACHWEIS:** **ohne Zugang**: - Seite X: nicht geprüft",
+      "DEV-NACHWEIS: Ohne  Zugang — - Seite X: nicht geprüft",
+    ]) {
+      const p = parseDevProof(r);
+      expect(p.verdict).toBe("ohne Zugang");
+      expect(p.findings).toContain("Seite X: nicht geprüft");
+    }
+  });
+
+  it("zählt als erbracht wie 'gelungen' — 'misslungen' und 'unerreichbar' nicht", () => {
+    expect(proofCounts({ verdict: "gelungen", findings: "" })).toBe(true);
+    expect(proofCounts({ verdict: "ohne Zugang", findings: "" })).toBe(true);
+    expect(proofCounts({ verdict: "misslungen", findings: "" })).toBe(false);
+    expect(proofCounts({ verdict: "unerreichbar", findings: "" })).toBe(false);
+  });
+
+  it("der Verlauf sagt, dass Teile ohne Zugang blieben, und nennt sie", () => {
+    const t = devProofText({ verdict: "ohne Zugang", findings: "- Einstellungen iPad: nicht geprüft" });
+    expect(t).toBe(`${DEV_PROOF_NO_ACCESS_LABEL}: - Einstellungen iPad: nicht geprüft`);
+  });
+});
+
+describe("sameCommit (bug-045)", () => {
+  it("kurze und lange Kennung desselben Stands sind gleich", () => {
+    expect(sameCommit("282a765", "282a765f00aa")).toBe(true);
+    expect(sameCommit("282A765F00", "282a765")).toBe(true);
+  });
+  it("andere Stände und zu kurze Kennungen nicht", () => {
+    expect(sameCommit("282a765", "ef77799")).toBe(false);
+    expect(sameCommit("282a", "282a765")).toBe(false);
+  });
+});
+
+describe("awaitDevCommit (bug-045)", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const sleep = vi.fn(async () => {});
+
+  it("fragt /api/version der dev-Adresse ab und meldet 'läuft', sobald der neue Stand dort steht", async () => {
+    const fetchImpl = vi
+      .fn(async (_u: string | URL | Request, _i?: RequestInit) => json(200, { commit: "282a765f00" }))
+      .mockImplementationOnce(async () => json(200, { commit: "ef77799aaa" }))
+      .mockImplementationOnce(async () => {
+        throw new Error("ECONNREFUSED");
+      })
+      .mockImplementationOnce(async () => json(530, {}));
+    const r = await awaitDevCommit("https://dev.appbaua.com/", "282a765", {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep,
+      attempts: 10,
+    });
+    expect(r).toEqual({ state: "läuft", running: "282a765f00" });
+    expect(String(fetchImpl.mock.calls[0][0])).toBe("https://dev.appbaua.com/api/version");
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it("steht nach allen Versuchen noch ein anderer Stand dort: 'alt' mit dessen Kennung", async () => {
+    const fetchImpl = vi.fn(async () => json(200, { commit: "ef77799aaa" }));
+    const r = await awaitDevCommit("https://dev.appbaua.com", "282a765", {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep,
+      attempts: 3,
+    });
+    expect(r).toEqual({ state: "alt", running: "ef77799aaa" });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(oldStateText("282a765", "ef77799aaa")).toContain("dort läuft ef77799aaa statt 282a765");
+  });
+
+  it("meldet die App keinen Stand (kein /api/version, keine Kennung): sofort 'unbekannt', kein Warten", async () => {
+    for (const res of [json(404, {}), json(200, { commit: null }), new Response("", { status: 307 })]) {
+      const fetchImpl = vi.fn(async () => res.clone());
+      const r = await awaitDevCommit("https://dev.example.com", "282a765", {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        sleep,
+        attempts: 10,
+      });
+      expect(r).toEqual({ state: "unbekannt" });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("ohne eigene Kennung gibt es nichts zu vergleichen", async () => {
+    const fetchImpl = vi.fn();
+    expect(await awaitDevCommit("https://dev.appbaua.com", null, { fetchImpl })).toEqual({
+      state: "unbekannt",
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("dev antwortet die ganze Zeit nicht: 'unbekannt' — die Erreichbarkeit prüft probeDev", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error("timeout");
+    });
+    expect(
+      await awaitDevCommit("https://dev.appbaua.com", "282a765", {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        sleep,
+        attempts: 2,
+      }),
+    ).toEqual({ state: "unbekannt" });
+  });
+});

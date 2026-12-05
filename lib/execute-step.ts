@@ -80,13 +80,17 @@ import {
 } from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
+  type DevCommitState,
   type ProbeResult,
   DEV_UNREACHABLE_MESSAGE,
   NO_DEV_URL_REASON,
+  awaitDevCommit,
   devProofText,
   needsDevProof,
+  oldStateText,
   parseDevProof,
   probeDev,
+  proofCounts,
 } from "./dev-proof";
 import {
   extractReleaseInfo,
@@ -328,6 +332,17 @@ export type ExecuteDeps = {
    * triggers the dev deploy, before the proof run — and never against prod.
    */
   probeDev: (url: string | null) => Promise<ProbeResult>;
+  /**
+   * Liefert dev schon den eben gepushten Stand aus (bug-045)? Fragt die
+   * Commit-Kennung der App ab und wartet auf den Deploy.
+   */
+  awaitDevCommit: (url: string, commit: string | null) => Promise<DevCommitState>;
+  /**
+   * Der Schlüssel, mit dem sich der Nachweis-Lauf in dev anmeldet (bug-045),
+   * oder null. Nur, um zu sagen OB es ihn gibt, und um ihn aus dem Verlauf zu
+   * tilgen — der Lauf selbst liest ihn aus seiner Umgebung.
+   */
+  devProofKey: () => string | null;
   /** Publish the .md this step works on (req-008). */
   setCurrentMd: typeof setCurrentMd;
   /** Publish the live Claude output tail of this step (req-008). */
@@ -436,6 +451,8 @@ const defaultDeps = (): ExecuteDeps => ({
   runTestGate: (dir, stack) => runTestGate(dir, stack),
   findMissingTools: (dir, stack) => missingTools(dir, stack),
   probeDev: (url) => probeDev(url),
+  awaitDevCommit: (url, commit) => awaitDevCommit(url, commit),
+  devProofKey: () => process.env.DEV_PROOF_KEY?.trim() || null,
   setCurrentMd,
   setCurrentOutput,
   setCurrentModel,
@@ -1126,12 +1143,26 @@ async function runStep(
       proofText = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
     } else {
       const commit = await d.headCommit(dir).catch(() => null);
-      const run = await claude(devProofPrompt({ mdRelPath: mdRel, devUrl, commit }));
-      const proof = run.ok
-        ? parseDevProof(run.report)
-        : { verdict: "misslungen" as const, findings: `Nachweis-Lauf fehlgeschlagen: ${run.summary}` };
-      proofText = devProofText(proof, [token]);
-      proven = proof.verdict === "gelungen";
+      // bug-045: erst warten, bis dev DIESEN Stand ausliefert — sonst weist
+      // der Lauf womöglich die alte Fassung nach (req-064/065).
+      const deployed = await d
+        .awaitDevCommit(devUrl, commit)
+        .catch((): DevCommitState => ({ state: "unbekannt" }));
+      if (deployed.state === "alt" && commit) {
+        proofText = oldStateText(commit, deployed.running);
+      } else {
+        const key = d.devProofKey();
+        const run = await claude(
+          devProofPrompt({ mdRelPath: mdRel, devUrl, commit, deployed, hasAccessKey: key !== null }),
+        );
+        const proof = run.ok
+          ? parseDevProof(run.report)
+          : { verdict: "misslungen" as const, findings: `Nachweis-Lauf fehlgeschlagen: ${run.summary}` };
+        proofText = devProofText(proof, key ? [token, key] : [token]);
+        // bug-045: scheitert der Nachweis NUR am fehlenden Zugang, ist das
+        // Requirement nicht fehlgeschlagen — der Verlauf nennt, was offen blieb.
+        proven = proofCounts(proof);
+      }
     }
     if (!proven) {
       const parked = await parkFailed(

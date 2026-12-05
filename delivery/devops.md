@@ -183,6 +183,45 @@ im Passwortmanager). Stufe 2 ist der Notausgang, nicht der reguläre Weg —
 sie kostet den kompletten Auth-Zustand der Umgebung, inklusive aller
 eingeladenen Nutzer.
 
+## Nachweis-Zugang (bug-045)
+
+Seit req-059 weist der Worker Laufzeitverhalten in dev nach. Fast alles
+in appbaua liegt hinter der Anmeldung, und die geht nur per Passkey —
+den hat der Worker nicht. Darum gibt es für dev (und NUR für dev) einen
+zweiten Weg hinein:
+
+- `POST https://dev.appbaua.com/api/auth/proof-session` mit dem Kopf
+  `x-proof-key: <Schlüssel>` gibt eine Sitzung als Betreiber, die nach
+  einer Stunde endet (Cookie `appbaua_session`, wie beim Passkey-Login).
+- Die App öffnet diesen Weg nur, wenn `PROOF_ACCESS_KEY` gesetzt ist
+  (mind. 32 Zeichen) UND ihr `APP_ORIGIN` eine dev-Adresse ist. In prod
+  antwortet er mit 404 — auch wenn der Schlüssel dort aus Versehen stünde.
+  Ein falscher Schlüssel gibt 401 und keine Sitzung.
+- `GET /api/version` (ohne Anmeldung) meldet `{ "commit": "<sha>" }`, den
+  Stand, den der Deploy-Workflow gebaut hat. Der Worker wartet nach dem
+  Push darauf, bevor er nachweist; steht dort nach rund 15 Minuten noch
+  ein anderer Stand, gilt der Nachweis als misslungen.
+
+**Einmalige manuelle Schritte (macht der Nutzer, nicht der Worker):**
+
+1. Einen Schlüssel erzeugen: `openssl rand -hex 32`.
+2. In `~/appbaua-env/dev.env` eintragen: `PROOF_ACCESS_KEY=<Schlüssel>`
+   und `DEV_PROOF_KEY=<Schlüssel>`.
+3. In `~/appbaua-env/prod.env` NUR `DEV_PROOF_KEY=<Schlüssel>` eintragen
+   (der prod-Worker weist ebenfalls in dev nach) — NIE `PROOF_ACCESS_KEY`.
+4. Beide Umgebungen neu ausrollen.
+
+Ohne diese Schritte arbeitet der Worker wie zuvor, kommt aber nicht
+hinter die Anmeldung: Er nennt dann jedes Kriterium, das er deshalb
+nicht prüfen konnte, und meldet "ohne Zugang". Ein Requirement, dessen
+Nachweis NUR daran scheitert, landet nicht in `failed/`, sondern in
+`done/` — der Verlauf sagt, was ungeprüft blieb.
+
+Andere Apps, die der Worker betreut, können denselben Weg anbieten: Ein
+Abschnitt "Nachweis-Zugang" in ihrer `delivery/devops.md` beschreibt
+ihn, und der Nachweis-Lauf liest ihn dort. Der Worker hat genau einen
+Schlüssel (`DEV_PROOF_KEY`).
+
 ## Deploy Trigger
 
 - Push auf `dev`   → Workflow deployt automatisch die dev-Umgebung.

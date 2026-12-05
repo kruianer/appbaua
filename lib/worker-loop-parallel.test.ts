@@ -456,3 +456,133 @@ describe("req-061: Ausschalten während mehrere laufen", () => {
     expect(r.started()).toEqual(["A", "B", "C"]);
   });
 });
+
+// bug-046: Ein Repo, das erst WÄHREND eines Durchgangs Arbeit bekommt, stand
+// nicht in dessen Plan — der freie Platz blieb leer, bis die langen Läufe
+// fertig waren. Der Worker schaut jetzt in Abständen nach, solange ein Platz
+// frei ist, und plant dabei neu.
+describe("bug-046: ein freier Platz wird noch im laufenden Durchgang besetzt", () => {
+  /** A refill tick the test releases by hand, instead of a real 5-minute wait. */
+  function ticker() {
+    let release: (() => void) | null = null;
+    let calls = 0;
+    return {
+      refillTick: () => {
+        calls += 1;
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+      tick: async () => {
+        await vi.waitFor(() => expect(release).not.toBeNull());
+        const r = release as unknown as () => void;
+        release = null;
+        r();
+      },
+      calls: () => calls,
+    };
+  }
+
+  it("Arbeit kommt während zwei langer Läufe dazu → der dritte Platz wird belegt, ohne das Ende abzuwarten", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 3)));
+    const withWork = ["A", "B"];
+    const t = ticker();
+    const r = rig(withWork, { refillTick: t.refillTick });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B"]));
+
+    withWork.push("C"); // req nach C ready/ gepusht, während A und B laufen
+    await t.tick();
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+    expect(r.maxPerRepo()).toBe(1); // A und B bekamen keinen zweiten Lauf
+
+    withWork.length = 0;
+    await r.drain(pass);
+    expect(r.maxActive()).toBe(3);
+  });
+
+  it("ein Platz frei, zwei Repos bekommen Arbeit → das vordere in der Reihenfolge bekommt ihn", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 4)));
+    const withWork = ["A", "B"];
+    const t = ticker();
+    const r = rig(withWork, { refillTick: t.refillTick });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B"]));
+
+    withWork.push("D", "C");
+    await t.tick();
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
+    for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0));
+    expect(r.active()).toEqual(["A", "B", "C"]);
+
+    withWork.length = 0;
+    await r.drain(pass);
+  });
+
+  it("alle Plätze belegt → die Nachschau startet nichts", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 4)));
+    await setMaxParallel(2);
+    const withWork = ["A", "B"];
+    const t = ticker();
+    const r = rig(withWork, { refillTick: t.refillTick });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B"]));
+    // C und D sind schon im ersten Plan geprüft worden (nichts zu tun).
+    const startedBefore = r.started().length;
+
+    withWork.push("C");
+    expect(t.calls()).toBe(0); // kein Platz frei: es wird gar nicht nachgeschaut
+    for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0));
+    expect(r.started()).toHaveLength(startedBefore);
+
+    withWork.length = 0;
+    await r.drain(pass);
+  });
+
+  it("das Wochenbudget gilt auch für ein nachgerücktes Repo", async () => {
+    setStore(
+      createMemoryStore([...FIVE.slice(0, 2), { ...FIVE[2], weeklyBudget: 1 }]),
+    );
+    const earlier = new Date(WED_18.getTime() - 60 * 60_000).toISOString();
+    await logStore.append({
+      startedAt: earlier,
+      endedAt: earlier,
+      repo: "C",
+      taskType: "Requirements",
+      status: "success",
+      message: "erledigt",
+      md: "req-001.md",
+    });
+    const withWork = ["A", "B"];
+    const t = ticker();
+    const r = rig(withWork, { refillTick: t.refillTick });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B"]));
+
+    withWork.push("C");
+    await t.tick();
+    // Die Nachschau lief durch und wartet auf die nächste — C ist nicht dabei.
+    await vi.waitFor(() => expect(t.calls()).toBe(2));
+    expect(r.started()).not.toContain("C");
+
+    withWork.length = 0;
+    await r.drain(pass);
+  });
+
+  it("ist der Worker ausgeschaltet, startet auch die Nachschau nichts", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 3)));
+    const withWork = ["A", "B"];
+    const t = ticker();
+    const r = rig(withWork, { refillTick: t.refillTick });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B"]));
+
+    await setWorkerEnabled(false);
+    withWork.push("C");
+    await t.tick();
+    r.finish("A");
+    r.finish("B");
+    await pass;
+    expect(r.started()).toEqual(["A", "B"]);
+  });
+});

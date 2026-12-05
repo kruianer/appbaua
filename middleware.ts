@@ -20,6 +20,8 @@ const PUBLIC_PATHS = [
   "/register",
   "/recovery",
   "/api/auth",
+  // bug-045: welcher Stand läuft — nur eine Commit-Kennung, für den Worker.
+  "/api/version",
 ];
 
 export function isPublic(pathname: string): boolean {

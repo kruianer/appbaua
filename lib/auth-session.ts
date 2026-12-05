@@ -21,12 +21,13 @@ function newToken(): string {
 export async function createSession(
   userId: string,
   now: () => Date = () => new Date(),
+  ttlMs: number = SESSION_TTL_MS,
 ): Promise<string> {
   const session: AuthSession = {
     id: newToken(),
     userId,
     createdAt: now().toISOString(),
-    expiresAt: new Date(now().getTime() + SESSION_TTL_MS).toISOString(),
+    expiresAt: new Date(now().getTime() + ttlMs).toISOString(),
   };
   await getAuthStore().createSession(session);
   return session.id;

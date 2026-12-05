@@ -931,4 +931,34 @@ describe("Nachweis in dev (req-059)", () => {
     expect(p).toContain("KEINEN Zugangsschlüssel, kein Passwort");
     expect(p).toContain("Ändere KEINEN Code");
   });
+
+  // bug-045
+  it("bug-045: kennt das Ergebnis 'ohne Zugang' und verlangt, Ungeprüftes beim Namen zu nennen", () => {
+    expect(p).toContain("DEV-NACHWEIS: ohne Zugang");
+    expect(p).toContain("NICHT prüfen konntest");
+    expect(p).toContain("beim Namen");
+  });
+
+  it("bug-045: ohne Schlüssel sagt der Prompt das und verbietet, die Anmeldung zu umgehen", () => {
+    expect(p).toContain("kein Nachweis-Schlüssel eingerichtet");
+    expect(p).toContain("nicht, die Anmeldung zu umgehen");
+    expect(p).toContain("/api/version");
+  });
+
+  it("bug-045: mit Schlüssel zeigt er den Weg hinter die Anmeldung — nur über die Variable", () => {
+    const withKey = devProofPrompt({
+      mdRelPath: "delivery/requirements/in-progress/req-001.md",
+      devUrl: "https://dev.appbaua.com",
+      commit: "abc1234",
+      hasAccessKey: true,
+      deployed: { state: "läuft", running: "abc1234def" },
+    });
+    expect(withKey).toContain("$DEV_PROOF_KEY");
+    expect(withKey).toContain("https://dev.appbaua.com/api/auth/proof-session");
+    expect(withKey).toContain("x-proof-key");
+    expect(withKey).toContain("Nachweis-Zugang");
+    expect(withKey).toContain("gib ihn nie aus");
+    expect(withKey).toContain("meldet abc1234def");
+    expect(withKey).not.toContain("app.appbaua.com");
+  });
 });
