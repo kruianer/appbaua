@@ -8,6 +8,7 @@ import {
   REBASED_DETAIL,
   REMOTE_PROBE_TIMEOUT_MS,
   commitAndPush,
+  commitLocal,
   isStaleBranchPush,
   isTransientNetworkError,
   prepareRepo,
@@ -1072,5 +1073,22 @@ describe("pushStages mit Rebase-Retry (req-062-Verlust)", () => {
     for (const call of calls) {
       for (const arg of call.args) expect(arg).not.toContain(PAT);
     }
+  });
+});
+
+describe("commitLocal (req-060)", () => {
+  it("commits what is there, and pushes nothing", async () => {
+    const { runImpl, calls } = fakeGit(dirtyStatus);
+    const res = await commitLocal("/work/x", "worker: Entwurf", { runImpl });
+    expect(res.committed).toBe(true);
+    expect(sub(calls, "commit")!.args).toEqual(["commit", "-m", "worker: Entwurf"]);
+    expect(sub(calls, "push")).toBeUndefined();
+  });
+
+  it("commits nothing in a clean working copy", async () => {
+    const { runImpl, calls } = fakeGit();
+    const res = await commitLocal("/work/x", "worker: Entwurf", { runImpl });
+    expect(res).toEqual({ committed: false, detail: "keine Aenderungen" });
+    expect(sub(calls, "commit")).toBeUndefined();
   });
 });

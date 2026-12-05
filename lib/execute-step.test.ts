@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import {
   PREPARE_FAILED_MESSAGE,
@@ -24,7 +25,11 @@ import {
   GATE_GREEN_MESSAGE,
   GATE_RED_MESSAGE,
   NO_TEST_COMMAND_MESSAGE,
+  NOT_RUNNABLE_MESSAGE,
+  NOTHING_TO_CHECK_MESSAGE,
+  TOOL_MISSING_MESSAGE,
   STACK_FILE,
+  missingTools,
   type TestGateResult,
 } from "./test-gate";
 import {
@@ -34,8 +39,14 @@ import {
   networkAbortKey,
 } from "./network-abort";
 import type { NetworkAbortCounts } from "./network-abort-store";
+import type { IdeaMentions } from "./idea-reminder-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import { probeDev } from "./dev-proof";
+import {
+  GIVE_UP_LIMIT_MESSAGE,
+  GIVE_UP_NO_PROGRESS_MESSAGE,
+} from "./repair-loop";
 
 const repo: Repo = { id: "r1", name: "appbaua", url: "github.com/kruianer/appbaua", active: true, model: "sonnet", monitored: false };
 const bug = defaultTaskTypes().find((t) => t.id === "bug")!;
@@ -46,6 +57,7 @@ const security = defaultTaskTypes().find((t) => t.id === "security")!;
 const doku = defaultTaskTypes().find((t) => t.id === "doku")!;
 const feedback = defaultTaskTypes().find((t) => t.id === "feedback")!;
 const selbstauftrag = defaultTaskTypes().find((t) => t.id === "selbstauftrag")!;
+const ideeFreigabe = defaultTaskTypes().find((t) => t.id === "idee-freigabe")!;
 const now = new Date(2026, 6, 24, 15, 0, 0);
 
 /**
@@ -137,6 +149,20 @@ function networkAbortCountsFake(initial: NetworkAbortCounts = {}) {
   };
 }
 
+/**
+ * In-memory fake for "when was this idea last named" (req-057), so a test can
+ * run the Ideen task on several days in a row against the same memory.
+ */
+function ideaMentionsFake(initial: IdeaMentions = {}) {
+  let mentions = { ...initial };
+  return {
+    get: vi.fn(async () => ({ ...mentions })),
+    set: vi.fn(async (next: IdeaMentions) => {
+      mentions = { ...next };
+    }),
+  };
+}
+
 function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
   return {
     token: "tok",
@@ -144,6 +170,8 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     prepareRepo: vi.fn(async () => PREPARED),
     listReady: folders(),
     runClaude: vi.fn(async () => ({ ok: true, summary: "done", report: "" })),
+    // Der Standard aus den Einstellungen (req-063); die req-063-Tests setzen ihn.
+    getRunTimeoutMs: vi.fn(async () => 240 * 60_000),
     commitAndPush: vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" })),
     moveMd: vi.fn(async () => {}),
     discardChanges: vi.fn(async (_dir: string) => {}),
@@ -159,11 +187,19 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     // Green by default (req-019), so every test that predates the gate keeps
     // asserting what it always asserted. The req-019 tests say what they want.
     runTestGate: vi.fn(async (_dir: string, _stack: string | null) => green()),
+    // Every tool there by default (req-052); the req-052 tests take one away.
+    findMissingTools: vi.fn(async (_dir: string, _stack: string | null) => [] as string[]),
+    // dev answers by default (req-059); the req-059 tests take it away.
+    probeDev: vi.fn(async (_url: string | null) => ({ ok: true }) as const),
     setCurrentMd: vi.fn(async (_md: string | null) => {}),
     setCurrentOutput: vi.fn(async (_text: string | null) => {}),
     ...(() => {
       const fake = networkAbortCountsFake();
       return { getNetworkAbortCounts: fake.get, setNetworkAbortCounts: fake.set };
+    })(),
+    ...(() => {
+      const fake = ideaMentionsFake();
+      return { getIdeaMentions: fake.get, setIdeaMentions: fake.set };
     })(),
     ...over,
   };
@@ -877,7 +913,10 @@ describe("executeStep — Release-Info je Paket (req-046)", () => {
       repo,
       requirement,
       [],
-      fileDeps("req-001.md", reportWithMarker, { writeRepoFile }),
+      // Logic only (req-059), so this test stays about the Release-Info.
+      fileDeps("req-001.md", `LAUFZEITVERHALTEN: nein\n${reportWithMarker}`, {
+        writeRepoFile,
+      }),
     );
     expect(d.kind).toBe("success");
     const call = writeRepoFile.mock.calls.find(([, rel]) =>
@@ -1546,6 +1585,212 @@ describe("executeStep — Ideen-Task (req-011)", () => {
     expect(d.kind).toBe("error");
     if (d.kind !== "error") return;
     expect(d.message).toContain("push failed: keine Rechte");
+  });
+});
+
+// req-057: whenever the Ideen task proposes a new idea, the same Verlauf entry
+// reminds of the repo's open ideas older than 30 days. `now` is 2026-07-24.
+describe("executeStep — Erinnerung an alte Ideen (req-057)", () => {
+  /** Idea markdown as the Ideen prompt asks for it: frontmatter with titel + datum. */
+  const ideaMd = (titel: string, datum: string) =>
+    ["---", `titel: "${titel}"`, `datum: ${datum}`, "---", "", "## Problem/Nutzen"].join("\n");
+
+  /**
+   * A repo whose idea folder holds `open` (file -> markdown) before the run and
+   * additionally `new-idea.md` (dated today) after it.
+   */
+  function repoWithIdeas(open: Record<string, string>) {
+    const files = { ...open, "new-idea.md": ideaMd("Neu", "2026-07-24") };
+    let calls = 0;
+    const listReady = vi.fn(async (_dir: string, rel: string) => {
+      if (rel !== "delivery/idea") return [];
+      calls += 1;
+      const before = ["done", ...Object.keys(open)];
+      return calls === 1 ? before : [...before, "new-idea.md"];
+    });
+    const readRepoFile = vi.fn(async (_dir: string, rel: string) => {
+      const name = rel.replace(/^delivery\/idea\//, "");
+      return rel.startsWith("delivery/idea/") && name in files
+        ? files[name as keyof typeof files]
+        : null;
+    });
+    return { listReady, readRepoFile };
+  }
+
+  const OLD = {
+    "csv-export.md": ideaMd("CSV-Export", "2026-05-01"), // 84 Tage
+    "dark-mode.md": ideaMd("Dark Mode", "2026-06-01"), // 53 Tage
+    "suche.md": ideaMd("Volltextsuche", "2026-06-20"), // 34 Tage
+    "jung.md": ideaMd("Jung", "2026-07-10"), // 14 Tage
+  };
+
+  it("AC: names the three oldest ideas older than 30 days, by name", async () => {
+    const d = await executeStep(repo, ideen, [], deps(repoWithIdeas(OLD)));
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("Neue Idee: new-idea.md — auf dev gepusht — Erinnerung:");
+    expect(d.message).toContain("„CSV-Export“");
+    expect(d.message).toContain("„Dark Mode“");
+    expect(d.message).toContain("„Volltextsuche“");
+    expect(d.message).not.toContain("Jung");
+    expect(d.message).not.toContain("„Neu“");
+  });
+
+  it("AC: every named idea says how old it is", async () => {
+    const d = await executeStep(repo, ideen, [], deps(repoWithIdeas(OLD)));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("csv-export.md, 84 Tage alt");
+    expect(d.message).toContain("dark-mode.md, 53 Tage alt");
+    expect(d.message).toContain("suche.md, 34 Tage alt");
+  });
+
+  it("AC: 12 ideas older than 30 days -> three by name and the number 12", async () => {
+    const open: Record<string, string> = {};
+    for (let n = 1; n <= 12; n++) {
+      open[`idee-${String(n).padStart(2, "0")}.md`] = ideaMd(
+        `Idee ${n}`,
+        `2026-05-${String(n).padStart(2, "0")}`,
+      );
+    }
+    const d = await executeStep(repo, ideen, [], deps(repoWithIdeas(open)));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("12 offene Ideen liegen länger als 30 Tage");
+    const named = d.message.match(/„[^“]+“/g) ?? [];
+    expect(named).toEqual(["„Idee 1“", "„Idee 2“", "„Idee 3“"]);
+  });
+
+  it("AC: all open ideas younger than 30 days -> no reminder at all", async () => {
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps(repoWithIdeas({ "jung.md": ideaMd("Jung", "2026-07-10") })),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toBe("Neue Idee: new-idea.md — auf dev gepusht");
+  });
+
+  it("the age comes from the idea's datum, not from the file", async () => {
+    // A freshly cloned file without datum has no age to remind of.
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps(repoWithIdeas({ "ohne-datum.md": "# Alte Idee ohne Frontmatter" })),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).not.toContain("Erinnerung");
+  });
+
+  /** The same repo on another day, sharing one memory of what was named. */
+  function onDay(day: Date, mentions: ReturnType<typeof ideaMentionsFake>) {
+    return deps({
+      ...repoWithIdeas(OLD),
+      now: () => day,
+      getIdeaMentions: mentions.get,
+      setIdeaMentions: mentions.set,
+    });
+  }
+
+  it("AC: an idea named today is NOT named again tomorrow", async () => {
+    const mentions = ideaMentionsFake();
+    const today = await executeStep(repo, ideen, [], onDay(now, mentions));
+    if (today.kind !== "success") throw new Error(today.kind);
+    expect(today.message).toContain("„CSV-Export“");
+
+    const tomorrow = new Date(2026, 6, 25, 15, 0);
+    const next = await executeStep(repo, ideen, [], onDay(tomorrow, mentions));
+    if (next.kind !== "success") throw new Error(next.kind);
+    expect(next.message).not.toContain("Erinnerung");
+    expect(next.message).not.toContain("CSV-Export");
+  });
+
+  it("AC: an idea named 31 days ago and still open is named again", async () => {
+    const mentions = ideaMentionsFake({
+      "appbaua::csv-export.md": new Date(2026, 5, 23, 15, 0).toISOString(), // 31 Tage
+      "appbaua::dark-mode.md": new Date(2026, 6, 20, 15, 0).toISOString(), // 4 Tage
+    });
+    const d = await executeStep(repo, ideen, [], onDay(now, mentions));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("„CSV-Export“ (csv-export.md, 84 Tage alt)");
+    expect(d.message).not.toContain("Dark Mode");
+    expect(d.message).toContain("„Volltextsuche“");
+    // The count still says how many are due, resting ones included.
+    expect(d.message).toContain("3 offene Ideen liegen länger als 30 Tage");
+  });
+
+  it("remembers what it named, per repo, with today's date", async () => {
+    const mentions = ideaMentionsFake();
+    await executeStep(repo, ideen, [], onDay(now, mentions));
+    const saved = mentions.set.mock.calls.at(-1)![0];
+    expect(Object.keys(saved).sort()).toEqual([
+      "appbaua::csv-export.md",
+      "appbaua::dark-mode.md",
+      "appbaua::suche.md",
+    ]);
+    expect(saved["appbaua::csv-export.md"]).toBe(now.toISOString());
+  });
+
+  it("a memory that cannot be read or written costs no proposal", async () => {
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps({
+        ...repoWithIdeas(OLD),
+        getIdeaMentions: vi.fn(async () => {
+          throw new Error("db weg");
+        }),
+        setIdeaMentions: vi.fn(async () => {
+          throw new Error("db weg");
+        }),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("„CSV-Export“");
+  });
+
+  it("AC: after reminding, no idea in the repo was moved, changed or deleted", async () => {
+    const moveMd = vi.fn(async () => {});
+    const writeRepoFile = writerFake();
+    const discardChanges = vi.fn(async (_dir: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const folder = repoWithIdeas(OLD);
+    const d = await executeStep(
+      repo,
+      ideen,
+      [],
+      deps({ ...folder, moveMd, writeRepoFile, discardChanges, commitAndPush }),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("Erinnerung");
+    expect(moveMd).not.toHaveBeenCalled();
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(discardChanges).not.toHaveBeenCalled();
+    // The only commit is the proposal itself, made before the reminder reads.
+    expect(commitAndPush).toHaveBeenCalledTimes(1);
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "worker: neue Idee new-idea.md",
+      "tok",
+      ON(),
+    );
+    // The old ideas were only read.
+    const read = folder.readRepoFile.mock.calls.map((c) => c[1]);
+    expect(read).toEqual(
+      expect.arrayContaining(Object.keys(OLD).map((f) => `delivery/idea/${f}`)),
+    );
+  });
+
+  it("no reminder when no new idea was proposed", async () => {
+    const { readRepoFile } = repoWithIdeas(OLD);
+    const listReady = vi.fn(async (_dir: string, rel: string) =>
+      rel === "delivery/idea" ? Object.keys(OLD) : [],
+    );
+    const d = await executeStep(repo, ideen, [], deps({ listReady, readRepoFile }));
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toBe("keine neue Idee gefunden");
   });
 });
 
@@ -2721,8 +2966,11 @@ describe("executeStep — Test-Gate vor done/ (req-019)", () => {
     );
   });
 
-  it("req-025: not-runnable gate (tool not installed) -> .md lands in done/, no repair", async () => {
-    const moveMd = vi.fn(async () => {});
+  it("req-052 (changes req-025): not-runnable gate -> NOT delivered, no repair, .md back to ready/", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const pushStages = vi.fn(async () => ({ pushed: 1, detail: "1 Etappe(n) gesichert" }));
+    const discardChanges = vi.fn(async (_dir: string) => {});
     const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
     const runTestGate = vi.fn(
       async (_dir: string, _stack: string | null): Promise<TestGateResult> => ({
@@ -2735,18 +2983,30 @@ describe("executeStep — Test-Gate vor done/ (req-019)", () => {
       repo,
       bug,
       [],
-      deps({ listReady: ready(), moveMd, runTestGate, runClaude }),
+      deps({
+        listReady: ready(),
+        moveMd,
+        commitAndPush,
+        pushStages,
+        discardChanges,
+        runTestGate,
+        runClaude,
+      }),
     );
-    expect(d.kind).toBe("success"); // unchecked, but NOT a failure
+    expect(d.kind).toBe("error"); // could not check = not a success
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(NOT_RUNNABLE_MESSAGE);
+    expect(d.message).toContain("colcon: command not found");
+    expect(d.md).toBe("req-001.md");
     expect(runTestGate).toHaveBeenCalledTimes(1); // no re-check, no repair attempt
     expect(runClaude).toHaveBeenCalledTimes(1); // only the work run, not a repair
-    expect(moveMd).toHaveBeenLastCalledWith(
-      "/work/appbaua",
-      "delivery/bugs/in-progress/req-001.md",
-      DONE,
-    );
-    if (d.kind !== "success") throw new Error("expected success");
-    expect(d.message).toContain("ungeprüft"); // the Verlauf says it was not tested
+    // nothing delivered: no commit, no push of stages, never done/ or failed/
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(pushStages).not.toHaveBeenCalled();
+    expect(discardChanges).toHaveBeenCalled();
+    const targets = moveMd.mock.calls.map((c) => c[2]);
+    expect(targets).not.toContain(DONE);
+    expect(targets).not.toContain(FAILED);
   });
 
   it("AC: red, then repaired in the same run -> the .md still lands in done/", async () => {
@@ -3396,5 +3656,1216 @@ describe("executeStep — Claude hat schon committet (bug-023)", () => {
       }),
     );
     expect(d.kind).toBe("success");
+  });
+});
+
+// req-052: a repo whose gate needs a tool the worker lacks is not worked on —
+// it is skipped with the tool named in the Verlauf, and nothing is delivered.
+describe("executeStep — fehlendes Werkzeug hält das Repo an (req-052)", () => {
+  const mitdenka: Repo = { ...repo, name: "Mitdenka" };
+  const ready = () => folders({ ready: ["req-001.md"] });
+  const STACK = "## Commands\n\n- Install: `pnpm install`\n- Test: `pnpm test`";
+  const readStack = vi.fn(async (_dir: string, rel: string) =>
+    rel === STACK_FILE ? STACK : null,
+  );
+
+  function lacking(...tools: string[]) {
+    return vi.fn(async (_dir: string, _stack: string | null) => tools);
+  }
+
+  it("AC1: missing tool -> NOTHING delivered: no Claude run, no claim, no commit, no push", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const pushStages = vi.fn(async () => ({ pushed: 0, detail: "" }));
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => green());
+    await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        readRepoFile: readStack,
+        findMissingTools: lacking("pnpm"),
+        runClaude,
+        moveMd,
+        commitAndPush,
+        pushStages,
+        runTestGate,
+      }),
+    );
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(moveMd).not.toHaveBeenCalled(); // .md stays in ready/
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(pushStages).not.toHaveBeenCalled();
+    expect(runTestGate).not.toHaveBeenCalled();
+  });
+
+  it("the tools are derived from the repo's own stack.md", async () => {
+    const findMissingTools = lacking();
+    await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: ready(), readRepoFile: readStack, findMissingTools }),
+    );
+    expect(findMissingTools).toHaveBeenCalledWith("/work/appbaua", STACK);
+  });
+
+  it("AC2: the Verlauf names the missing tool and the repo", async () => {
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: ready(), findMissingTools: lacking("pnpm", "uv") }),
+    );
+    if (d.kind === "skip") throw new Error("expected a logged decision");
+    expect(d.message).toContain(TOOL_MISSING_MESSAGE);
+    expect(d.message).toContain("pnpm");
+    expect(d.message).toContain("uv");
+    expect(d.message).toContain("Mitdenka");
+    expect(d.md).toBe("req-001.md");
+  });
+
+  it("AC4: a run skipped for a missing tool is NOT a success", async () => {
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: ready(), findMissingTools: lacking("pnpm") }),
+    );
+    expect(d.kind).toBe("error");
+  });
+
+  it("a tool check that blows up holds the repo too — never 'checked and fine'", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        runClaude,
+        findMissingTools: vi.fn(async () => {
+          throw new Error("PATH kaputt");
+        }),
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect(runClaude).not.toHaveBeenCalled();
+  });
+
+  it("an empty queue stays a silent skip — no tool check, no error row every pass", async () => {
+    const findMissingTools = lacking("pnpm");
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({ listReady: folders(), findMissingTools }),
+    );
+    expect(d.kind).toBe("skip");
+    expect(findMissingTools).not.toHaveBeenCalled();
+  });
+
+  it("AC5: a repo without any check is delivered and the Verlauf says there was nothing to check", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const noStack = vi.fn(async () => null);
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        readRepoFile: noStack,
+        moveMd,
+        commitAndPush,
+        // the real derivation: no test command -> nothing needed
+        findMissingTools: (dir, stack) => missingTools(dir, stack, async () => false),
+        runTestGate: vi.fn(async () => ({
+          status: "no-command" as const,
+          command: null,
+          reason: NO_TEST_COMMAND_MESSAGE,
+        })),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(NOTHING_TO_CHECK_MESSAGE);
+    expect(commitAndPush).toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/in-progress/req-001.md",
+      "delivery/bugs/done/req-001.md",
+    );
+  });
+
+  it("AC6: tools there and the check green -> delivered (done/, pushed, green in the Verlauf)", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      mitdenka,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        readRepoFile: readStack,
+        moveMd,
+        commitAndPush,
+        findMissingTools: (dir, stack) => missingTools(dir, stack, async () => true),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(GATE_GREEN_MESSAGE);
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "worker: req-001.md abgearbeitet",
+      "tok",
+      ON(),
+    );
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/in-progress/req-001.md",
+      "delivery/bugs/done/req-001.md",
+    );
+  });
+
+  it("AC7: once the tool is there, the next pass works the package off — nothing to reset", async () => {
+    // A tiny repo: where each .md lies, moved by moveMd like the real one.
+    const where = new Map<string, string>([["req-001.md", "delivery/bugs/ready"]]);
+    const listReady = vi.fn(async (_dir: string, rel: string) =>
+      [...where].filter(([, at]) => at === rel).map(([name]) => name),
+    );
+    const moveMd = vi.fn(async (_dir: string, from: string, to: string) => {
+      const name = path.basename(from);
+      if (where.get(name) !== path.dirname(from)) throw new Error(`${from} fehlt`);
+      where.set(name, path.dirname(to));
+    });
+    let installed = false;
+    const findMissingTools = vi.fn(async () => (installed ? [] : ["pnpm"]));
+    const counts = networkAbortCountsFake();
+    const step = () =>
+      executeStep(
+        mitdenka,
+        bug,
+        [],
+        deps({
+          listReady,
+          moveMd,
+          findMissingTools,
+          getNetworkAbortCounts: counts.get,
+          setNetworkAbortCounts: counts.set,
+        }),
+      );
+
+    const first = await step();
+    expect(first.kind).toBe("error");
+    expect(where.get("req-001.md")).toBe("delivery/bugs/ready"); // untouched
+
+    installed = true; // the tool was retrofitted — nobody touches the repo
+    const second = await step();
+    expect(second.kind).toBe("success");
+    expect(where.get("req-001.md")).toBe("delivery/bugs/done");
+  });
+
+  it("types without a test gate keep their behaviour (out of scope)", async () => {
+    const findMissingTools = lacking("pnpm");
+    for (const type of [review, ideen, security, doku]) {
+      await executeStep(mitdenka, type, [], deps({ findMissingTools }));
+    }
+    expect(findMissingTools).not.toHaveBeenCalled();
+  });
+});
+
+// req-053: a red package is repaired as long as fewer checks fail each time —
+// two attempts in a row without that and the worker stops, and five attempts
+// per package are the end in any case.
+describe("executeStep — reparieren, solange es vorangeht (req-053)", () => {
+  const ready = () => folders({ ready: ["req-001.md"] });
+  const DONE = "delivery/bugs/done/req-001.md";
+  const FAILED = "delivery/bugs/failed/req-001.md";
+
+  /** A red gate reporting `failures` failing checks. */
+  const redWith = (failures: number): TestGateResult => ({
+    ...red(`npm test: Tests  ${failures} failed`),
+    failures,
+  });
+
+  /** A gate that answers with the given sequence; null stands for green. */
+  function gates(seq: (number | null)[]) {
+    let asked = 0;
+    return vi.fn(async (_dir: string, _stack: string | null) => {
+      const next = seq[Math.min(asked, seq.length - 1)];
+      asked += 1;
+      return next == null ? green() : redWith(next);
+    });
+  }
+
+  /** Claude that always answers fine and records the prompts it got. */
+  function claudeRecorder() {
+    const prompts: string[] = [];
+    const runClaude = vi.fn(async (_dir: string, prompt: string) => {
+      prompts.push(prompt);
+      return { ok: true, summary: "erledigt", report: "" };
+    });
+    return { prompts, runClaude };
+  }
+
+  it("AC1: 12 failing, then 5 after the repair -> one more attempt", async () => {
+    const runTestGate = gates([12, 5, 5, 5]);
+    const { prompts, runClaude } = claudeRecorder();
+    await executeStep(repo, bug, [], deps({ listReady: ready(), runTestGate, runClaude }));
+    // work run + repair 1 (12 -> 5) + repair 2 (it went forward, so again)
+    expect(prompts.length).toBeGreaterThanOrEqual(3);
+    expect(prompts[2]).toContain("5 failed"); // the newest cause reaches Claude
+  });
+
+  it("AC2: two attempts in a row leave the count unchanged -> the worker stops after the second", async () => {
+    const runTestGate = gates([12, 5, 5, 5, 1]);
+    const { prompts, runClaude } = claudeRecorder();
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("error");
+    // 12 -> 5 (progress), 5 -> 5, 5 -> 5: three repairs, then it stops — the
+    // gate that would have said 1 is never asked
+    expect(prompts).toHaveLength(1 + 3);
+    expect(runTestGate).toHaveBeenCalledTimes(4);
+  });
+
+  it("AC3: after five attempts with checks still open it stops — although the count just fell", async () => {
+    const runTestGate = gates([12, 10, 8, 6, 4, 2, 0]);
+    const { prompts, runClaude } = claudeRecorder();
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("error");
+    expect(prompts).toHaveLength(1 + 5); // work run + five repairs, no sixth
+    expect(runTestGate).toHaveBeenCalledTimes(6);
+  });
+
+  it("AC6: all checks pass after the third attempt -> the package is delivered", async () => {
+    const runTestGate = gates([12, 8, 3, null]);
+    const { prompts, runClaude } = claudeRecorder();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude, moveMd, commitAndPush }),
+    );
+    expect(d.kind).toBe("success");
+    expect(prompts).toHaveLength(1 + 3);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/in-progress/req-001.md",
+      DONE,
+    );
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "worker: req-001.md abgearbeitet",
+      "tok",
+      ON(),
+    );
+    expect(moveMd.mock.calls.map((c) => c[2])).not.toContain(FAILED);
+  });
+
+  it("AC4: given up for lack of progress -> the Verlauf says so, with how the count moved", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate: gates([12, 5, 5, 5]) }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(GATE_RED_MESSAGE);
+    expect(d.message).toContain(GIVE_UP_NO_PROGRESS_MESSAGE);
+    expect(d.message).not.toContain(GIVE_UP_LIMIT_MESSAGE);
+    expect(d.message).toContain("12 → 5 → 5 → 5");
+  });
+
+  it("AC4: given up at the cap -> the Verlauf names the cap, not lack of progress", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate: gates([12, 10, 8, 6, 4, 2]) }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain(GIVE_UP_LIMIT_MESSAGE);
+    expect(d.message).not.toContain(GIVE_UP_NO_PROGRESS_MESSAGE);
+    expect(d.message).toContain("5 Reparaturversuchen");
+  });
+
+  it("AC5: given up -> the package lies in failed/, where a failed package lies today", async () => {
+    for (const seq of [
+      [12, 5, 5, 5], // no progress
+      [12, 10, 8, 6, 4, 2], // cap
+    ]) {
+      const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+      const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+      const d = await executeStep(
+        repo,
+        bug,
+        [],
+        deps({ listReady: ready(), runTestGate: gates(seq), moveMd, commitAndPush }),
+      );
+      expect(d.kind).toBe("error");
+      if (d.kind !== "error") return;
+      expect(d.message).toContain("req-001.md nach failed/ verschoben");
+      expect(moveMd).toHaveBeenLastCalledWith(
+        "/work/appbaua",
+        "delivery/bugs/ready/req-001.md",
+        FAILED,
+      );
+      expect(moveMd.mock.calls.map((c) => c[2])).not.toContain(DONE);
+      expect(commitAndPush).toHaveBeenCalledWith(
+        "/work/appbaua",
+        "worker: req-001.md fehlgeschlagen",
+        "tok",
+        ON(),
+      );
+    }
+  });
+
+
+  it("AC7: a package that used up its five attempts leaves the next package all five", async () => {
+    // First package: five repairs, still red. Second package: needs five too
+    // and makes it on the fifth — which it only can if the cap is per package.
+    const first = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate: gates([12, 10, 8, 6, 4, 2]) }),
+    );
+    expect(first.kind).toBe("error");
+
+    const { prompts, runClaude } = claudeRecorder();
+    const second = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["req-002.md"] }),
+        runTestGate: gates([9, 7, 5, 3, 1, null]),
+        runClaude,
+      }),
+    );
+    expect(second.kind).toBe("success");
+    expect(prompts).toHaveLength(1 + 5);
+  });
+
+});
+
+// req-055 AC7: was der Worker beim Untersuchen per `systemblick` nachgesehen
+// hat, hängt am Ergebnis des Schritts — der Verlauf zeigt es darunter.
+describe("executeStep — Systemblick im Verlauf (req-055)", () => {
+  const lookingClaude = (ok: boolean) =>
+    vi.fn(async (_dir: string, _prompt: string, opts?: { onEvent?: (line: string) => void }) => {
+      opts?.onEvent?.(
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "systemblick speicher" } }],
+          },
+        }),
+      );
+      opts?.onEvent?.(
+        JSON.stringify({
+          type: "user",
+          message: {
+            content: [{ type: "tool_result", tool_use_id: "t1", content: "Speicher der Dienste, zusammen 9 GB" }],
+          },
+        }),
+      );
+      return ok
+        ? { ok: true, summary: "done", report: "" }
+        : { ok: false, summary: "Claude-Lauf fehlgeschlagen: x", report: "" };
+    });
+
+  it("AC7: ein erfolgreicher Schritt trägt mit, was Claude nachgesehen hat", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }), runClaude: lookingClaude(true) as never }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind === "skip") throw new Error("unexpected skip");
+    expect(d.diagnostics).toEqual([
+      "Systemblick: systemblick speicher → Speicher der Dienste, zusammen 9 GB",
+    ]);
+  });
+
+  it("AC7: ein gescheiterter Schritt ebenso — gerade dann will man es wissen", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }), runClaude: lookingClaude(false) as never }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind === "skip") throw new Error("unexpected skip");
+    expect(d.diagnostics).toHaveLength(1);
+  });
+
+  it("ohne Nachsehen keine zusätzliche Zeile", async () => {
+    const d = await executeStep(repo, bug, [], deps({ listReady: folders({ ready: ["bug-001.md"] }) }));
+    if (d.kind === "skip") throw new Error("unexpected skip");
+    expect(d.diagnostics).toBeUndefined();
+  });
+});
+
+describe("executeStep — Freigegebene Ideen (req-058)", () => {
+  const IDEA_READY = "delivery/idea/ready";
+  const DRAFT = "delivery/requirements/draft";
+  const IDEA = "dunkelmodus.md";
+  const REQ = "req-070-dunkelmodus.md";
+  const REQ_MD = [
+    "---",
+    "id: req-070",
+    "title: Dunkelmodus",
+    "---",
+    "",
+    "# Goal (Why)",
+    "",
+    "Abends blendet die App.",
+    "",
+    "# Acceptance Criteria",
+    "",
+    "- [ ] Given es ist Abend, when ich die App öffne, then ist sie dunkel.",
+    "",
+    "# Herkunft",
+    "",
+    "Idee `delivery/idea/done/dunkelmodus.md`.",
+  ].join("\n");
+
+  /**
+   * The repo as the step sees it: approved ideas in delivery/idea/ready/, and
+   * the draft/ folder before and after the Claude run — after holds whatever
+   * Claude wrote there.
+   */
+  function repoWith(opts: { approved?: string[]; draftsAfter?: string[] } = {}) {
+    let draftCalls = 0;
+    return vi.fn(async (_dir: string, rel: string) => {
+      if (rel === IDEA_READY) return opts.approved ?? [];
+      if (rel === DRAFT) {
+        draftCalls += 1;
+        return draftCalls === 1 ? [] : (opts.draftsAfter ?? []);
+      }
+      return [];
+    });
+  }
+
+  function reads(files: Record<string, string>) {
+    return vi.fn(async (_dir: string, rel: string) => files[rel] ?? null);
+  }
+
+  it("AC1: an approved idea becomes a Requirement, written by Claude from that idea", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "angelegt", report: "" }));
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        runClaude,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(REQ);
+    expect(d.message).toContain(IDEA);
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain(`delivery/idea/in-progress/${IDEA}`);
+    expect(prompt).toContain("delivery/vision.md");
+    expect(commitAndPush).toHaveBeenCalledWith(
+      "/work/appbaua",
+      `worker: Requirement aus Idee ${IDEA}`,
+      "tok",
+      ON(),
+    );
+  });
+
+  it("AC1: the approval is read off delivery/idea/ready/ — the oldest approved idea first", async () => {
+    const moveMd = vi.fn(async () => {});
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: ["zeitplan.md", "abend.md"], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        moveMd,
+      }),
+    );
+    expect(moveMd).toHaveBeenNthCalledWith(
+      1,
+      "/work/appbaua",
+      "delivery/idea/ready/abend.md",
+      "delivery/idea/in-progress/abend.md",
+    );
+  });
+
+  it("AC4: the Requirement waits in draft/ for approval — never in ready/", async () => {
+    const writeRepoFile = writerFake();
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        writeRepoFile,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("delivery/requirements/draft/");
+    expect(d.message).toContain("Freigabe");
+    const written = writeRepoFile.mock.calls.map((c) => c[1]);
+    expect(written).toEqual([`${DRAFT}/${REQ}`]);
+    expect(written.some((rel) => rel.includes("requirements/ready"))).toBe(false);
+  });
+
+  it("AC4: everything else the run touched is dropped — only the draft is kept", async () => {
+    const discardChanges = vi.fn(async (_dir: string) => {});
+    const writeRepoFile = writerFake();
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        discardChanges,
+        writeRepoFile,
+        commitAndPush,
+      }),
+    );
+    expect(discardChanges).toHaveBeenCalled();
+    // The draft is written back AFTER the discard, then committed.
+    expect(discardChanges.mock.invocationCallOrder[0]).toBeLessThan(
+      writeRepoFile.mock.invocationCallOrder[0],
+    );
+    expect(writeRepoFile.mock.invocationCallOrder[0]).toBeLessThan(
+      commitAndPush.mock.invocationCallOrder[0],
+    );
+    expect(writeRepoFile).toHaveBeenCalledWith("/work/appbaua", `${DRAFT}/${REQ}`, REQ_MD);
+  });
+
+  it("AC2: a draft without acceptance criteria is not filed — the idea is parked", async () => {
+    const writeRepoFile = writerFake();
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: "# Goal (Why)\n\nAbends blendet die App.\n" }),
+        writeRepoFile,
+        moveMd,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") return;
+    expect(d.message).toContain("ohne Abnahmekriterien");
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/failed/${IDEA}`,
+    );
+  });
+
+  it("AC2: the prompt asks for acceptance criteria", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("# Acceptance Criteria");
+  });
+
+  it("AC3: the filed Requirement names the idea it came from — even if Claude forgot", async () => {
+    const writeRepoFile = writerFake();
+    const withoutOrigin = REQ_MD.split("# Herkunft")[0];
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: withoutOrigin }),
+        writeRepoFile,
+      }),
+    );
+    const content = writeRepoFile.mock.calls[0][2];
+    expect(content).toContain("# Herkunft");
+    expect(content).toContain(`delivery/idea/done/${IDEA}`);
+  });
+
+  it("AC3: the prompt tells Claude where the idea will lie", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain(`Herkunft`);
+    expect(prompt).toContain(`delivery/idea/done/${IDEA}`);
+  });
+
+  it("AC5: the idea leaves the open ones — it moves to done/ within the same commit", async () => {
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }),
+        readRepoFile: reads({ [`${DRAFT}/${REQ}`]: REQ_MD }),
+        moveMd,
+        commitAndPush,
+      }),
+    );
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/done/${IDEA}`,
+    );
+    expect(moveMd.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      commitAndPush.mock.invocationCallOrder[0],
+    );
+    expect(commitAndPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC5: Claude is told to leave the idea alone — moving it is the worker's job", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA], draftsAfter: [REQ] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("Verschiebe, ändere oder lösche die Idee NICHT");
+  });
+
+  it("AC6: an idea against the vision -> no Requirement, the Verlauf says why", async () => {
+    const writeRepoFile = writerFake();
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [] }),
+        runClaude: vi.fn(async () => ({
+          ok: true,
+          summary: "VERWORFEN: Nicht-Ziel 'keine Optik-Spielereien'",
+          report: "Geprüft gegen die Vision.\nVERWORFEN: Nicht-Ziel 'keine Optik-Spielereien'",
+        })),
+        writeRepoFile,
+        moveMd,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain(`Kein Requirement aus Idee ${IDEA}`);
+    expect(d.message).toContain("widerspricht der Vision");
+    expect(d.message).toContain("keine Optik-Spielereien");
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    // Set aside, not counted as implemented — and no longer approved either.
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/verworfen/${IDEA}`,
+    );
+    expect(commitAndPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC6: the prompt makes the vision binding even for an approved idea", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("Vision");
+    expect(prompt).toContain("VERWORFEN:");
+    expect(prompt).toContain("auch wenn die Idee freigegeben ist");
+  });
+
+  it("AC7: an idea that is already built -> no Requirement, the Verlauf says why", async () => {
+    const writeRepoFile = writerFake();
+    const moveMd = vi.fn(async () => {});
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [] }),
+        runClaude: vi.fn(async () => ({
+          ok: true,
+          summary: "fertig",
+          report: "SCHON GEBAUT: req-041 Dunkelmodus, app/globals.css",
+        })),
+        writeRepoFile,
+        moveMd,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("ist bereits gebaut");
+    expect(d.message).toContain("req-041 Dunkelmodus");
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/done/${IDEA}`,
+    );
+  });
+
+  it("AC7: the prompt asks Claude to check against what is already built", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({ listReady: repoWith({ approved: [IDEA] }), runClaude }),
+    );
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("delivery/requirements/done/");
+    expect(prompt).toContain("SCHON GEBAUT:");
+  });
+
+  it("no Requirement and no reason -> an error, the idea is parked under failed/", async () => {
+    const moveMd = vi.fn(async () => {});
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        listReady: repoWith({ approved: [IDEA], draftsAfter: [] }),
+        runClaude: vi.fn(async () => ({ ok: true, summary: "keine Lust", report: "" })),
+        moveMd,
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      `${IDEA_READY}/${IDEA}`,
+      `delivery/idea/failed/${IDEA}`,
+    );
+  });
+
+  it("AC8: no approved idea -> no Claude run, no Requirement, no Verlauf entry", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+    const writeRepoFile = writerFake();
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "x" }));
+    const d = await executeStep(
+      repo,
+      ideeFreigabe,
+      [],
+      deps({
+        // Open ideas lying in delivery/idea/ are NOT approved.
+        listReady: vi.fn(async (_dir: string, rel: string) =>
+          rel === "delivery/idea" ? ["dunkelmodus.md", "ready", "done"] : [],
+        ),
+        runClaude,
+        writeRepoFile,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("skip");
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(writeRepoFile).not.toHaveBeenCalled();
+    expect(commitAndPush).not.toHaveBeenCalled();
+  });
+
+  it("AC8: the Ideen and Selbstauftrag tasks do not turn ideas into drafts", async () => {
+    for (const t of [ideen, selbstauftrag]) {
+      const runClaude = vi.fn(async () => ({ ok: true, summary: "x", report: "" }));
+      await executeStep(repo, t, [], deps({ runClaude }));
+      const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+      expect(prompt).not.toContain("requirements/draft");
+    }
+  });
+});
+
+// req-059: describe a Requirement's criteria behaviour in the running system,
+// green tests are not enough — the worker proves it in dev, the Verlauf says
+// what it found, and without the proof the Requirement is not done.
+describe("executeStep — Nachweis in dev (req-059)", () => {
+  const MD = "req-001.md";
+  const WORK_DONE = `Alles abgehakt.\nLAUFZEITVERHALTEN: ja\n\n${RELEASE_INFO_MARKER}\nDer Chat merkt sich jetzt das Gespräch.`;
+  const LOGIC_ONLY = `Alles abgehakt.\nLAUFZEITVERHALTEN: nein\n\n${RELEASE_INFO_MARKER}\nDie Berechnung stimmt jetzt.`;
+
+  /** First call works the package, second one is the proof run. */
+  function runs(work: string, proof: { ok: boolean; summary?: string; report: string }) {
+    return vi
+      .fn(async (_dir: string, _prompt: string, _opts?: unknown) => ({
+        ok: true,
+        summary: "done",
+        report: work,
+      }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "done", report: work }))
+      .mockImplementationOnce(async () => ({
+        ok: proof.ok,
+        summary: proof.summary ?? "geprüft",
+        report: proof.report,
+      }));
+  }
+
+  const prompts = (fn: ReturnType<typeof runs>) => fn.mock.calls.map((c) => c[1]);
+
+  it("AC1: runtime behaviour -> the state goes to dev first, then a proof run against the dev URL", async () => {
+    const runClaude = runs(WORK_DONE, {
+      ok: true,
+      report: "DEV-NACHWEIS: gelungen\n/chat aufgerufen, Antwort kam nach Reload wieder.",
+    });
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, commitAndPush, probeDev, moveMd }),
+    );
+    expect(d.kind).toBe("success");
+    expect(probeDev).toHaveBeenCalledWith("https://dev.appbaua.com");
+    const proofPrompt = prompts(runClaude)[1];
+    expect(proofPrompt).toContain("https://dev.appbaua.com");
+    expect(proofPrompt).not.toContain("app.appbaua.com");
+    expect(proofPrompt).toContain("282a765");
+    // pushed BEFORE the proof (deploy), and the .md still in in-progress/ then
+    const firstPush = commitAndPush.mock.invocationCallOrder[0];
+    const proofCall = runClaude.mock.invocationCallOrder[1];
+    expect(firstPush).toBeLessThan(proofCall);
+    const doneMove = moveMd.mock.calls.findIndex((c) => String(c[2]).includes("/done/"));
+    expect(moveMd.mock.invocationCallOrder[doneMove]).toBeGreaterThan(proofCall);
+    expect(moveMd).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/done/req-001.md",
+    );
+  });
+
+  it("AC1: everything already committed by the run -> the stages still go out before the proof", async () => {
+    const runClaude = runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen\nok" });
+    const pushStages = vi.fn(async () => ({ pushed: 3, detail: "3 Etappe(n) gesichert" }));
+    const commitAndPush = vi
+      .fn(async () => ({ pushed: true, detail: "auf dev gepusht" }))
+      .mockImplementationOnce(async () => ({ pushed: false, detail: NO_CHANGES_DETAIL }));
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, commitAndPush, pushStages }),
+    );
+    expect(d.kind).toBe("success");
+    expect(pushStages.mock.invocationCallOrder[0]).toBeLessThan(
+      runClaude.mock.invocationCallOrder[1],
+    );
+  });
+
+  it("AC2: the Verlauf says what was found in dev", async () => {
+    const runClaude = runs(WORK_DONE, {
+      ok: true,
+      report:
+        "Habe geprüft.\nDEV-NACHWEIS: gelungen\n- /chat: Sitzung bleibt nach Reload erhalten\n- Worker-Status zeigt 'läuft'",
+    });
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(d.message).toContain("Nachweis in dev:");
+    expect(d.message).toContain("Sitzung bleibt nach Reload erhalten");
+    expect(d.message).toContain("Worker-Status zeigt 'läuft'");
+  });
+
+  it("AC3: a failed proof -> NOT done: error, parked under failed/, findings in the Verlauf", async () => {
+    const runClaude = runs(WORK_DONE, {
+      ok: true,
+      report: "DEV-NACHWEIS: misslungen\n/chat verliert die Sitzung nach Reload.",
+    });
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const writeRepoFile = writerFake();
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, moveMd, writeRepoFile }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("Nachweis in dev misslungen");
+    expect(d.message).toContain("verliert die Sitzung");
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/failed/req-001.md",
+    );
+    expect(moveMd.mock.calls.some((c) => String(c[2]).includes("/done/"))).toBe(false);
+    // not done -> no Release-Info telling the operator it is
+    expect(
+      writeRepoFile.mock.calls.some(([, rel]) => rel.startsWith("delivery/release-info/")),
+    ).toBe(false);
+  });
+
+  it("AC3: a proof run that reports no verdict, or dies, counts as failed", async () => {
+    for (const proof of [
+      { ok: true, report: "Ich habe mir das angesehen." },
+      { ok: false, summary: "Timeout", report: "" },
+    ]) {
+      const d = await executeStep(
+        repo,
+        requirement,
+        [],
+        deps({ listReady: folders({ ready: [MD] }), runClaude: runs(WORK_DONE, proof) }),
+      );
+      expect(d.kind).toBe("error");
+      if (d.kind === "error") expect(d.message).toContain("Nachweis in dev misslungen");
+    }
+  });
+
+  it("AC4: logic only -> no proof asked for: no probe, one Claude run, done as before", async () => {
+    const runClaude = runs(LOGIC_ONLY, { ok: true, report: "" });
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, probeDev }),
+    );
+    expect(d.kind).toBe("success");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(probeDev).not.toHaveBeenCalled();
+    if (d.kind === "success") expect(d.message).not.toContain("Nachweis");
+  });
+
+  it("AC4: bugs are out of scope — no proof even when the run says runtime behaviour", async () => {
+    const runClaude = runs(WORK_DONE, { ok: true, report: "" });
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: ["bug-001.md"] }), runClaude, probeDev }),
+    );
+    expect(d.kind).toBe("success");
+    expect(probeDev).not.toHaveBeenCalled();
+  });
+
+  it("AC5: dev not reachable -> NOT done, the Verlauf names the unreachability, no proof run", async () => {
+    const runClaude = runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen" });
+    const probeDev = vi.fn(async (_url: string | null) => ({
+      ok: false as const,
+      reason: "https://dev.appbaua.com antwortet mit HTTP 530 — 10 Versuch(e)",
+    }));
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, probeDev, moveMd }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+    expect(d.message).toContain("HTTP 530");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/failed/req-001.md",
+    );
+  });
+
+  it("AC5: the proof run itself finds dev unreachable -> same", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(WORK_DONE, {
+          ok: true,
+          report: "DEV-NACHWEIS: unerreichbar\ncurl: (7) Failed to connect",
+        }),
+      }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+  });
+
+  it("AC5: a repo naming no dev URL cannot be proven either", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen" }),
+        readRepoFile: vi.fn(async () => null),
+        probeDev: (url) => probeDev(url),
+      }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+    expect(d.message).toContain("keine dev-URL");
+  });
+
+  it("AC6: no access key and no password in the proof the Verlauf carries", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        token: "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(WORK_DONE, {
+          ok: true,
+          report: [
+            "DEV-NACHWEIS: gelungen",
+            "- angemeldet mit passwort=Geheim123! am Login",
+            "- Cookie: appbaua_session=s3cr3tsessionvalue",
+            "- Remote ghp_abcdefghijklmnopqrstuvwxyz0123456789 gelesen",
+            "- API_KEY: sk-ant-abcdefghijklmnopqrstuv",
+          ].join("\n"),
+        }),
+      }),
+    );
+    if (d.kind !== "success") throw new Error("expected success");
+    expect(d.message).toContain("angemeldet");
+    for (const secret of [
+      "Geheim123!",
+      "s3cr3tsessionvalue",
+      "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "sk-ant-abcdefghijklmnopqrstuv",
+    ]) {
+      expect(d.message).not.toContain(secret);
+    }
+  });
+});
+
+// req-063: das Zeitlimit eines Laufs kommt aus den Einstellungen.
+describe("Zeitlimit eines Laufs (req-063)", () => {
+  it("6 Stunden eingestellt → der Lauf bekommt 6 Stunden, nicht weniger", async () => {
+    const runClaude = vi.fn(async (..._a: unknown[]) => ({ ok: true, summary: "done", report: "" }));
+    await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: runClaude as never,
+        getRunTimeoutMs: vi.fn(async () => 6 * 60 * 60_000),
+      }),
+    );
+    expect(runClaude).toHaveBeenCalled();
+    for (const call of runClaude.mock.calls) {
+      expect((call[2] as { timeoutMs?: number }).timeoutMs).toBe(6 * 60 * 60_000);
+    }
+  });
+
+  it("ein laufender Lauf behält seine Grenze, wenn das Limit währenddessen geändert wird", async () => {
+    let setting = 2 * 60 * 60_000;
+    const getRunTimeoutMs = vi.fn(async () => setting);
+    const seen: (number | undefined)[] = [];
+    const runClaude = vi.fn(async (_dir: string, _p: string, opts?: { timeoutMs?: number }) => {
+      seen.push(opts?.timeoutMs);
+      // Der Betreiber ändert das Limit, während dieser Lauf läuft.
+      setting = 6 * 60 * 60_000;
+      return { ok: true, summary: "done", report: "" };
+    });
+    // Rot beim ersten Mal → derselbe Schritt startet Claude ein zweites Mal
+    // zum Reparieren (req-019); auch das gehört noch zu diesem Lauf.
+    let gate = 0;
+    const runTestGate = vi.fn(async () => (gate++ === 0 ? red("1 Test rot") : green()));
+    await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: runClaude as never,
+        getRunTimeoutMs,
+        runTestGate: runTestGate as never,
+      }),
+    );
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen.every((ms) => ms === 2 * 60 * 60_000)).toBe(true);
+    expect(getRunTimeoutMs).toHaveBeenCalledTimes(1);
+
+    // Der nächste Lauf bekommt das neue Limit.
+    seen.length = 0;
+    await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: runClaude as never,
+        getRunTimeoutMs,
+      }),
+    );
+    expect(seen[0]).toBe(6 * 60 * 60_000);
+  });
+
+  it("an der Zeitgrenze gescheitert → der Verlauf nennt Grund und Grenze, das Paket geht nach failed/", async () => {
+    const moveMd = vi.fn(async (..._a: unknown[]) => {});
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: vi.fn(async () => ({
+          ok: false,
+          summary: "Claude-Lauf: Timeout (Zeitgrenze 6 Std erreicht) — zuletzt: läuft noch",
+          report: "",
+        })),
+        getRunTimeoutMs: vi.fn(async () => 6 * 60 * 60_000),
+        moveMd: moveMd as never,
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect((d as { message: string }).message).toMatch(/Timeout \(Zeitgrenze 6 Std erreicht\)/);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/ready/bug-001.md",
+      "delivery/bugs/failed/bug-001.md",
+    );
   });
 });

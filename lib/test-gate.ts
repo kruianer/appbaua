@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { constants as fsConstants, promises as fs } from "node:fs";
 import path from "node:path";
 import { run, type RunResult } from "./workspace";
 
@@ -70,6 +70,15 @@ export const NO_TEST_COMMAND_MESSAGE = `kein Test-Befehl in ${STACK_FILE} hinter
 /** What the Verlauf says when a declared command could not be run at all. */
 export const NOT_RUNNABLE_MESSAGE = "Tests nicht ausführbar — ungeprüft";
 
+/**
+ * What the Verlauf leads with when the repo needs a tool the worker lacks
+ * (req-052). The package is not touched, so it is not delivered either.
+ */
+export const TOOL_MISSING_MESSAGE = "Werkzeug fehlt";
+
+/** What the Verlauf says when a repo has no check at all (req-052). */
+export const NOTHING_TO_CHECK_MESSAGE = "nichts zu prüfen";
+
 /** What the Verlauf says when the gate passed. */
 export const GATE_GREEN_MESSAGE = "Test-Suite grün";
 
@@ -82,8 +91,8 @@ export const GATE_RED_MESSAGE = "Test-Suite rot";
  * no-command — the repo declares no test command, so there is no suite to run.
  * not-runnable — a command IS declared but could not be executed at all (shell
  *   syntax the worker won't spawn, or the tool is not installed / "command not
- *   found"). Distinct from red: "we could not check" must not be treated as a
- *   real red failure (req-025), so this lets the run through as unchecked.
+ *   found"). Distinct from red in the Verlauf (req-025) — but since req-052 it
+ *   blocks just the same: what could not be checked is not delivered.
  */
 export type GateStatus = "green" | "red" | "no-command" | "not-runnable";
 
@@ -93,6 +102,12 @@ export type TestGateResult = {
   command: string | null;
   /** Short, loggable cause. Empty when the gate is green. */
   reason: string;
+  /**
+   * How many checks failed, read off the runner's summary (req-053) — the
+   * measure a repair is judged by. Null/absent when no number could be read
+   * (an install that broke, a runner whose summary names none).
+   */
+  failures?: number | null;
 };
 
 export type TestGateDeps = {
@@ -169,6 +184,78 @@ export function splitCommand(
 }
 
 /**
+ * The commands the test gate runs, in the order it runs them: install (when
+ * declared), then the suite. These are the commands whose tools a repo needs on
+ * the worker (req-052) — the gate is what decides about delivery, so a tool it
+ * cannot find is a tool that keeps the repo from being checked. Build, lint and
+ * the rest stay out on purpose: they do not decide anything here, and a row like
+ * a deploy command naming `docker` must not hold a repo up.
+ */
+export function gateCommandsFrom(stack: string | null | undefined): string[] {
+  return [installCommandFrom(stack), testCommandFrom(stack)].filter(
+    (c): c is string => Boolean(c),
+  );
+}
+
+/**
+ * Is `program` something the worker can start? A bare name is looked up on
+ * PATH like a shell would; a name with a slash (`./gradlew`) is taken relative
+ * to the repo, because that is where the repo means it.
+ */
+export async function hasTool(
+  program: string,
+  dir: string,
+  envPath: string = process.env.PATH ?? "",
+): Promise<boolean> {
+  const candidates = program.includes("/")
+    ? [path.resolve(dir, program)]
+    : envPath
+        .split(path.delimiter)
+        .filter(Boolean)
+        .map((p) => path.join(p, program));
+  for (const candidate of candidates) {
+    try {
+      const st = await fs.stat(candidate);
+      if (!st.isFile()) continue;
+      await fs.access(candidate, fsConstants.X_OK);
+      return true;
+    } catch {
+      /* not here */
+    }
+  }
+  return false;
+}
+
+/**
+ * The tools this repo's gate commands need and the worker does not have
+ * (req-052) — derived from the commands the repo already declares, so no repo
+ * has to maintain anything new for it. Empty when everything is there, and
+ * also empty for a repo without a test command: that is "nothing to check",
+ * not "cannot check", and keeps its old behaviour.
+ *
+ * A declared command the worker cannot spawn at all (shell syntax) lands in the
+ * list as the command itself: it cannot be checked either, and the Verlauf has
+ * to name what is in the way.
+ */
+export async function missingTools(
+  dir: string,
+  stack: string | null,
+  lookup: (program: string, dir: string) => Promise<boolean> = (p, d) =>
+    hasTool(p, d),
+): Promise<string[]> {
+  if (!testCommandFrom(stack)) return [];
+  const missing: string[] = [];
+  for (const command of gateCommandsFrom(stack)) {
+    const parts = splitCommand(command);
+    const name = parts ? parts.cmd : `${command} (kein ausführbarer Befehl)`;
+    if (missing.includes(name)) continue;
+    if (parts && (await lookup(parts.cmd, dir).catch(() => false))) continue;
+    missing.push(name);
+  }
+  return missing;
+}
+
+/**
  * Why a run counts as failed, short enough for a run-log row. The tail is what
  * matters: a test runner prints its summary last, so the last few hundred
  * characters are the ones that name the failing test.
@@ -183,6 +270,25 @@ export function failureTail(res: RunResult, max = 400): string {
     .join("\n");
   const tail = text.slice(-max).trim();
   return tail || `Exit-Code ${res.code}`;
+}
+
+/**
+ * The number of failing checks a test run reports, or null when its output
+ * names none (req-053). Only the count matters, never the text: the same
+ * message can have a different cause, a smaller number is progress.
+ *
+ * The LAST summary wins — Vitest prints "Test Files  1 failed" before
+ * "Tests  12 failed", and Jest, pytest and Mocha ("12 failing") all end with
+ * their total. Python's unittest says "FAILED (failures=2, errors=1)".
+ */
+export function countFailures(output: string): number | null {
+  const unittest = [...output.matchAll(/FAILED \(([^)]*)\)/g)].pop();
+  if (unittest) {
+    const nums = [...unittest[1].matchAll(/(?:failures|errors)=(\d+)/g)];
+    if (nums.length) return nums.reduce((n, m) => n + Number(m[1]), 0);
+  }
+  const summary = [...output.matchAll(/(\d+)\s+(?:failed|failing)\b/gi)].pop();
+  return summary ? Number(summary[1]) : null;
 }
 
 async function exec(
@@ -220,7 +326,12 @@ async function exec(
       reason: `${command}: ${failureTail(res)}`,
     };
   }
-  return { status: "red", command, reason: `${command}: ${failureTail(res)}` };
+  return {
+    status: "red",
+    command,
+    reason: `${command}: ${failureTail(res)}`,
+    failures: countFailures(`${res.stdout}\n${res.stderr}`),
+  };
 }
 
 /**
@@ -258,7 +369,9 @@ export async function runTestGate(
     // test runner (vitest etc.) lives there, so the suite would fail with "not
     // found" (bug-010).
     const installFailed = await exec(runImpl, install, dir, timeoutMs, DEV_TEST_ENV);
-    if (installFailed) return installFailed;
+    // An install says nothing about how many checks fail — its own output's
+    // "failed" is not a test count (req-053).
+    if (installFailed) return { ...installFailed, failures: null };
   }
 
   // Same environment for the suite itself (bug-015): under NODE_ENV=production
@@ -271,13 +384,25 @@ export async function runTestGate(
 }
 
 /**
+ * Does this gate let the package be delivered? Green does, and so does a repo
+ * that has no check at all (nothing to check is not the same as a check that
+ * cannot run). Red and not-runnable do not — since req-052 "we could not
+ * check" is no longer a reason to deliver anyway.
+ */
+export function gateLetsThrough(gate: TestGateResult): boolean {
+  return gate.status === "green" || gate.status === "no-command";
+}
+
+/**
  * What the Verlauf appends about a gate that let the run through — green, or
  * green-by-absence. A gate whose outcome is invisible would be no gate at all:
  * a repo that never declared a test command has to say so on every run it
  * finishes, not stay quiet about it.
  */
 export function testGateNote(gate: TestGateResult): string {
-  if (gate.status === "no-command") return ` (${NO_TEST_COMMAND_MESSAGE})`;
+  if (gate.status === "no-command") {
+    return ` (${NOTHING_TO_CHECK_MESSAGE}: ${NO_TEST_COMMAND_MESSAGE})`;
+  }
   if (gate.status === "not-runnable") {
     return ` (${NOT_RUNNABLE_MESSAGE}: ${gate.reason})`;
   }

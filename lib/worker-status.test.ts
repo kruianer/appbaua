@@ -5,6 +5,9 @@ import {
   getWorkerStatusStore,
   setCurrentMd,
   setCurrentOutput,
+  setCurrentModel,
+  inRunOf,
+  runsOf,
   setPauseUntil,
   setRunningStep,
   setWorkerStatusStore,
@@ -72,5 +75,91 @@ describe("worker status — step details (req-008)", () => {
     expect(s.currentMd).toBeNull();
     expect(s.currentOutput).toBeNull();
     expect(s.pauseUntil).not.toBeNull();
+  });
+});
+
+// req-061: mehrere Läufe gleichzeitig — je Repo einer, alle in der Anzeige.
+
+describe("worker status — mehrere Läufe gleichzeitig (req-061)", () => {
+  it("drei gestartete Läufe stehen alle im Status, in Startreihenfolge", async () => {
+    await Promise.all([
+      setRunningStep("A", "Bugs", startedAt),
+      setRunningStep("B", "Requirements", startedAt),
+      setRunningStep("C", "Doku", startedAt),
+    ]);
+    const s = await getWorkerStatusStore().get();
+    expect(runsOf(s).map((r) => `${r.taskType} × ${r.repo}`)).toEqual([
+      "Bugs × A",
+      "Requirements × B",
+      "Doku × C",
+    ]);
+    // The single fields still name the first run, for readers that know one.
+    expect(s.currentRepo).toBe("A");
+  });
+
+  it("Details eines Laufs landen nur bei diesem Lauf", async () => {
+    await setRunningStep("A", "Requirements", startedAt);
+    await setRunningStep("B", "Requirements", startedAt);
+    await Promise.all([
+      inRunOf("B", async () => {
+        await setCurrentMd("req-002-b.md");
+        await setCurrentOutput("Ausgabe von B");
+        await setCurrentModel("opus");
+      }),
+      inRunOf("A", async () => {
+        await setCurrentMd("req-001-a.md");
+        await setCurrentOutput("Ausgabe von A");
+      }),
+    ]);
+    const runs = runsOf(await getWorkerStatusStore().get());
+    expect(runs).toMatchObject([
+      { repo: "A", md: "req-001-a.md", output: "Ausgabe von A", model: null },
+      { repo: "B", md: "req-002-b.md", output: "Ausgabe von B", model: "opus" },
+    ]);
+  });
+
+  it("ein beendeter Lauf verschwindet, die anderen bleiben", async () => {
+    await setRunningStep("A", "Bugs", startedAt);
+    await setRunningStep("B", "Bugs", startedAt);
+    await setRunningStep("C", "Bugs", startedAt);
+    await clearRunningStep("B");
+    const s = await getWorkerStatusStore().get();
+    expect(runsOf(s).map((r) => r.repo)).toEqual(["A", "C"]);
+    await clearRunningStep();
+    expect(runsOf(await getWorkerStatusStore().get())).toEqual([]);
+  });
+
+  it("ein später Ausgabe-Schreiber eines beendeten Laufs weckt ihn nicht wieder auf", async () => {
+    await setRunningStep("A", "Bugs", startedAt);
+    await setRunningStep("B", "Bugs", startedAt);
+    await clearRunningStep("A");
+    await inRunOf("A", () => setCurrentOutput("zu spät"));
+    const runs = runsOf(await getWorkerStatusStore().get());
+    expect(runs.map((r) => r.repo)).toEqual(["B"]);
+    expect(runs[0].output).toBeNull();
+  });
+
+  it("ein Status von vor req-061 liest sich als ein Lauf", () => {
+    expect(
+      runsOf({
+        currentRepo: "appbaua",
+        currentType: "Bugs",
+        currentMd: "bug-001.md",
+        currentOutput: null,
+        currentModel: null,
+        stepStartedAt: startedAt,
+        pauseUntil: null,
+        pauseReason: null,
+      }),
+    ).toEqual([
+      {
+        repo: "appbaua",
+        taskType: "Bugs",
+        md: "bug-001.md",
+        output: null,
+        model: null,
+        startedAt,
+      },
+    ]);
   });
 });

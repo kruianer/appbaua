@@ -15,6 +15,13 @@ COPY . .
 # Next telemetry off in CI-like builds.
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
+# systemblick (req-055) als EINE Datei ohne Abhängigkeiten: dem Laufzeit-Abbild
+# unten fehlen tsx und die Quellen unter lib/, mit denen das Worker-Abbild es
+# startet. esbuild ist hier ohnehin da (über vitest/vite).
+RUN node_modules/.bin/esbuild worker/systemblick.ts --bundle --platform=node \
+    --target=node22 --format=cjs "--banner:js=#!/usr/bin/env node" \
+    --outfile=/app/systemblick \
+  && chmod 755 /app/systemblick
 
 # ---- runner: minimal runtime ----
 FROM node:22-alpine AS runner
@@ -66,6 +73,11 @@ RUN addgroup --system --gid 1001 nodejs \
 # outputFileTracingIncludes and lands under lib/ in the standalone tree.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+
+# systemblick (req-055): auch der Chat sieht damit nach, wie es dem laufenden
+# System geht — nur lesend, über den lesenden Zugang des health-agent
+# (SYSTEM_INSPECT_URL in docker-compose.yml), nie über einen eigenen Socket.
+COPY --from=builder /app/systemblick /usr/local/bin/systemblick
 
 # Directory for the JSON fallback store (used only when DATABASE_URL is unset),
 # the work dir for the appbaua rollout (req-012), and the chat's own working

@@ -35,6 +35,22 @@ Richtung dafür steht — falls vorhanden — in
 Nutzer gepflegt (Skill `setup-idea-direction`). Ohne diese Datei schlägt
 der Worker frei vor.
 
+## Business Requirements
+
+Ein Dokument mit vielen Business Requirements (was die App tun soll,
+nicht wie) legt der Betreiber als .md-Datei in
+[delivery/business-requirements/](delivery/business-requirements) ab
+(Task-Typ "Business Requirements", req-060). Jedes Business Requirement
+ist darin eine Überschrift, am besten mit einer Kennung am Anfang
+(`## BR-001 Einkaufsliste anlegen`); ohne Kennung zählt der
+Überschriftentext, Unterüberschriften gehören dazu. Der Worker schreibt
+daraus höchstens einmal am Tag die nächsten 10 offenen Business
+Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
+auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was
+bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
+`delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
+hat ein eigenes Wochenkontingent und ändert keinen Code.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in
@@ -47,6 +63,25 @@ Requirement, ein Bug, eine Ergänzung der Vision, eine Notiz oder
 nichts. Er ändert dabei keinen Code: Ein Feedback erzeugt höchstens
 Arbeit für später. Danach wandert die Datei nach
 `delivery/feedback/done/`.
+
+## Feedback analysieren (RSI)
+
+Gibt der Betreiber einen Eindruck zu dieser App, der noch keine fertige
+Diagnose ist ("der Chat ist mühsam"), macht der Skill `analyze-feedback`
+daraus eine belegte Analyse und legt sie in `delivery/analyze-feedback/` ab.
+
+Die Analyse sucht das **Muster hinter dem Einzelfall**: Was im Repo
+spricht dafür, hat es eine gemeinsame Ursache, ist es schon einmal
+aufgefallen. Sie endet mit Kandidaten — was man tun könnte —, aber
+ausdrücklich **ohne Requirement**.
+
+Der zweite Schritt gehört dem Betreiber: Er entscheidet, welcher
+Kandidat etwas wird, und nimmt dafür `capture-requirement` mit der
+Analyse als Ausgangsmaterial. Zwischen Analyse und Requirement steht
+seine Entscheidung — das ist der Zweck der Trennung, keine Umständlichkeit.
+
+Eine Analyse darf eine frühere fortschreiben (`basiert_auf: af-NNN`).
+Dann gehört dazu, ob die damaligen Kandidaten gewirkt haben.
 
 ## Areas
 

@@ -181,3 +181,70 @@ describe("startOfTodayIso", () => {
     expect(d.getDate()).toBe(22);
   });
 });
+
+describe("buildDashboard — mehrere Läufe (req-061)", () => {
+  const base = {
+    enabled: true,
+    repos,
+    taskTypes: defaultTaskTypes(),
+    today: { done: 0, errors: 0 },
+    lastError: null as RunLogEntry | null,
+    now,
+  };
+  const run = (repo: string, taskType: string) => ({
+    repo,
+    taskType,
+    md: null,
+    output: null,
+    model: null,
+    startedAt: now.toISOString(),
+  });
+
+  it("gibt alle laufenden Läufe weiter", () => {
+    const d = buildDashboard({
+      ...base,
+      status: {
+        ...EMPTY_STATUS,
+        currentRepo: "A",
+        currentType: "Bugs",
+        runs: [run("A", "Bugs"), run("B", "Requirements"), run("C", "Doku")],
+      },
+    });
+    expect(d.phase).toBe("running");
+    expect(d.runs?.map((r) => r.repo)).toEqual(["A", "B", "C"]);
+  });
+
+  it("ein gestoppter Worker zeigt keine Läufe", () => {
+    const d = buildDashboard({
+      ...base,
+      enabled: false,
+      status: { ...EMPTY_STATUS, runs: [run("A", "Bugs")] },
+    });
+    expect(d.runs).toEqual([]);
+  });
+});
+
+describe("derivePhase — Pause, während Läufe noch enden (req-061)", () => {
+  it("eine angekündigte Pause gewinnt über noch laufende Läufe", () => {
+    const status = {
+      ...EMPTY_STATUS,
+      pauseUntil: new Date(now.getTime() + 60_000).toISOString(),
+      pauseReason: "Pause wegen Rate-Limit bis",
+      runs: [
+        { repo: "A", taskType: "Bugs", md: null, output: null, model: null, startedAt: now.toISOString() },
+      ],
+    };
+    expect(derivePhase(true, status, now)).toBe("pause");
+    const d = buildDashboard({
+      enabled: true,
+      status,
+      repos,
+      taskTypes: defaultTaskTypes(),
+      today: { done: 0, errors: 0 },
+      lastError: null,
+      now,
+    });
+    expect(d.pauseReason).toBe("Pause wegen Rate-Limit bis");
+    expect(d.runs?.map((r) => r.repo)).toEqual(["A"]);
+  });
+});

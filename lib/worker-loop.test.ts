@@ -29,7 +29,9 @@ import {
 import { defaultTaskTypes } from "./task-types";
 import { RECURRING_MD, mdLabel } from "./run-log";
 import type { Repo } from "./repos";
-import type { StepDecision } from "./execute-step";
+import { executeStep, type ExecuteDeps, type StepDecision } from "./execute-step";
+import { BUDGET_TASK_LABELS } from "./budget";
+import { BUSINESS_REQUIREMENTS_WEEKLY_RUNS } from "./business-requirements";
 
 const WED_18 = new Date(2026, 6, 22, 18, 0, 0);
 
@@ -938,5 +940,232 @@ describe("worker loop — Wochenbudget je Repo (req-044)", () => {
     const done = await runOnce({ n: 0 }, deps()); // Bugs noch gar nicht abgearbeitet
 
     expect(done.succeeded).toBe(1); // der Bug lief trotzdem — Budget war noch frei
+  });
+});
+
+describe("worker loop — Wochenkontingent der Business Requirements (req-060)", () => {
+  async function seedSuccess(repoName: string, taskLabel: string, at: Date) {
+    await logStore.append({
+      startedAt: at.toISOString(),
+      endedAt: at.toISOString(),
+      repo: repoName,
+      taskType: taskLabel,
+      status: "success",
+      message: "ok",
+    });
+  }
+
+  const onlyBugsAndBr = () =>
+    defaultTaskTypes().filter((t) => ["bug", "requirement", "business-requirements"].includes(t.id));
+
+  function recordingStep() {
+    const calledFor: string[] = [];
+    const runStep = async (repo: Repo, taskType: { label: string }): Promise<StepDecision> => {
+      calledFor.push(`${repo.name}:${taskType.label}`);
+      return { kind: "success", message: "ok" };
+    };
+    return { calledFor, runStep };
+  }
+
+  it(`AC16: aufgebrauchtes Kontingent (${BUSINESS_REQUIREMENTS_WEEKLY_RUNS} Läufe) → kein Lauf, Bugs und Requirements laufen unverändert`, async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS; i++) {
+      await seedSuccess("appbaua", "Business Requirements", new Date(2026, 6, 20, 10, i));
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(calledFor).toEqual(["appbaua:Bugs", "appbaua:Requirements"]);
+    // still: kein "aufgebraucht"-Eintrag, kein Fehler
+    const rows = await logStore.list(0, 20);
+    expect(rows.some((r) => r.status === "error")).toBe(false);
+  });
+
+  it("AC16: ein Lauf weniger als das Kontingent → der Task läuft noch", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS - 1; i++) {
+      await seedSuccess("appbaua", "Business Requirements", new Date(2026, 6, 20, 10, i));
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+    expect(calledFor).toContain("appbaua:Business Requirements");
+  });
+
+  it("das Kontingent ist eigenes: es zählt nicht gegen das Wochenbudget und das Budget nicht gegen es", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    // Budget 1 für Bugs+Requirements, schon verbraucht
+    setStore(createMemoryStore([{ ...repos[0], weeklyBudget: 1 }, repos[1]]));
+    await seedSuccess("appbaua", "Bugs", new Date(2026, 6, 21, 10, 0));
+    // worker: Kontingent voll, Budget unberührt
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS; i++) {
+      await seedSuccess("worker", "Business Requirements", new Date(2026, 6, 20, 10, i));
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(calledFor).toContain("appbaua:Business Requirements"); // Budget aufgebraucht, Kontingent frei
+    expect(calledFor).not.toContain("appbaua:Bugs");
+    expect(calledFor).toContain("worker:Bugs"); // Kontingent voll, Bugs laufen
+    expect(calledFor).not.toContain("worker:Business Requirements");
+    expect(BUDGET_TASK_LABELS).not.toContain("Business Requirements");
+  });
+
+  it("eine neue Woche gibt das Kontingent wieder frei", async () => {
+    setTaskStore(createMemoryTaskStore(onlyBugsAndBr()));
+    setStore(createMemoryStore([repos[0]]));
+    for (let i = 0; i < BUSINESS_REQUIREMENTS_WEEKLY_RUNS; i++) {
+      await seedSuccess("appbaua", "Business Requirements", new Date(2026, 6, 13, 10, i)); // Vorwoche
+    }
+    const { calledFor, runStep } = recordingStep();
+    await runOnce({ n: 0 }, deps({ runStep }));
+    expect(calledFor).toContain("appbaua:Business Requirements");
+  });
+});
+
+// req-052 AC3: a repo held up by a missing tool does not hold up the others.
+// Wired through the REAL executeStep (only git, Claude and the PATH faked), so
+// the test covers what the loop actually does with the step's decision.
+describe("worker loop — fehlendes Werkzeug betrifft nur dieses Repo (req-052)", () => {
+  const two: Repo[] = [
+    { id: "m", name: "Mitdenka", url: "github.com/k/mitdenka", active: true, model: "sonnet", monitored: false },
+    { id: "c", name: "CellarVoice", url: "github.com/k/cellarvoice", active: true, model: "sonnet", monitored: false },
+  ];
+
+  beforeEach(() => {
+    setStore(createMemoryStore(two));
+    setTaskStore(createMemoryTaskStore(defaultTaskTypes().slice(0, 1))); // Bugs
+  });
+
+  function stepDeps(runClaude: ExecuteDeps["runClaude"]): Partial<ExecuteDeps> {
+    return {
+      token: "tok",
+      now: () => WED_18,
+      prepareRepo: async (url: string) => ({ dir: `/work/${url}`, branch: "dev" }),
+      listReady: async (_dir: string, rel: string) =>
+        rel.endsWith("/ready") ? ["bug-001.md"] : [],
+      runClaude,
+      commitAndPush: async () => ({ pushed: true, detail: "auf dev gepusht" }),
+      moveMd: async () => {},
+      discardChanges: async () => {},
+      pushStages: async () => ({ pushed: 0, detail: "" }),
+      readRepoFile: async () => null,
+      runTestGate: async () => ({ status: "green", command: "npm test", reason: "" }),
+      // Mitdenka needs pnpm, which this worker does not have.
+      findMissingTools: async (dir: string) => (dir.includes("mitdenka") ? ["pnpm"] : []),
+      setCurrentMd: async () => {},
+      setCurrentOutput: async () => {},
+      setCurrentModel: async () => {},
+      getNetworkAbortCounts: async () => ({}),
+      setNetworkAbortCounts: async () => {},
+    };
+  }
+
+  it("AC3: Mitdenka skipped for a missing tool -> CellarVoice is worked off normally", async () => {
+    const worked: string[] = [];
+    const runClaude: ExecuteDeps["runClaude"] = async (dir) => {
+      worked.push(dir);
+      return { ok: true, summary: "erledigt", report: "" };
+    };
+    const d = stepDeps(runClaude);
+    const runStep = (repo: Repo, type: Parameters<typeof executeStep>[1], log: Parameters<typeof executeStep>[2]) =>
+      executeStep(repo, type, log, d);
+
+    const done = await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(done.succeeded).toBe(1);
+    expect(worked).toEqual(["/work/github.com/k/cellarvoice"]); // Mitdenka got no Claude run
+    const rows = [...(await logStore.list(0, 10))].reverse();
+    expect(rows.map((r) => `${r.repo}:${r.status}`)).toEqual([
+      "Mitdenka:error",
+      "CellarVoice:success",
+    ]);
+    expect(rows[0].message).toContain("pnpm");
+    expect(rows[0].errorKind).toBe("tool-missing");
+  });
+});
+
+// req-053 AC8: repair attempts happen inside the one step that works a package
+// off, so the weekly budget (req-044) still sees one package — wired through
+// the REAL executeStep and the real budget count.
+describe("worker loop — Reparaturversuche und Wochenbudget (req-053)", () => {
+  beforeEach(() => {
+    setStore(createMemoryStore([{ ...repos[0], weeklyBudget: 5 }]));
+    setTaskStore(createMemoryTaskStore(defaultTaskTypes().slice(0, 1))); // Bugs
+  });
+
+  it("AC8: a package repaired in three attempts counts as ONE package", async () => {
+    let claudeRuns = 0;
+    let checks = 0;
+    const failing = [12, 8, 3]; // red three times, green after the third repair
+    const d: Partial<ExecuteDeps> = {
+      token: "tok",
+      now: () => WED_18,
+      prepareRepo: async (url: string) => ({ dir: `/work/${url}`, branch: "dev" }),
+      listReady: async (_dir: string, rel: string) =>
+        rel.endsWith("/ready") ? ["bug-001.md"] : [],
+      runClaude: async () => {
+        claudeRuns += 1;
+        return { ok: true, summary: "erledigt", report: "" };
+      },
+      commitAndPush: async () => ({ pushed: true, detail: "auf dev gepusht" }),
+      moveMd: async () => {},
+      discardChanges: async () => {},
+      pushStages: async () => ({ pushed: 0, detail: "" }),
+      readRepoFile: async () => null,
+      runTestGate: async () => {
+        const n = failing[checks++];
+        return n == null
+          ? { status: "green", command: "npm test", reason: "" }
+          : { status: "red", command: "npm test", reason: `${n} failed`, failures: n };
+      },
+      findMissingTools: async () => [],
+      setCurrentMd: async () => {},
+      setCurrentOutput: async () => {},
+      setCurrentModel: async () => {},
+      getNetworkAbortCounts: async () => ({}),
+      setNetworkAbortCounts: async () => {},
+    };
+    const runStep = (repo: Repo, type: Parameters<typeof executeStep>[1], log: Parameters<typeof executeStep>[2]) =>
+      executeStep(repo, type, log, d);
+
+    const done = await runOnce({ n: 0 }, deps({ runStep }));
+
+    expect(done.succeeded).toBe(1);
+    expect(claudeRuns).toBe(1 + 3); // the work run plus three repairs
+    const used = await logStore.countSuccessSince(
+      "appbaua",
+      BUDGET_TASK_LABELS,
+      new Date(2026, 6, 20).toISOString(),
+    );
+    expect(used).toBe(1);
+  });
+});
+
+// req-055 AC7: was der Worker beim Untersuchen per `systemblick` nachgesehen
+// hat, steht im Verlauf unter der Meldung — bereinigt wie sie.
+describe("worker loop — Systemblick im Verlauf (req-055)", () => {
+  it("AC7: die nachgesehenen Zeilen landen am Eintrag des Schritts", async () => {
+    const runStep = async () =>
+      ({
+        kind: "success",
+        message: "ok",
+        diagnostics: [
+          "Systemblick: systemblick dienste → 2 von 3 Diensten laufen",
+          "Systemblick: systemblick meldungen a → clone https://x-access-token:ghp_abcdefghijklmnopqrstuvwxyz0123@github.com/a/b",
+        ],
+      }) as StepDecision;
+    await runOnce({ n: 0 }, deps({ runStep }));
+    const rows = await logStore.list(0, 10);
+    const row = rows.find((r) => r.status === "success")!;
+    expect(row.diagnostics?.[0]).toBe("Systemblick: systemblick dienste → 2 von 3 Diensten laufen");
+    expect(row.diagnostics?.[1]).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123");
+  });
+
+  it("ohne Nachsehen bleibt das Feld leer", async () => {
+    await runOnce({ n: 0 }, deps());
+    const rows = await logStore.list(0, 10);
+    expect(rows.every((r) => !r.diagnostics || r.diagnostics.length === 0)).toBe(true);
   });
 });

@@ -90,6 +90,21 @@ describe("docker-compose.yml — Health-Agent (req-032)", () => {
     expect(all).toHaveLength(1);
   });
 
+  it("req-056: das Merkbuch der Geheimnisse liegt in einem Volume nur des Agenten", () => {
+    expect(serviceBlock("health-agent")).toContain("HEALTH_AGENT_DATA_DIR: /agent-data");
+    expect(serviceBlock("health-agent")).toMatch(/- health-agent-data:\/agent-data\s*$/m);
+    for (const other of ["app", "worker", "db", "cloudflared"]) {
+      expect(serviceBlock(other)).not.toContain("health-agent-data");
+    }
+  });
+
+  it("req-056: die Home-Verzeichnisse sieht nur der Agent, und nur lesend", () => {
+    const homes = bindMounts(COMPOSE).filter((m) => hostSide(m) === "/home");
+    expect(homes).toEqual(["/home:/host/home:ro"]);
+    expect(bindMounts(serviceBlock("health-agent"))).toContain("/home:/host/home:ro");
+    expect(serviceBlock("health-agent")).toContain("HEALTH_AGENT_HOST_ROOT: /host");
+  });
+
   it("AC: der Agent veröffentlicht keinen Port am Host", () => {
     // Erreichbar nur über das Compose-Netz, also aus der App heraus.
     expect(serviceBlock("health-agent")).not.toContain("ports:");
@@ -258,5 +273,29 @@ describe("docker-compose.yml — Chat-Sitzungen koennen gespeichert werden (bug-
     expect(serviceBlock("app")).toMatch(
       /^\s*-\s*chat-sessions:\/claude-home\/\.claude\/projects\s*$/m,
     );
+  });
+});
+
+describe("docker-compose.yml — Systemblick (req-055)", () => {
+  it("AC1: der Worker sieht über den LESENDEN Zugang des Agenten nach", () => {
+    expect(serviceBlock("worker")).toContain("SYSTEM_INSPECT_URL: http://health-agent:3101");
+    expect(serviceBlock("health-agent")).toContain('HEALTH_AGENT_INSPECT_PORT: "3101"');
+  });
+
+  it("AC2: auch der Chat im App-Container sieht über den lesenden Zugang nach", () => {
+    expect(serviceBlock("app")).toContain("SYSTEM_INSPECT_URL: http://health-agent:3101");
+  });
+
+  it("AC8: den Schlüssel zum Steuerungs-Port haben nur Agent und App — die App nur lesend", () => {
+    expect(serviceBlock("health-agent")).toContain("HEALTH_AGENT_KEY_FILE: /agent-key/key");
+    expect(serviceBlock("health-agent")).toMatch(/- health-agent-key:\/agent-key\s*$/m);
+    expect(serviceBlock("app")).toContain("HEALTH_AGENT_KEY_FILE: /agent-key/key");
+    expect(serviceBlock("app")).toContain("- health-agent-key:/agent-key:ro");
+    expect(serviceBlock("worker")).not.toContain("agent-key");
+  });
+
+  it("der Worker bekommt weder den Socket noch den Steuerungs-Zugang", () => {
+    expect(serviceBlock("worker")).not.toContain("docker.sock");
+    expect(serviceBlock("worker")).not.toContain("health-agent:3100");
   });
 });

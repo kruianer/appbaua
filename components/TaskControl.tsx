@@ -19,6 +19,7 @@ import {
   runsAlways,
 } from "@/lib/task-types";
 import { Icon } from "./Icon";
+import { ParallelLimit } from "./ParallelLimit";
 
 const muted = (pct: number) =>
   `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -228,6 +229,9 @@ export function TaskControl({
           />
         </button>
       </div>
+
+      {/* req-061: how many repos may run at the same time */}
+      <ParallelLimit />
 
       <div
         style={{

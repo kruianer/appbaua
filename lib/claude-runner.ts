@@ -2,13 +2,23 @@ import { ABORT_EXIT_CODE, run, type RunResult } from "./workspace";
 import { describeEvent, finalResultText, modelFromEvent } from "./claude-events";
 import { SECURITY_OK_MESSAGE } from "./security-report";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import { SYSTEM_LOOK_HINT, systemLookUrl } from "./system-look";
+import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
+import {
+  BR_AGAINST_VISION_MARKER,
+  BR_ALREADY_BUILT_MARKER,
+  BR_DOC_FIELD,
+  BR_KEY_FIELD,
+} from "./business-requirements";
+import { DEV_PROOF_MARKER, RUNTIME_MARKER } from "./dev-proof";
+import { DEFAULT_RUN_TIMEOUT_MINUTES, formatRunTimeout } from "./run-timeout";
 
 // Invokes Claude Code headless to work a task (req-006). Fully autonomous: the
 // CLI runs non-interactively with permissions skipped so it never asks. Auth is
 // the user's Anthropic subscription (via `claude login`, mounted into the
 // container) — NOT an API key, so no usage costs. Coding uses Sonnet (5) to be
 // easier on the operator's rate limits. A
-// run is capped at CLAUDE_TIMEOUT_MS (120 min); on timeout or a missing CLI it returns a
+// run is capped at its time limit (req-063, default 4 h); on timeout or a missing CLI it returns a
 // clean failure (never throws), so the worker logs "Fehler" and moves on.
 //
 // The CLI runs with structured streaming output and closed stdin (bug-001):
@@ -18,18 +28,27 @@ import { RELEASE_INFO_MARKER } from "./release-info";
 // stream's final "result" event, so the Fazit stays what it was (req-004).
 
 /**
- * Wie lange ein einzelner Claude-Lauf laufen darf.
+ * Wie lange ein einzelner Claude-Lauf laufen darf, wenn der Aufrufer nichts
+ * mitgibt.
  *
- * Von 60 auf 120 Minuten erhoeht (11.09.2026): Mehrere Wegfara-Requirements
- * rissen die Stunde, und seit req-036 ist ein abgebrochener Lauf auch nicht
- * mehr verloren — seine fertigen Etappen sind committet und werden gesichert.
- * Eine grosszuegigere Grenze kostet also im schlimmsten Fall Zeit, aber keine
- * Arbeit mehr.
+ * Von 60 auf 120 Minuten erhoeht (11.09.2026), seit req-063 einstellbar mit
+ * Standard vier Stunden: Worker und Chat lesen die Grenze beim Start eines
+ * Laufs aus den Einstellungen und reichen sie als `timeoutMs` herein. Seit
+ * req-036 ist ein abgebrochener Lauf auch nicht mehr verloren — seine fertigen
+ * Etappen sind committet und werden gesichert.
  */
-export const CLAUDE_TIMEOUT_MS = 120 * 60_000;
+export const CLAUDE_TIMEOUT_MS = DEFAULT_RUN_TIMEOUT_MINUTES * 60_000;
 
-/** Die Grenze in Minuten — fuer Meldungen, damit sie nie auseinanderlaufen. */
-export const CLAUDE_TIMEOUT_MINUTES = CLAUDE_TIMEOUT_MS / 60_000;
+/**
+ * Was der Verlauf bei einer Zeitueberschreitung zeigt (req-063): der Grund und
+ * die Grenze, die fuer DIESEN Lauf galt — nicht die, die inzwischen
+ * eingestellt ist. Beginnt mit "Claude-Lauf: Timeout", woran network-abort
+ * die Zeitgrenze vom Verbindungsabbruch unterscheidet (req-038).
+ */
+export function timeoutMessage(timeoutMs: number): string {
+  return `Claude-Lauf: Timeout (Zeitgrenze ${formatRunTimeout(Math.round(timeoutMs / 60_000))} erreicht)`;
+}
+
 export const CLAUDE_MODEL = "sonnet";
 
 /**
@@ -162,6 +181,13 @@ export function fileTaskPrompt(mdRelPath: string): string {
     `Nennt die Datei keine Akzeptanzkriterien, arbeite sie wie bisher in`,
     `einem Zug ab und committe am Ende einmal.`,
     ``,
+    `Sind alle Kriterien abgehakt, stufe sie ein (req-059): Beschreibt`,
+    `mindestens eines, wie sich etwas im laufenden Betrieb verhält (eine`,
+    `Seite, ein Ablauf, ein Dienst oder Worker, der wirklich läuft), schreibe`,
+    `eine eigene Zeile "${RUNTIME_MARKER} ja" — dann weist der Worker es`,
+    `danach in der dev-Umgebung nach. Beschreiben sie nur Logik, Texte oder`,
+    `Doku, schreibe "${RUNTIME_MARKER} nein". Diese Zeile steht VOR dem Marker.`,
+    ``,
     `Sind alle Kriterien abgehakt, beende deine letzte Antwort mit dem Marker`,
     `"${RELEASE_INFO_MARKER}" auf eigener Zeile, danach EIN bis wenige Sätze`,
     `für den Betreiber der App — in SEINER Sprache, nicht technisch: was ist`,
@@ -199,6 +225,45 @@ export function testFixPrompt(mdRelPath: string, failure: string): string {
     `Halte dich an die CLAUDE.md und delivery/stack.md dieses Repos.`,
     `Committe den reparierten Stand, sobald die Suite grün ist (req-036).`,
     `PUSHE NICHT — das übernimmt der Worker.`,
+  ].join("\n");
+}
+
+/**
+ * The prompt for the proof run in dev (req-059). It runs AFTER the worker
+ * pushed the finished state to dev, which triggers the dev deploy, and after
+ * dev answered at all. It checks — it does not change: what it finds is the
+ * proof, and a proof run that "fixes" something would prove nothing. Only dev,
+ * never prod, like the screenshots of the docs (req-017). Its answer goes into
+ * the Verlauf, so it must carry no key and no password (AC6); the worker
+ * scrubs it on top of that.
+ */
+export function devProofPrompt(args: {
+  mdRelPath: string;
+  devUrl: string;
+  commit: string | null;
+}): string {
+  return [
+    `Weise in der dev-Umgebung nach, dass ${args.mdRelPath} dort wirklich so funktioniert,`,
+    `wie seine Akzeptanzkriterien es beschreiben — grüne Tests genügen hier nicht.`,
+    ``,
+    `- dev-Umgebung: ${args.devUrl}. Prüfe AUSSCHLIESSLICH dagegen, NIE gegen prod.`,
+    args.commit
+      ? `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`
+      : `- Der fertige Stand ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`,
+    `  Stelle zuerst fest, dass dev diesen Stand ausliefert (warte notfalls auf den Deploy).`,
+    `  Läuft dort nachweislich noch der alte Stand, ist der Nachweis misslungen.`,
+    `- Prüfe jedes Kriterium, das laufendes Verhalten beschreibt, in dev selbst — mit HTTP-Aufrufen,`,
+    `  einem Browser, den Logs der Umgebung. Kriterien, die nur Logik beschreiben, lässt du aus.`,
+    `- Ändere KEINEN Code, committe und pushe NICHTS. Du prüfst, du reparierst nicht.`,
+    `- Schreibe in deine Antwort KEINEN Zugangsschlüssel, kein Passwort, keinen Token und kein Cookie —`,
+    `  auch nicht gekürzt. Nenne stattdessen, DASS du dich angemeldet hast.`,
+    ``,
+    `Beende deine letzte Antwort mit einer eigenen Zeile`,
+    `"${DEV_PROOF_MARKER} gelungen", "${DEV_PROOF_MARKER} misslungen" oder`,
+    `"${DEV_PROOF_MARKER} unerreichbar" (wenn dev nicht antwortet), danach in wenigen`,
+    `Zeilen, was du in dev festgestellt hast — je geprüftem Kriterium, was du aufgerufen`,
+    `und was du gesehen hast. Der Betreiber liest das vor der Abnahme.`,
+    `Arbeite vollständig autonom; frage nichts.`,
   ].join("\n");
 }
 
@@ -302,6 +367,112 @@ export function selfAssignPrompt(paths: {
     `"${NO_SELF_ASSIGN_MESSAGE}".`,
     `Committe/pushe NICHT selbst. Arbeite vollständig autonom; frage nichts.`,
   ].join(" ");
+}
+
+/**
+ * The prompt for the "Freigegebene Ideen" task (req-058). The operator has
+ * approved ONE idea; Claude turns exactly that idea into a Requirement and
+ * files it into `draftDir`, where it waits for approval before anyone works on
+ * it. Vision and the already-built are named as the yardstick here, because
+ * this prompt is the only place that can make Claude check against them.
+ */
+export function ideaReleasePrompt(paths: {
+  ideaPath: string;
+  /** Where the idea lies once the run is done — what "# Herkunft" names. */
+  ideaOrigin: string;
+  draftDir: string;
+  doneRequirementsDir: string;
+  visionFile: string;
+}): string {
+  return [
+    `Der Betreiber hat die Idee ${paths.ideaPath} freigegeben. Mache aus GENAU`,
+    `DIESER Idee ein Requirement.`,
+    `Lies dazu die Idee, ${paths.visionFile} (einschließlich ihrer Nicht-Ziele),`,
+    `die bereits umgesetzten Requirements in ${paths.doneRequirementsDir}/, den`,
+    `Code und die CLAUDE.md dieses Repos. Die Idee beschreibt einen Gedanken,`,
+    `kein Verhalten — das Requirement legt das Verhalten fest und grenzt es ab.`,
+    `Lege das Requirement als neue .md-Datei direkt in ${paths.draftDir}/ ab`,
+    `(NICHT in ready/ — es wartet dort auf die Freigabe des Betreibers), in`,
+    `genau derselben Form wie ein von Hand geschriebenes: Frontmatter (id,`,
+    `title, app, area, priority, created), danach die Abschnitte "# Goal (Why)",`,
+    `"# Function (What)", "# Acceptance Criteria" (als Given/when/then-Kästchen`,
+    `"- [ ] ..." — mindestens eines, sonst ist es kein Requirement), "# Out of`,
+    `Scope" und "# Herkunft" mit dem Satz "Idee \`${paths.ideaOrigin}\`." — dort`,
+    `liegt die Idee, sobald der Lauf fertig ist.`,
+    `Die id ist die nächste freie req-NNN-Nummer über ALLE Unterordner von`,
+    `delivery/requirements/ hinweg (draft, ready, in-progress, done); der`,
+    `Dateiname ist req-NNN-<slug>.md.`,
+    `Schreibe KEIN Requirement, wenn die Idee der Vision widerspricht (die Vision`,
+    `ist bindend, auch wenn die Idee freigegeben ist) — antworte dann mit einer`,
+    `Zeile "${AGAINST_VISION_MARKER} <Grund>". Schreibe auch keines, wenn das,`,
+    `was die Idee beschreibt, bereits gebaut ist — antworte dann mit einer Zeile`,
+    `"${ALREADY_BUILT_MARKER} <Grund, mit dem Requirement oder der Stelle im Code>".`,
+    `Verschiebe, ändere oder lösche die Idee NICHT — das übernimmt der Worker.`,
+    `Ändere sonst NICHTS in diesem Repo — kein Code, keine andere Datei.`,
+    `Committe/pushe NICHT selbst. Arbeite vollständig autonom; frage nichts.`,
+  ].join(" ");
+}
+
+/**
+ * The prompt for ONE Business Requirement of the "Business Requirements" task
+ * (req-060). The worker has already cut the document into BRs and picked this
+ * one; Claude only writes its draft(s). The BR text travels inside the prompt,
+ * so Claude does not have to find it again — and cannot drift to a neighbour.
+ * Assumptions, splitting, the already-built and the vision are named here,
+ * because this prompt is the only place that can ask for them.
+ */
+export function businessRequirementPrompt(args: {
+  docPath: string;
+  key: string;
+  text: string;
+  draftDir: string;
+  doneRequirementsDir: string;
+  visionFile: string;
+}): string {
+  return [
+    `Schreibe aus dem Business Requirement "${args.key}" des Dokuments`,
+    `${args.docPath} einen Requirement-Entwurf. Das Business Requirement lautet:`,
+    ``,
+    `<<<`,
+    args.text,
+    `>>>`,
+    ``,
+    [
+      `Lies dazu ${args.visionFile} (einschließlich ihrer Nicht-Ziele), die bereits`,
+      `umgesetzten Requirements in ${args.doneRequirementsDir}/, den Code und die`,
+      `CLAUDE.md dieses Repos. Das Business Requirement beschreibt, WAS die App tun`,
+      `soll — der Entwurf legt das prüfbare Verhalten fest und grenzt es ab.`,
+      `Lege den Entwurf als neue .md-Datei direkt in ${args.draftDir}/ ab (NICHT in`,
+      `ready/ — er wartet dort auf die Freigabe des Betreibers), in genau derselben`,
+      `Form wie ein von Hand geschriebenes Requirement: Frontmatter (id, title, app,`,
+      `area, priority, created, ${BR_DOC_FIELD}, ${BR_KEY_FIELD}), danach die`,
+      `Abschnitte "# Goal (Why)", "# Function (What)", "# Acceptance Criteria" (als`,
+      `Given/when/then-Kästchen "- [ ] ..." — mindestens eines, sonst ist es kein`,
+      `Requirement), "# Out of Scope", "# Annahmen" und "# Herkunft" mit dem Satz`,
+      `"Business Requirement \"${args.key}\" aus \`${args.docPath}\`.".`,
+      `Frage nicht nach: Wo das Business Requirement eine Frage offen lässt, triff`,
+      `die beste Annahme im Sinne der Vision und schreibe JEDE solche Annahme in den`,
+      `Abschnitt "# Annahmen", jede als eigenen Punkt, der mit "Annahme:" beginnt —`,
+      `der Betreiber muss sie beim Durchsehen als Annahme erkennen. Gibt es keine,`,
+      `steht dort "Keine — das Business Requirement lässt keine Frage offen.".`,
+      `Die id ist die nächste freie req-NNN-Nummer über ALLE Unterordner von`,
+      `delivery/requirements/ hinweg (draft, ready, in-progress, done, failed); der`,
+      `Dateiname ist req-NNN-<slug>.md.`,
+      `Enthält das Business Requirement mehrere Funktionen, die sich unabhängig`,
+      `voneinander abnehmen lassen, schreibe für jede einen eigenen Entwurf (jeweils`,
+      `mit eigener Nummer und denselben Herkunftsangaben). Fasse es NICHT mit`,
+      `anderen Business Requirements zusammen.`,
+      `Ist das, was das Business Requirement beschreibt, in diesem Repo bereits`,
+      `gebaut, schreibe KEINEN Entwurf und antworte mit einer Zeile`,
+      `"${BR_ALREADY_BUILT_MARKER} <Grund, mit dem Requirement oder der Stelle im Code>".`,
+      `Widerspricht es der Vision, schreibe den Entwurf TROTZDEM, benenne den`,
+      `Widerspruch darin unter "# Annahmen" und antworte zusätzlich mit einer Zeile`,
+      `"${BR_AGAINST_VISION_MARKER} <worin der Widerspruch besteht>".`,
+      `Ändere das Business-Requirements-Dokument NICHT, und ändere sonst NICHTS in`,
+      `diesem Repo — kein Code, keine andere Datei. Committe/pushe NICHT selbst.`,
+      `Arbeite vollständig autonom; frage nichts.`,
+    ].join(" "),
+  ].join("\n");
 }
 
 /**
@@ -520,6 +691,12 @@ export async function runClaude(
      * tree down on a timeout — an abort gets the identical treatment.
      */
     signal?: AbortSignal;
+    /**
+     * Ob Claude vom Kommando `systemblick` erfährt (req-055). Standard: genau
+     * dann, wenn ein lesender Zugang eingerichtet ist (SYSTEM_INSPECT_URL) —
+     * im Worker wie im Chat, weil beide hier durchlaufen.
+     */
+    systemLook?: boolean;
   },
 ): Promise<ClaudeOutcome> {
   const runImpl = deps?.runImpl ?? run;
@@ -528,6 +705,7 @@ export async function runClaude(
   const onOutput = deps?.onOutput;
   const onModel = deps?.onModel;
   const onEvent = deps?.onEvent;
+  const systemLook = deps?.systemLook ?? systemLookUrl() !== null;
   const activityData = onOutput
     ? createActivityStream(onOutput, { now: deps?.now, lines: deps?.tailLines })
     : undefined;
@@ -585,6 +763,9 @@ export async function runClaude(
         "--verbose",
         ...(deps?.resume ? ["--resume", deps.resume] : []),
         ...(deps?.sessionId ? ["--session-id", deps.sessionId] : []),
+        // req-055: der Hinweis auf `systemblick` steht neben dem Auftrag, nicht
+        // in ihm — so bleibt eine Chat-Nachricht unverändert, was sie ist.
+        ...(systemLook ? ["--append-system-prompt", SYSTEM_LOOK_HINT] : []),
       ],
       // Closed stdin: nothing is piped in, and an open pipe makes the CLI wait
       // for input and warn about it (bug-001).
@@ -618,7 +799,7 @@ export async function runClaude(
     const note = lastActivity ? ` — zuletzt: ${lastActivity}` : "";
     return {
       ok: false,
-      summary: `Claude-Lauf: Timeout (${CLAUDE_TIMEOUT_MINUTES} min)${note}`,
+      summary: `${timeoutMessage(timeoutMs)}${note}`,
       report: "",
     };
   }

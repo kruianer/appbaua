@@ -51,9 +51,15 @@ export type TaskType = {
  * Requirements, because it is the third member of that same file-driven
  * family — "Neben Bugs und Requirements gibt es die Task-Art Feedback".
  * Selbstauftrag (req-047) sits right after Ideen: it is the step that was
- * missing when nobody turns an open idea into a requirement.
+ * missing when nobody turns an open idea into a requirement. "Freigegebene
+ * Ideen" (req-058) sits between the two: it is that same step, but for an idea
+ * the operator picked on purpose. "Business Requirements" (req-060) follows
+ * them: it, too, writes drafts that wait for the operator's approval — from a
+ * whole document instead of a single idea.
  */
 export const SELF_ASSIGN_TASK_ID = "selbstauftrag";
+export const IDEA_RELEASE_TASK_ID = "idee-freigabe";
+export const BUSINESS_REQUIREMENTS_TASK_ID = "business-requirements";
 
 export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "bug", label: "Bugs" },
@@ -63,6 +69,8 @@ export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "security", label: "Security" },
   { id: "doku", label: "Doku" },
   { id: "ideen", label: "Ideen" },
+  { id: IDEA_RELEASE_TASK_ID, label: "Freigegebene Ideen" },
+  { id: BUSINESS_REQUIREMENTS_TASK_ID, label: "Business Requirements" },
   { id: SELF_ASSIGN_TASK_ID, label: "Selbstauftrag" },
 ];
 

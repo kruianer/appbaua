@@ -5,8 +5,41 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DEFAULT_MAX_PARALLEL, normalizeMaxParallel } from "./parallel-limit";
+import {
+  checkRunTimeout,
+  DEFAULT_RUN_TIMEOUT_MINUTES,
+  formatRunTimeout,
+  normalizeRunTimeout,
+} from "./run-timeout";
 
-export type WorkerState = { enabled: boolean };
+export {
+  DEFAULT_MAX_PARALLEL,
+  MAX_PARALLEL,
+  MIN_PARALLEL,
+  normalizeMaxParallel,
+} from "./parallel-limit";
+
+export type WorkerState = {
+  enabled: boolean;
+  /**
+   * How many repos the worker may work on at the same time (req-061) — one
+   * run per repo, never more runs than repos with work. Defaults to 1, the
+   * strictly sequential behaviour from before.
+   */
+  maxParallel: number;
+  /**
+   * Wie lange ein Claude-Lauf höchstens dauern darf, in Minuten (req-063) —
+   * für alle Repos gemeinsam und für den Chat. Standard vier Stunden.
+   */
+  runTimeoutMinutes: number;
+};
+
+export const DEFAULT_WORKER_STATE: WorkerState = {
+  enabled: true,
+  maxParallel: DEFAULT_MAX_PARALLEL,
+  runTimeoutMinutes: DEFAULT_RUN_TIMEOUT_MINUTES,
+};
 
 export interface WorkerStateStore {
   get(): Promise<WorkerState>;
@@ -22,9 +55,13 @@ export function createFileWorkerStore(): WorkerStateStore {
       try {
         const raw = await fs.readFile(DATA_FILE, "utf8");
         const parsed = JSON.parse(raw);
-        return { enabled: parsed.enabled !== false };
+        return {
+          enabled: parsed.enabled !== false,
+          maxParallel: normalizeMaxParallel(parsed.maxParallel),
+          runTimeoutMinutes: normalizeRunTimeout(parsed.runTimeoutMinutes),
+        };
       } catch {
-        return { enabled: true }; // default: worker on
+        return { ...DEFAULT_WORKER_STATE }; // default: worker on
       }
     },
     async set(state) {
@@ -36,9 +73,9 @@ export function createFileWorkerStore(): WorkerStateStore {
 }
 
 export function createMemoryWorkerStore(
-  initial: WorkerState = { enabled: true },
+  initial: Partial<WorkerState> = {},
 ): WorkerStateStore {
-  let state = { ...initial };
+  let state: WorkerState = { ...DEFAULT_WORKER_STATE, ...initial };
   return {
     async get() {
       return { ...state };
@@ -75,5 +112,43 @@ export async function getWorkerState(): Promise<WorkerState> {
 }
 
 export async function setWorkerEnabled(enabled: boolean): Promise<WorkerState> {
-  return getWorkerStore().set({ enabled });
+  const current = await getWorkerStore().get();
+  return getWorkerStore().set({ ...current, enabled });
+}
+
+/** Set how many repos may run at the same time (req-061). */
+export async function setMaxParallel(value: unknown): Promise<WorkerState> {
+  const current = await getWorkerStore().get();
+  return getWorkerStore().set({ ...current, maxParallel: normalizeMaxParallel(value) });
+}
+
+/**
+ * Setzt das Zeitlimit eines Laufs (req-063). Ein unsinniger Wert wird
+ * abgelehnt: der Store bleibt unberührt, und `error` sagt warum — samt dem
+ * Wert, der weiter gilt.
+ */
+export async function setRunTimeout(
+  value: unknown,
+): Promise<{ state: WorkerState; error?: string }> {
+  const current = await getWorkerStore().get();
+  const check = checkRunTimeout(value);
+  if (!check.ok) {
+    return {
+      state: current,
+      error: `${check.error} Es bleibt bei ${formatRunTimeout(current.runTimeoutMinutes)}.`,
+    };
+  }
+  return {
+    state: await getWorkerStore().set({ ...current, runTimeoutMinutes: check.minutes }),
+  };
+}
+
+/** Das Zeitlimit, das ein jetzt beginnender Lauf mitbekommt (req-063), in ms. */
+export async function getRunTimeoutMs(): Promise<number> {
+  try {
+    return (await getWorkerStore().get()).runTimeoutMinutes * 60_000;
+  } catch {
+    // Ein nicht lesbarer Store darf keinen Lauf verhindern.
+    return DEFAULT_RUN_TIMEOUT_MINUTES * 60_000;
+  }
 }

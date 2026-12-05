@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { WorkerDashboard } from "./WorkerDashboard";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
@@ -45,6 +45,318 @@ function stubStatus(data: DashboardData & { preview?: PreviewRow[] }) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("Aktivität — mehrere Läufe untereinander (req-061)", () => {
+  const run = (repo: string, taskType: string, md: string | null, output: string | null) => ({
+    repo,
+    taskType,
+    md,
+    output,
+    model: "sonnet",
+    startedAt: new Date().toISOString(),
+  });
+
+  it("AC2: drei gleichzeitige Läufe sind alle da, mit Repo und Aufgabe — je als eigener Tab (req-062)", async () => {
+    stubStatus(
+      running({
+        currentRepo: "mitdenka",
+        currentType: "Bugs",
+        runs: [
+          run("mitdenka", "Bugs", "bug-007-login.md", "Ausgabe M"),
+          run("cellarvoice", "Requirements", "req-012-export.md", "Ausgabe C"),
+          run("appbaua", "Doku", null, null),
+        ],
+      }),
+    );
+    render(<WorkerDashboard />);
+
+    expect(await screen.findByText(/Bugs × mitdenka/)).toBeInTheDocument();
+    expect(screen.getByText("3 Läufe gleichzeitig")).toBeInTheDocument();
+    // In der Reihenfolge, in der sie begonnen haben.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "mitdenka",
+      "cellarvoice",
+      "appbaua",
+    ]);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("bug-007-login.md");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Ausgabe M");
+  });
+
+  it("AC10: trifft ein Lauf das Rate-Limit, zeigt die Karte die Pause — die noch endenden Läufe darunter", async () => {
+    stubStatus({
+      ...IDLE,
+      phase: "pause",
+      pauseUntil: new Date(Date.now() + 3600_000).toISOString(),
+      pauseReason: "Pause wegen Rate-Limit bis",
+      runs: [run("mitdenka", "Bugs", "bug-007-login.md", null)],
+    });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/Pause wegen Rate-Limit bis/)).toBeInTheDocument();
+    expect(screen.getByText(/Bugs × mitdenka/)).toBeInTheDocument();
+    expect(screen.getByText(/ein neuer beginnt erst nach/)).toBeInTheDocument();
+  });
+
+  it("ein einzelner Lauf sieht aus wie bisher — ohne Sammelzeile", async () => {
+    stubStatus(running({ runs: [run("appbaua", "Requirements", "req-001.md", null)] }));
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/Requirements × appbaua/)).toBeInTheDocument();
+    expect(screen.queryByText(/Läufe gleichzeitig/)).not.toBeInTheDocument();
+  });
+});
+
+const runOf = (repo: string, taskType: string, md: string | null, output: string | null) => ({
+  repo,
+  taskType,
+  md,
+  output,
+  model: "sonnet",
+  startedAt: new Date(Date.now() - 125_000).toISOString(),
+});
+
+const THREE = [
+  runOf("mitdenka", "Bugs", "bug-007-login.md", "Ausgabe M"),
+  runOf("CellarVoice", "Requirements", "req-012-export.md", "Ausgabe C"),
+  runOf("appbaua", "Doku", null, null),
+];
+
+describe("Aktivität — laufende Repos als Tabs (req-062)", () => {
+  it("AC1: drei gleichzeitige Läufe — drei Tabs mit den Namen der Repos", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["mitdenka", "CellarVoice", "appbaua"]);
+    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    // Der erste ist ausgewählt; es gibt genau eine Tab-Seite.
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+  });
+
+  it("AC3: ein Tab zeigt Repo, Aufgabe und seit wann der Lauf läuft — wie bisher ein einzelner Lauf", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard />);
+    const panel = await screen.findByRole("tabpanel");
+    expect(panel).toHaveTextContent(/Bugs × mitdenka · seit 2:0\d/);
+    expect(panel).toHaveTextContent("bug-007-login.md");
+    expect(panel).toHaveTextContent("Modell: sonnet");
+    expect(within(panel).getByLabelText("Live-Ausgabe")).toHaveTextContent("Ausgabe M");
+    // Nur der ausgewählte Lauf steht da, nicht alle untereinander.
+    expect(screen.queryByText(/Requirements × CellarVoice/)).not.toBeInTheDocument();
+  });
+
+  it("AC11: am Laptop wechselt ein Klick auf den Tab ohne Wischen — auch bei fünf Läufen", async () => {
+    stubStatus(
+      running({
+        runs: [
+          ...THREE,
+          runOf("kruianer-home", "Security", null, null),
+          runOf("weinkeller", "Ideen", null, null),
+        ],
+      }),
+    );
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "weinkeller" }));
+    expect(screen.getByRole("tab", { name: "weinkeller" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Ideen × weinkeller");
+    fireEvent.click(screen.getByRole("tab", { name: "CellarVoice" }));
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+  });
+
+  const swipe = (el: Element, dx: number, dy = 0) => {
+    fireEvent.touchStart(el, { touches: [{ clientX: 200, clientY: 300 }] });
+    fireEvent.touchEnd(el, { changedTouches: [{ clientX: 200 + dx, clientY: 300 + dy }] });
+  };
+
+  it("AC2: nach links wischen zeigt den Lauf des nächsten Repos, nach rechts den vorigen", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard />);
+    const panel = await screen.findByRole("tabpanel");
+    swipe(panel, -120);
+    expect(screen.getByRole("tab", { name: "CellarVoice" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+    swipe(screen.getByRole("tabpanel"), -120);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Doku × appbaua");
+    // Am letzten Tab ist Schluss — er bleibt stehen, statt ins Leere zu laufen.
+    swipe(screen.getByRole("tabpanel"), -120);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Doku × appbaua");
+    swipe(screen.getByRole("tabpanel"), 120);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+  });
+
+  it("AC2: Scrollen nach unten oder ein kurzes Antippen wechselt den Tab nicht", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard />);
+    const panel = await screen.findByRole("tabpanel");
+    swipe(panel, -60, -200);
+    swipe(screen.getByRole("tabpanel"), -10);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Bugs × mitdenka");
+  });
+
+  it("AC5: arbeitet der Worker an keinem Repo, gibt es keine Tabs und einen Hinweis, dass nichts läuft", async () => {
+    stubStatus({ ...IDLE, runs: [] });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText("Leerlauf — nichts zu tun")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByText(/ × /)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["pausiert", { phase: "pause" as const, pauseUntil: new Date(Date.now() + 600_000).toISOString() }],
+    ["gestoppt", { phase: "stopped" as const }],
+  ])("AC5: auch %s und ohne Lauf sagt die Anzeige, dass gerade nichts läuft", async (_, over) => {
+    stubStatus({ ...IDLE, ...over, runs: [] });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText("Gerade läuft nichts.")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
+  it("AC10: fünf Läufe am Telefon — alle Tabs erreichbar, die Namen ganz und lesbar", async () => {
+    const long = "ein-sehr-langer-repo-name-der-nicht-passt";
+    stubStatus(
+      running({
+        runs: [
+          ...THREE,
+          runOf("kruianer-home", "Security", null, null),
+          runOf(long, "Ideen", null, null),
+        ],
+      }),
+    );
+    render(<WorkerDashboard />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "mitdenka",
+      "CellarVoice",
+      "appbaua",
+      "kruianer-home",
+      long,
+    ]);
+    // Die Reihe bricht um, statt seitlich aus dem Bild zu laufen — alle Tabs
+    // stehen auf einen Blick da, ohne zu wischen oder zu scrollen.
+    const list = screen.getByRole("tablist");
+    expect(list.style.flexWrap).toBe("wrap");
+    expect(list.style.overflowX).toBe("");
+    for (const tab of tabs) {
+      // Kein Abschneiden mit „…“: ein langer Name bricht um, statt zu verschwinden.
+      expect(tab.style.textOverflow).not.toBe("ellipsis");
+      expect(tab.style.overflow).not.toBe("hidden");
+      expect(tab.style.whiteSpace).not.toBe("nowrap");
+      expect(tab.style.maxWidth).toBe("100%");
+      // Groß genug, um ihn mit dem Finger zu treffen.
+      expect(parseInt(tab.style.minHeight, 10)).toBeGreaterThanOrEqual(32);
+    }
+  });
+
+  it("AC4: arbeitet der Worker an genau einem Repo, gibt es keine Tabs — die Anzeige wie bisher", async () => {
+    stubStatus(running({ runs: [THREE[0]] }));
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/Bugs × mitdenka/)).toBeInTheDocument();
+    expect(screen.getByText("bug-007-login.md")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+});
+
+describe("Aktivität — Tabs kommen und gehen ohne Neuladen (req-062)", () => {
+  // The display polls /api/worker-status every 5s; `status` is what the next
+  // poll answers.
+  let status: DashboardData & { preview: PreviewRow[] };
+  const nextPoll = () => act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => status }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent);
+  const selected = () =>
+    screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")
+      ?.textContent;
+
+  it("AC6: drei Läufe, einer endet — ohne Neuladen sind nur noch zwei Tabs da", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    await screen.findAllByRole("tab");
+    expect(tabNames()).toHaveLength(3);
+
+    status = running({ runs: [THREE[0], THREE[2]] });
+    await nextPoll();
+    expect(tabNames()).toEqual(["mitdenka", "appbaua"]);
+  });
+
+  it("AC7: zwei Läufe, ein dritter beginnt — ohne Neuladen ist ein dritter Tab dazugekommen", async () => {
+    status = running({ runs: [THREE[0], THREE[1]] });
+    render(<WorkerDashboard />);
+    await screen.findAllByRole("tab");
+    expect(tabNames()).toEqual(["mitdenka", "CellarVoice"]);
+
+    status = running({ runs: THREE });
+    await nextPoll();
+    expect(tabNames()).toEqual(["mitdenka", "CellarVoice", "appbaua"]);
+  });
+
+  it("AC8: „CellarVoice“ ist ausgewählt und ein anderer Lauf endet — „CellarVoice“ bleibt ausgewählt", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "CellarVoice" }));
+
+    // The run before it ends: its position changes, the choice must not.
+    status = running({ runs: [THREE[1], THREE[2]] });
+    await nextPoll();
+    expect(tabNames()).toEqual(["CellarVoice", "appbaua"]);
+    expect(selected()).toBe("CellarVoice");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+
+    // A new one starting does not move it either.
+    status = running({ runs: [THREE[1], THREE[2], runOf("weinkeller", "Ideen", null, null)] });
+    await nextPoll();
+    expect(selected()).toBe("CellarVoice");
+  });
+
+  it("AC9: endet der Lauf des ausgewählten Tabs, ist ein noch laufender ausgewählt und die Anzeige lesbar", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "CellarVoice" }));
+
+    status = running({ runs: [THREE[0], THREE[2]] });
+    await nextPoll();
+    expect(["mitdenka", "appbaua"]).toContain(selected());
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(new RegExp(`× ${selected()} · seit`));
+
+    // Starts the ended repo again later, the shown tab does not jump back.
+    const shown = selected();
+    status = running({ runs: [THREE[0], THREE[2], THREE[1]] });
+    await nextPoll();
+    expect(selected()).toBe(shown);
+  });
+
+  it("AC9: endet der zuletzt stehende ausgewählte Lauf, rückt der davor nach", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "appbaua" }));
+    expect(selected()).toBe("appbaua");
+
+    status = running({ runs: [THREE[0], THREE[1]] });
+    await nextPoll();
+    expect(selected()).toBe("CellarVoice");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Requirements × CellarVoice");
+  });
+
+  it("AC9: bleibt nur ein Lauf übrig, verschwinden die Tabs und er steht da wie bisher", async () => {
+    status = running({ runs: THREE });
+    render(<WorkerDashboard />);
+    fireEvent.click(await screen.findByRole("tab", { name: "CellarVoice" }));
+
+    status = running({ runs: [THREE[2]] });
+    await nextPoll();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getByText(/Doku × appbaua/)).toBeInTheDocument();
+  });
 });
 
 describe("Aktivität — laufender Schritt (req-008)", () => {

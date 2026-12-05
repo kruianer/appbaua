@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type { Repo } from "./repos";
-import { clearHealthMdCache, fetchHealthMd, HEALTH_MD_TTL_MS } from "./health-md-source";
+import {
+  clearHealthMdCache,
+  fetchHealthMd,
+  fetchRepoFile,
+  HEALTH_MD_TTL_MS,
+} from "./health-md-source";
 
 // req-032: woher die health.md eines überwachten Repos kommt. Der
 // App-Container hat keine Arbeitskopien der fremden Repos, also wird die eine
@@ -143,5 +148,42 @@ describe("health.md — nicht lesbar ist nicht dasselbe wie nicht vorhanden", ()
     expect(await fetchHealthMd(repo, { token: "t", fetchImpl: ok.fetchImpl })).toContain(
       "## Datenbank",
     );
+  });
+});
+
+// req-054: die Abbild-Prüfung liest die stack.md jedes Repos auf demselben Weg.
+describe("fetchRepoFile", () => {
+  it("liest die Datei zuerst von dev — so, wie der Worker sie nach dem Klonen sieht", async () => {
+    const { fetchImpl, urls } = stub({ dev: "# Stack\n" });
+    expect(await fetchRepoFile(repo, "delivery/stack.md", { token: "t", fetchImpl })).toBe(
+      "# Stack\n",
+    );
+    expect(urls[0]).toContain("/contents/delivery/stack.md?ref=dev");
+  });
+
+  it("fällt nur bei 404 auf den Standard-Branch zurück", async () => {
+    const { fetchImpl } = stub({ dev: null, "": "# vom main\n" });
+    expect(await fetchRepoFile(repo, "delivery/stack.md", { token: "t", fetchImpl })).toBe(
+      "# vom main\n",
+    );
+  });
+
+  it("null, wenn die Datei nirgends liegt", async () => {
+    const { fetchImpl } = stub({});
+    expect(await fetchRepoFile(repo, "delivery/stack.md", { token: "t", fetchImpl })).toBeNull();
+  });
+
+  it("verschluckt einen Leitungsfehler NICHT — wer fragt, soll ihn nennen können", async () => {
+    const fetchImpl = (async () => ({ ok: false, status: 502, text: async () => "" })) as unknown as typeof fetch;
+    await expect(
+      fetchRepoFile(repo, "delivery/stack.md", { token: "t", fetchImpl }),
+    ).rejects.toThrow(/HTTP 502/);
+  });
+
+  it("ohne Token: Fehler statt stiller Leere", async () => {
+    const { fetchImpl } = stub({ dev: "x" });
+    await expect(
+      fetchRepoFile(repo, "delivery/stack.md", { token: "", fetchImpl }),
+    ).rejects.toThrow(/GITHUB_TOKEN/);
   });
 });

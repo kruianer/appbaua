@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ERROR_KIND_LABELS } from "@/lib/error-kind";
-import { type RunLogEntry, mdLabel } from "@/lib/run-log";
+import { type RunLogEntry, concurrentRepos, mdLabel } from "@/lib/run-log";
 
 const muted = (pct: number) =>
   `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -45,6 +45,8 @@ export function RunLog() {
   useEffect(() => {
     void load(0);
   }, [load]);
+
+  const concurrent = useMemo(() => concurrentRepos(entries), [entries]);
 
   // bug-021: Der Verlauf soll sich nach oben und unten scrollen lassen, aber
   // nicht seitlich verschieben. `clip` statt `hidden`, weil hidden einen
@@ -94,6 +96,8 @@ export function RunLog() {
         >
           {entries.map((e) => {
             const s = STATUS_META[e.status];
+            // req-061: the repos whose runs overlapped this one in time.
+            const alongside = concurrent.get(e.id);
             // Second line: the .md this run worked off (req-015). Absent on
             // entries that never recorded one — they get no line at all.
             const md = mdLabel(e);
@@ -176,6 +180,18 @@ export function RunLog() {
                 <div style={{ fontSize: 12, color: muted(55) }}>
                   {fmt(e.startedAt)} – {fmt(e.endedAt)}
                 </div>
+                {alongside && (
+                  <div
+                    data-concurrent
+                    style={{
+                      fontSize: 12,
+                      color: "var(--color-accent-300)",
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    gleichzeitig mit {alongside.join(", ")}
+                  </div>
+                )}
                 {e.message && (
                   <div
                     style={{
@@ -190,9 +206,10 @@ export function RunLog() {
                     {e.message}
                   </div>
                 )}
-                {/* req-037: Was unmittelbar nach dem Fehler gemessen wurde.
-                    Steht bewusst unter der Meldung und in schwaecherem Grau —
-                    es ist Beleg, nicht Aussage. */}
+                {/* req-037: Was unmittelbar nach dem Fehler gemessen wurde —
+                    und seit req-055, was Claude per `systemblick` am laufenden
+                    System nachgesehen hat. Steht bewusst unter der Meldung und
+                    in schwaecherem Grau — es ist Beleg, nicht Aussage. */}
                 {e.diagnostics && e.diagnostics.length > 0 && (
                   <div
                     style={{

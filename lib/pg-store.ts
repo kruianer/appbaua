@@ -5,7 +5,13 @@ import { type Repo, DEFAULT_REPO_MODEL } from "./repos";
 import type { RepoStore } from "./store";
 import { type TaskType, defaultTaskTypes } from "./task-types";
 import type { TaskTypeStore } from "./task-store";
-import type { WorkerState, WorkerStateStore } from "./worker-state";
+import {
+  type WorkerState,
+  type WorkerStateStore,
+  DEFAULT_WORKER_STATE,
+  normalizeMaxParallel,
+} from "./worker-state";
+import { normalizeRunTimeout } from "./run-timeout";
 import {
   type NewRunLogEntry,
   type RunLogEntry,
@@ -17,6 +23,7 @@ import { type RunLogStore, isIdleSummary, isBudgetSkipSummary } from "./run-log-
 import {
   type WorkerStatus,
   type WorkerStatusStore,
+  type RunningStep,
   EMPTY_STATUS,
 } from "./worker-status";
 import type { PreviewStore } from "./preview-store";
@@ -27,6 +34,7 @@ import type {
   NetworkAbortCounts,
   NetworkAbortStore,
 } from "./network-abort-store";
+import type { IdeaMentions, IdeaReminderStore } from "./idea-reminder-store";
 import {
   type HeartbeatStatus,
   EMPTY_HEARTBEAT_STATUS,
@@ -237,18 +245,30 @@ export function createPgWorkerStore(): WorkerStateStore {
   return {
     async get(): Promise<WorkerState> {
       await ensureSchema();
-      const res = await getPool().query<{ enabled: boolean }>(
-        "SELECT enabled FROM worker_state WHERE id = 'worker'",
+      const res = await getPool().query<{
+        enabled: boolean;
+        max_parallel: number | null;
+        run_timeout_minutes: number | null;
+      }>(
+        "SELECT enabled, max_parallel, run_timeout_minutes FROM worker_state WHERE id = 'worker'",
       );
-      if (res.rows.length === 0) return { enabled: true }; // default on
-      return { enabled: res.rows[0].enabled };
+      if (res.rows.length === 0) return { ...DEFAULT_WORKER_STATE }; // default on
+      return {
+        enabled: res.rows[0].enabled,
+        maxParallel: normalizeMaxParallel(res.rows[0].max_parallel),
+        runTimeoutMinutes: normalizeRunTimeout(res.rows[0].run_timeout_minutes),
+      };
     },
     async set(state: WorkerState): Promise<WorkerState> {
       await ensureSchema();
       await getPool().query(
-        `INSERT INTO worker_state (id, enabled) VALUES ('worker', $1)
-         ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled`,
-        [state.enabled],
+        `INSERT INTO worker_state (id, enabled, max_parallel, run_timeout_minutes)
+         VALUES ('worker', $1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET
+           enabled = EXCLUDED.enabled,
+           max_parallel = EXCLUDED.max_parallel,
+           run_timeout_minutes = EXCLUDED.run_timeout_minutes`,
+        [state.enabled, state.maxParallel, state.runTimeoutMinutes],
       );
       return state;
     },
@@ -446,9 +466,10 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
         current_output: string | null;
         pause_reason: string | null;
         current_model: string | null;
+        runs: RunningStep[] | null;
       }>(
         `SELECT current_repo, current_type, step_started_at, pause_until,
-                current_md, current_output, pause_reason, current_model
+                current_md, current_output, pause_reason, current_model, runs
          FROM worker_status WHERE id = 'worker'`,
       );
       if (res.rows.length === 0) return { ...EMPTY_STATUS };
@@ -462,13 +483,14 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
         stepStartedAt: iso(r.step_started_at),
         pauseUntil: iso(r.pause_until),
         pauseReason: r.pause_reason,
+        runs: Array.isArray(r.runs) ? r.runs : [],
       };
     },
     async set(status: WorkerStatus): Promise<WorkerStatus> {
       await ensureSchema();
       await getPool().query(
-        `INSERT INTO worker_status (id, current_repo, current_type, step_started_at, pause_until, current_md, current_output, pause_reason, current_model)
-         VALUES ('worker', $1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO worker_status (id, current_repo, current_type, step_started_at, pause_until, current_md, current_output, pause_reason, current_model, runs)
+         VALUES ('worker', $1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (id) DO UPDATE SET
            current_repo = EXCLUDED.current_repo,
            current_type = EXCLUDED.current_type,
@@ -477,7 +499,8 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
            current_md = EXCLUDED.current_md,
            current_output = EXCLUDED.current_output,
            pause_reason = EXCLUDED.pause_reason,
-           current_model = EXCLUDED.current_model`,
+           current_model = EXCLUDED.current_model,
+           runs = EXCLUDED.runs`,
         [
           status.currentRepo,
           status.currentType,
@@ -487,6 +510,7 @@ export function createPgWorkerStatusStore(): WorkerStatusStore {
           status.currentOutput,
           status.pauseReason,
           status.currentModel,
+          JSON.stringify(status.runs ?? []),
         ],
       );
       return status;
@@ -529,6 +553,26 @@ export function createPgNetworkAbortStore(): NetworkAbortStore {
         `INSERT INTO network_abort_counts (id, counts) VALUES ('worker', $1)
          ON CONFLICT (id) DO UPDATE SET counts = EXCLUDED.counts`,
         [JSON.stringify(counts)],
+      );
+    },
+  };
+}
+
+export function createPgIdeaReminderStore(): IdeaReminderStore {
+  return {
+    async get(): Promise<IdeaMentions> {
+      await ensureSchema();
+      const res = await getPool().query<{ mentions: IdeaMentions }>(
+        "SELECT mentions FROM idea_mentions WHERE id = 'worker'",
+      );
+      return res.rows[0]?.mentions ?? {};
+    },
+    async set(mentions: IdeaMentions): Promise<void> {
+      await ensureSchema();
+      await getPool().query(
+        `INSERT INTO idea_mentions (id, mentions) VALUES ('worker', $1)
+         ON CONFLICT (id) DO UPDATE SET mentions = EXCLUDED.mentions`,
+        [JSON.stringify(mentions)],
       );
     },
   };

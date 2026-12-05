@@ -1035,6 +1035,26 @@ export async function commitAndPush(
 }
 
 /**
+ * Stage everything and commit it, WITHOUT pushing (req-060). A run that writes
+ * several drafts commits each one as soon as it stands, so a run that breaks
+ * off later keeps what it finished: `pushStages` sends those commits out, at
+ * the end of the run or on the way out of an aborted one. Never throws.
+ */
+export async function commitLocal(
+  dir: string,
+  message: string,
+  deps: WorkspaceDeps = {},
+): Promise<{ committed: boolean; detail: string }> {
+  const git = deps.runImpl ?? run;
+  await git("git", ["add", "-A"], { cwd: dir });
+  const status = await git("git", ["status", "--porcelain"], { cwd: dir });
+  if (!status.stdout.trim()) return { committed: false, detail: NO_CHANGES_DETAIL };
+  const commit = await git("git", ["commit", "-m", message], { cwd: dir });
+  if (!commit.ok) return { committed: false, detail: `commit failed: ${commit.stderr}` };
+  return { committed: true, detail: "committet" };
+}
+
+/**
  * Short SHA of the current HEAD, or null when it cannot be read. Used to say
  * which state of the repo a filed report describes (req-010); a missing SHA
  * must never fail the step, so this never throws.

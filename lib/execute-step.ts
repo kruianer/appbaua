@@ -1,7 +1,11 @@
+import { runBusinessRequirements } from "./business-requirements-step";
+import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
 import { type RunLogEntry, RECURRING_MD } from "./run-log";
 import {
+  DRAFT_REQUIREMENTS_DIR,
+  REQUIREMENTS_DIR,
   IDEA_DIR,
   IDEA_DIRECTION_FILE,
   doneDir,
@@ -18,6 +22,7 @@ import {
 import {
   NO_CHANGES_DETAIL,
   commitAndPush,
+  commitLocal,
   discardChanges,
   pushStages,
   headCommit,
@@ -35,7 +40,9 @@ import {
   feedbackPrompt,
   fileTaskPrompt,
   ideaPrompt,
+  ideaReleasePrompt,
   recurringPrompt,
+  devProofPrompt,
   runClaude,
   securityPrompt,
   selfAssignPrompt,
@@ -43,12 +50,42 @@ import {
 } from "./claude-runner";
 import {
   GATE_RED_MESSAGE,
+  NOT_RUNNABLE_MESSAGE,
   STACK_FILE,
+  TOOL_MISSING_MESSAGE,
+  gateLetsThrough,
+  missingTools,
   runTestGate,
   testGateNote,
   type TestGateResult,
 } from "./test-gate";
+import { giveUpNote, nextRepair } from "./repair-loop";
+import {
+  type LastMentioned,
+  type OpenIdea,
+  ideaReminder,
+  parseIdea,
+  reminderText,
+} from "./idea-reminder";
+import {
+  NO_CRITERIA_MESSAGE,
+  REJECTED_IDEA_DIR,
+  REQUIREMENT_FROM_IDEA_LABEL,
+  hasCriteria,
+  ideaVerdict,
+  verdictText,
+  withOrigin,
+} from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
+import {
+  type ProbeResult,
+  DEV_UNREACHABLE_MESSAGE,
+  NO_DEV_URL_REASON,
+  devProofText,
+  needsDevProof,
+  parseDevProof,
+  probeDev,
+} from "./dev-proof";
 import {
   extractReleaseInfo,
   releaseInfoContent,
@@ -76,6 +113,7 @@ import {
   hasSecurityFindings,
 } from "./security-report";
 import { setCurrentMd, setCurrentOutput, setCurrentModel } from "./worker-status";
+import { getRunTimeoutMs } from "./worker-state";
 import { isRateLimit, pauseUntilFrom } from "./rate-limit";
 import {
   AUTH_EXPIRED_MESSAGE,
@@ -94,6 +132,11 @@ import {
   getNetworkAbortStore,
   type NetworkAbortCounts,
 } from "./network-abort-store";
+import {
+  type IdeaMentions,
+  getIdeaReminderStore,
+  ideaMentionKey,
+} from "./idea-reminder-store";
 
 // Orchestrates one real execution step (req-006). Returns a decision the loop
 // logs. "skip" means no log entry (nothing to do); "success"/"error" produce a
@@ -118,6 +161,12 @@ import {
 // decided by comparing the folder before and after the run, not by reading
 // Claude's answer — so "keine neue Idee gefunden" is a fact, not a phrasing.
 //
+// req-057 lets that same entry remind of ideas left lying: whenever a new idea
+// is proposed, the open ideas older than 30 days are named — the three oldest
+// with their age, plus how many are due — and a named idea then rests for 30
+// days. The reminder only reads the repo; what it named is remembered outside
+// of it (idea-reminder-store.ts), so no idea is ever moved, changed or deleted.
+//
 // req-014 adds the Security task: once per repo and calendar day, Claude checks
 // the repo against delivery/security.md. It changes no code — whatever the run
 // touched is discarded — and it files a report in delivery/security/ only when
@@ -140,7 +189,8 @@ import {
 //
 // req-019 puts a gate in front of done/: a file-driven .md is only filed as
 // finished after the repo's full test suite has actually run and come back
-// green. A red suite gets one repair attempt in the same run; what stays red is
+// green. A red suite gets repair attempts in the same run (req-053: as long as
+// fewer checks fail each time, at most five); what stays red is
 // not finished, so its .md is parked under failed/ like any other failure.
 //
 // bug-019 gives an expired Claude login the same treatment req-029 gives a rate
@@ -166,24 +216,31 @@ import {
 // success while nothing left the container is exactly the silence this
 // requirement is about.
 
+/**
+ * req-055 AC7: was Claude während des Schritts per `systemblick` nachgesehen
+ * hat, je Aufruf eine Zeile ("Systemblick: <kommando> → <antwort>"). Landet
+ * im Verlauf unter der Meldung, wie die Messwerte nach einem Fehler (req-037).
+ */
+type Seen = { diagnostics?: string[] };
+
 export type StepDecision =
   | { kind: "skip" }
   /** `md`: the .md worked off, RECURRING_MD when the type has none (req-015). */
-  | { kind: "success"; message: string; md?: string | null }
-  | { kind: "error"; message: string; md?: string | null }
+  | ({ kind: "success"; message: string; md?: string | null } & Seen)
+  | ({ kind: "error"; message: string; md?: string | null } & Seen)
   /**
    * The Claude run failed on a rate/usage limit (req-029). NOT a failure: the
    * .md stays in ready/ (never parked to failed/), and the loop pauses until
    * `pauseUntil` (epoch ms) before trying the queue again.
    */
-  | { kind: "rate-limited"; message: string; pauseUntil: number; md?: string | null }
+  | ({ kind: "rate-limited"; message: string; pauseUntil: number; md?: string | null } & Seen)
   /**
    * The Claude run failed because the worker's login expired (bug-019). NOT a
    * failure either: same handling as "rate-limited", but the pause is long
    * (AUTH_EXPIRED_PAUSE_MS) since only a human running `claude login` resolves
    * it, and `message` is already the actionable Verlauf text.
    */
-  | { kind: "auth-expired"; message: string; pauseUntil: number; md?: string | null }
+  | ({ kind: "auth-expired"; message: string; pauseUntil: number; md?: string | null } & Seen)
   /**
    * The Claude run died on a dropped or never-established connection (req-038).
    * NOT a failure either: same mechanics as "rate-limited", but the pause is
@@ -193,7 +250,7 @@ export type StepDecision =
    * is a normal "error" (parked to failed/), so a package that dies for some
    * other reason cannot hide behind "just the network" forever.
    */
-  | { kind: "network-abort"; message: string; pauseUntil: number; md?: string | null };
+  | ({ kind: "network-abort"; message: string; pauseUntil: number; md?: string | null } & Seen);
 
 /** What the Verlauf leads with when a repo could not be made ready (req-020). */
 export const PREPARE_FAILED_MESSAGE = "Repo vorbereiten fehlgeschlagen";
@@ -214,7 +271,15 @@ export type ExecuteDeps = {
   prepareRepo: typeof prepareRepoOnConvention;
   listReady: typeof listReady;
   runClaude: typeof runClaude;
+  /**
+   * Das Zeitlimit eines Laufs aus den Einstellungen (req-063), in ms. Einmal
+   * gelesen, wenn der Schritt Claude startet — wer das Limit danach ändert,
+   * trifft erst den nächsten Lauf.
+   */
+  getRunTimeoutMs: () => Promise<number>;
   commitAndPush: typeof commitAndPush;
+  /** Commit without pushing — one per finished draft (req-060). */
+  commitLocal: typeof commitLocal;
   moveMd: typeof moveMd;
   /** Drop what a failed run left in the working copy (bug-002). */
   discardChanges: typeof discardChanges;
@@ -235,6 +300,17 @@ export type ExecuteDeps = {
   captureScreenshots: (dir: string, baseUrl: string | null) => Promise<ShotResult>;
   /** Run the target repo's full test suite before anything is called done (req-019). */
   runTestGate: (dir: string, stack: string | null) => Promise<TestGateResult>;
+  /**
+   * The tools the repo's gate commands need and the worker lacks (req-052).
+   * Asked before a package is even claimed, so a repo that cannot be checked
+   * is not worked on at all.
+   */
+  findMissingTools: (dir: string, stack: string | null) => Promise<string[]>;
+  /**
+   * Answers the dev environment at all (req-059)? Asked after the push that
+   * triggers the dev deploy, before the proof run — and never against prod.
+   */
+  probeDev: (url: string | null) => Promise<ProbeResult>;
   /** Publish the .md this step works on (req-008). */
   setCurrentMd: typeof setCurrentMd;
   /** Publish the live Claude output tail of this step (req-008). */
@@ -245,6 +321,10 @@ export type ExecuteDeps = {
   getNetworkAbortCounts: () => Promise<NetworkAbortCounts>;
   /** Persist the network-abort counter (req-038) — must survive a restart. */
   setNetworkAbortCounts: (counts: NetworkAbortCounts) => Promise<void>;
+  /** When each idea was last named in a reminder (req-057) — outside the repo. */
+  getIdeaMentions: () => Promise<IdeaMentions>;
+  /** Remember which ideas this reminder named (req-057). */
+  setIdeaMentions: (mentions: IdeaMentions) => Promise<void>;
   now: () => Date;
   token: string | undefined;
 };
@@ -284,11 +364,49 @@ async function keepStages(
   return res.detail ? ` — ${res.detail}` : "";
 }
 
+/**
+ * The Verlauf addition reminding of open ideas older than 30 days (req-057),
+ * or "" when there is none. Reads the ideas' own frontmatter for their age —
+ * never the file date — and touches nothing in the repo. Which ideas it names
+ * is remembered outside the repo, so each of them rests for 30 days.
+ */
+async function remindOfOldIdeas(
+  d: ExecuteDeps,
+  dir: string,
+  repoName: string,
+  ideaDir: string,
+  files: string[],
+): Promise<string> {
+  const ideas: OpenIdea[] = [];
+  for (const file of files.filter((f) => f.toLowerCase().endsWith(".md"))) {
+    const content = await d.readRepoFile(dir, `${ideaDir}/${file}`).catch(() => null);
+    if (content) ideas.push(parseIdea(file, content));
+  }
+  const now = d.now();
+  const mentions = await d.getIdeaMentions().catch((): IdeaMentions => ({}));
+  const lastMentioned: LastMentioned = {};
+  for (const idea of ideas) {
+    const at = mentions[ideaMentionKey(repoName, idea.file)];
+    if (at) lastMentioned[idea.file] = at;
+  }
+  const reminder = ideaReminder(ideas, now, lastMentioned);
+  if (!reminder) return "";
+  const next: IdeaMentions = { ...mentions };
+  for (const idea of reminder.named) {
+    next[ideaMentionKey(repoName, idea.file)] = now.toISOString();
+  }
+  // Failing to remember costs a repeat tomorrow, not today's reminder.
+  await d.setIdeaMentions(next).catch(() => {});
+  return ` — ${reminderText(reminder)}`;
+}
+
 const defaultDeps = (): ExecuteDeps => ({
   prepareRepo: prepareRepoOnConvention,
   listReady,
   runClaude,
+  getRunTimeoutMs,
   commitAndPush,
+  commitLocal,
   moveMd,
   discardChanges,
   pushStages,
@@ -298,11 +416,15 @@ const defaultDeps = (): ExecuteDeps => ({
   repoPathExists,
   captureScreenshots: (dir, baseUrl) => captureDocScreenshots(dir, baseUrl),
   runTestGate: (dir, stack) => runTestGate(dir, stack),
+  findMissingTools: (dir, stack) => missingTools(dir, stack),
+  probeDev: (url) => probeDev(url),
   setCurrentMd,
   setCurrentOutput,
   setCurrentModel,
   getNetworkAbortCounts: () => getNetworkAbortStore().get(),
   setNetworkAbortCounts: (counts) => getNetworkAbortStore().set(counts),
+  getIdeaMentions: () => getIdeaReminderStore().get(),
+  setIdeaMentions: (mentions) => getIdeaReminderStore().set(mentions),
   now: () => new Date(),
   token: process.env.GITHUB_TOKEN,
 });
@@ -312,6 +434,23 @@ export async function executeStep(
   taskType: TaskType,
   recentLog: RunLogEntry[],
   deps: Partial<ExecuteDeps> = {},
+): Promise<StepDecision> {
+  // req-055 AC7: was Claude in diesem Schritt per `systemblick` nachgesehen
+  // hat, hängt am Ergebnis — egal, wie der Schritt ausgeht. Gerade ein
+  // gescheiterter Lauf ist der, bei dem man wissen will, was er gesehen hat.
+  const trail = createSystemLookTrail();
+  const decision = await runStep(repo, taskType, recentLog, deps, trail);
+  const seen = trail.lines();
+  if (decision.kind === "skip" || seen.length === 0) return decision;
+  return { ...decision, diagnostics: seen };
+}
+
+async function runStep(
+  repo: Repo,
+  taskType: TaskType,
+  recentLog: RunLogEntry[],
+  deps: Partial<ExecuteDeps>,
+  trail: SystemLookTrail,
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
@@ -418,6 +557,26 @@ export async function executeStep(
     const md = oldestMd(files);
     if (!md) return { kind: "skip" }; // file-driven + empty => silent skip
 
+    // Can this repo be checked at all (req-052)? Asked before the claim, so a
+    // missing tool leaves NOTHING behind: no Claude run, no commit, the .md
+    // stays in ready/. Once the tool is there, the next pass simply picks the
+    // package up — nobody has to reset anything. Not a success either: the
+    // Verlauf shows an error naming the tool, and the loop moves on to the
+    // next repo like after any other error.
+    if (src.kind === "file") {
+      const stack = await d.readRepoFile(dir, STACK_FILE).catch(() => null);
+      const missing = await d.findMissingTools(dir, stack).catch(
+        (err: unknown) => [`Werkzeug-Prüfung abgebrochen: ${String(err)}`],
+      );
+      if (missing.length > 0) {
+        return {
+          kind: "error",
+          message: `${TOOL_MISSING_MESSAGE} (${repo.name}): ${missing.join(", ")} — ${md} nicht bearbeitet, bleibt in ready/`,
+          md,
+        };
+      }
+    }
+
     mdName = md;
     mdRel = `${inProgressDir(src.base)}/${md}`;
     try {
@@ -443,6 +602,14 @@ export async function executeStep(
   const selfAssignBefore =
     src.kind === "self-assign" && src.base ? await d.listReady(dir, src.base) : [];
 
+  // Which drafts already waited before this run, so the step can tell a
+  // Requirement written from the approved idea from an empty-handed run
+  // (req-058) — the folder decides, as for the Ideen and Selbstauftrag tasks.
+  const draftsBefore =
+    src.kind === "idea-release"
+      ? await d.listReady(dir, DRAFT_REQUIREMENTS_DIR)
+      : [];
+
   let prompt: string;
   if (src.kind === "file" && mdRel) {
     prompt = fileTaskPrompt(mdRel);
@@ -458,6 +625,14 @@ export async function executeStep(
       ideaDir: src.base,
       doneDir: doneDir(src.base),
       directionFile: IDEA_DIRECTION_FILE,
+    });
+  } else if (src.kind === "idea-release" && src.base && mdRel && mdName) {
+    prompt = ideaReleasePrompt({
+      ideaPath: mdRel,
+      ideaOrigin: `${doneDir(src.base)}/${mdName}`,
+      draftDir: DRAFT_REQUIREMENTS_DIR,
+      doneRequirementsDir: DONE_REQUIREMENTS_DIR,
+      visionFile: "delivery/vision.md",
     });
   } else if (src.kind === "self-assign" && src.base) {
     prompt = selfAssignPrompt({
@@ -487,11 +662,15 @@ export async function executeStep(
   // the loop clears the running status. Wrapped in one helper because a step can
   // start Claude twice: once for the work, once to repair a red suite (req-019).
   let outputWrites: Promise<void> = Promise.resolve();
+  // req-063: die Grenze gilt ab hier für den ganzen Schritt, auch für eine
+  // Reparatur — eine Änderung in den Einstellungen erreicht erst den nächsten.
+  const timeoutMs = await d.getRunTimeoutMs();
   const claude = async (text: string) => {
     const res = await d.runClaude(dir, text, {
       // The repo's own choice of model (req-028) — falls back to the project
       // default inside runClaude when a repo has none set.
       model: repo.model,
+      timeoutMs,
       onOutput: (tail) => {
         outputWrites = outputWrites
           .then(() => d.setCurrentOutput(tail))
@@ -504,10 +683,18 @@ export async function executeStep(
           .then(() => d.setCurrentModel(model))
           .catch(() => {});
       },
+      // req-055 AC7: jedes Nachsehen per `systemblick` für den Verlauf.
+      onEvent: trail.onEvent,
     });
     await outputWrites;
     return res;
   };
+  // The Business Requirements task (req-060) runs Claude once per Business
+  // Requirement and decides itself which ones are due — its own loop, below.
+  if (src.kind === "business-requirements") {
+    return runBusinessRequirements({ d, dir, branch, token, claude });
+  }
+
   const outcome = await claude(prompt);
 
   if (!outcome.ok) {
@@ -609,7 +796,8 @@ export async function executeStep(
   // none does (req-011). Either way the day counts as used, which is what the
   // 'success' decision records in the run log.
   if (src.kind === "idea" && src.base) {
-    const created = newMdFiles(ideasBefore, await d.listReady(dir, src.base));
+    const ideasAfter = await d.listReady(dir, src.base);
+    const created = newMdFiles(ideasBefore, ideasAfter);
     if (created.length === 0) {
       // Nothing was proposed, so nothing of this run belongs on dev — whatever
       // it touched along the way is dropped rather than committed.
@@ -618,9 +806,91 @@ export async function executeStep(
     }
     const pushed = await push(`worker: neue Idee ${created.join(", ")}`);
     if (pushFailed(pushed)) return pushError(pushed);
+    // The reminder of ideas left lying (req-057) rides along in this very
+    // entry — no run of its own. It only reads; a reminder that cannot be put
+    // together costs the reminder and never the proposal.
+    const reminder = await remindOfOldIdeas(
+      d,
+      dir,
+      repo.name,
+      src.base,
+      ideasAfter,
+    ).catch(() => "");
     return {
       kind: "success",
-      message: `Neue Idee: ${created.join(", ")} — ${pushed.detail}`,
+      message: `Neue Idee: ${created.join(", ")} — ${pushed.detail}${reminder}`,
+      md: runMd(),
+    };
+  }
+
+  // An approved idea (req-058) is done when a Requirement written from it
+  // waits in draft/. Only that draft survives the run: everything else it
+  // touched is dropped, so no code reaches dev this way.
+  if (src.kind === "idea-release" && src.base && mdRel && mdName) {
+    const created = newMdFiles(
+      draftsBefore,
+      await d.listReady(dir, DRAFT_REQUIREMENTS_DIR),
+    );
+    if (created.length === 0) {
+      // No Requirement is a valid answer only with a reason (AC6, AC7): an idea
+      // against the vision is set aside, one that is already built counts as
+      // implemented. Without either, Claude neither delivered nor declined.
+      const verdict = ideaVerdict(`${outcome.report}\n${outcome.summary}`);
+      if (!verdict) {
+        const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+        return {
+          kind: "error",
+          message: `Kein Requirement aus Idee ${mdName}: ${outcome.summary}${parked}`,
+          md: runMd(),
+        };
+      }
+      await d.discardChanges(dir).catch(() => {});
+      const target =
+        verdict.kind === "against-vision" ? REJECTED_IDEA_DIR : doneDir(src.base);
+      await d.moveMd(dir, `${readyDir(src.base)}/${mdName}`, `${target}/${mdName}`);
+      const pushed = await push(`worker: kein Requirement aus Idee ${mdName}`);
+      if (pushFailed(pushed)) return pushError(pushed);
+      return {
+        kind: "success",
+        message: `${verdictText(mdName, verdict)} (Idee nach ${target}/) — ${pushed.detail}`,
+        md: runMd(),
+      };
+    }
+    // Only a draft with acceptance criteria counts as a Requirement (AC2), and
+    // each one names the idea it came from (AC3) — checked here, not trusted.
+    const origin = `${doneDir(src.base)}/${mdName}`;
+    const drafts: { rel: string; content: string }[] = [];
+    for (const file of created) {
+      const rel = `${DRAFT_REQUIREMENTS_DIR}/${file}`;
+      const content = await d.readRepoFile(dir, rel).catch(() => null);
+      if (content && hasCriteria(content)) {
+        drafts.push({ rel, content: withOrigin(content, mdRel, origin) });
+      }
+    }
+    if (drafts.length === 0) {
+      const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+      return {
+        kind: "error",
+        message: `${NO_CRITERIA_MESSAGE} (Idee ${mdName}: ${created.join(", ")})${parked}`,
+        md: runMd(),
+      };
+    }
+    const filed = drafts.map((draft) => draft.rel.split("/").pop());
+    // Discarding also undoes the uncommitted claim, so the idea is back in
+    // ready/ — which is where its move to done/ starts from.
+    await d.discardChanges(dir).catch(() => {});
+    for (const draft of drafts) await d.writeRepoFile(dir, draft.rel, draft.content);
+    await d.moveMd(dir, `${readyDir(src.base)}/${mdName}`, `${doneDir(src.base)}/${mdName}`);
+    await d
+      .setNetworkAbortCounts(
+        withoutKey(await d.getNetworkAbortCounts(), networkAbortKey(repo.name, mdName)),
+      )
+      .catch(() => {});
+    const pushed = await push(`worker: ${REQUIREMENT_FROM_IDEA_LABEL} ${mdName}`);
+    if (pushFailed(pushed)) return pushError(pushed);
+    return {
+      kind: "success",
+      message: `${REQUIREMENT_FROM_IDEA_LABEL} ${mdName}: ${filed.join(", ")} — wartet in ${DRAFT_REQUIREMENTS_DIR}/ auf Freigabe — ${pushed.detail}`,
       md: runMd(),
     };
   }
@@ -710,21 +980,34 @@ export async function executeStep(
   // suite into done/ last time. So the gate sits here, in front of the move to
   // done/ and in front of the commit, and it runs for every file-driven step.
   //
-  // Red gets one repair attempt in the same run. What is still red afterwards is
+  // Red gets repair attempts in the same run while they make progress, at most
+  // five (req-053, was one until then). What is still red afterwards is
   // NOT finished: its .md is parked under failed/ (same mechanics as a failed
   // Claude run, bug-002) and the Verlauf carries the cause.
   let gateNote = "";
   if (src.kind === "file" && src.base && mdRel && mdName) {
     const stack = await d.readRepoFile(dir, STACK_FILE).catch(() => null);
     let gate = await testGate(d, dir, stack);
-    if (gate.status === "red") {
+    // req-053: repair as long as it gets somewhere — fewer failing checks than
+    // the time before — and at most MAX_REPAIR_ATTEMPTS times for this package.
+    // The history is local to this step, so the next package starts afresh.
+    const history: (number | null)[] = [];
+    while (gate.status === "red") {
+      history.push(gate.failures ?? null);
+      const decision = nextRepair(history);
+      if (decision !== "repair") {
+        gate = { ...gate, reason: `${gate.reason} — ${giveUpNote(decision, history)}` };
+        break;
+      }
       const fix = await claude(testFixPrompt(mdRel, gate.reason));
-      gate = fix.ok
-        ? await testGate(d, dir, stack)
-        : {
-            ...gate,
-            reason: `${gate.reason} — Reparaturversuch fehlgeschlagen: ${fix.summary}`,
-          };
+      if (!fix.ok) {
+        gate = {
+          ...gate,
+          reason: `${gate.reason} — Reparaturversuch fehlgeschlagen: ${fix.summary}`,
+        };
+        break;
+      }
+      gate = await testGate(d, dir, stack);
     }
     if (gate.status === "red") {
       const parked = await parkFailed(
@@ -742,7 +1025,87 @@ export async function executeStep(
         md: runMd(),
       };
     }
+    // Could not be checked (req-052, changes req-025): not delivered. The
+    // preflight above catches a missing tool before any work; this is what
+    // slips past it (a tool the test script itself calls). Nothing is pushed
+    // and nothing parked — the .md is not broken, the check is, so the package
+    // goes back to ready/ and the next pass tries again once the gap is closed.
+    if (!gateLetsThrough(gate)) {
+      await d.discardChanges(dir).catch(() => {});
+      await d
+        .moveMd(dir, mdRel, `${readyDir(src.base)}/${mdName}`)
+        .catch(() => {});
+      return {
+        kind: "error",
+        message: `${NOT_RUNNABLE_MESSAGE} (${repo.name}): ${gate.reason} — nicht ausgeliefert, ${mdName} bleibt in ready/`,
+        md: runMd(),
+      };
+    }
     gateNote = testGateNote(gate);
+  }
+
+  // req-059: describe the Requirement's criteria behaviour in the running
+  // system, green tests are not enough — the worker proves it in dev. The
+  // working run said whether they do (needsDevProof); the push below triggers
+  // the dev deploy, with the .md still in in-progress/, so nothing calls the
+  // package done before the proof is in. A proof that fails — or a dev that
+  // does not answer — makes it NOT done: parked under failed/ like a package
+  // whose check failed, and the Verlauf says what was found or why not.
+  // Bugs are out of scope (req-059), so only the requirements queue gets this.
+  let proofNote = "";
+  if (
+    src.kind === "file" &&
+    src.base === REQUIREMENTS_DIR &&
+    mdRel &&
+    mdName &&
+    needsDevProof(outcome.report)
+  ) {
+    let staged = await push(`worker: ${mdName} — Stand für den Nachweis in dev`);
+    if (pushFailed(staged)) return pushError(staged, gateNote);
+    if (staged.detail === NO_CHANGES_DETAIL) {
+      const stages = await d
+        .pushStages(dir, branch, token)
+        .catch(() => ({ pushed: 0, detail: "" }));
+      if (stages.pushed === 0 && stages.detail) {
+        return pushError({ pushed: false, detail: stages.detail }, gateNote);
+      }
+    }
+    const devops = await d.readRepoFile(dir, DEVOPS_FILE).catch(() => null);
+    const devUrl = devUrlFrom(devops);
+    const probe = await d
+      .probeDev(devUrl)
+      .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
+    let proofText: string;
+    let proven = false;
+    if (!probe.ok || !devUrl) {
+      proofText = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
+    } else {
+      const commit = await d.headCommit(dir).catch(() => null);
+      const run = await claude(devProofPrompt({ mdRelPath: mdRel, devUrl, commit }));
+      const proof = run.ok
+        ? parseDevProof(run.report)
+        : { verdict: "misslungen" as const, findings: `Nachweis-Lauf fehlgeschlagen: ${run.summary}` };
+      proofText = devProofText(proof, [token]);
+      proven = proof.verdict === "gelungen";
+    }
+    if (!proven) {
+      const parked = await parkFailed(
+        d,
+        dir,
+        repo.name,
+        src.base,
+        mdName,
+        token,
+        branch,
+        mdRel,
+      );
+      return {
+        kind: "error",
+        message: `${proofText}${gateNote}${parked}`,
+        md: runMd(),
+      };
+    }
+    proofNote = ` — ${proofText}`;
   }
 
   // req-046: a finished Requirement/Bug gets a Release-Info in the target
@@ -824,7 +1187,7 @@ export async function executeStep(
 
   return {
     kind: "success",
-    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${gateNote}${note}`,
+    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${gateNote}${proofNote}${note}`,
     md: runMd(),
   };
 }
@@ -887,6 +1250,11 @@ async function parkFailed(
   mdName: string,
   token: string,
   branch: string,
+  /**
+   * Where the .md lies at HEAD. ready/ for every failure before the claim was
+   * committed; in-progress/ once the state for the dev proof went out (req-059).
+   */
+  from: string = `${readyDir(base)}/${mdName}`,
 ): Promise<string> {
   await d
     .setNetworkAbortCounts(
@@ -895,11 +1263,7 @@ async function parkFailed(
     .catch(() => {});
   try {
     await d.discardChanges(dir);
-    await d.moveMd(
-      dir,
-      `${readyDir(base)}/${mdName}`,
-      `${failedDir(base)}/${mdName}`,
-    );
+    await d.moveMd(dir, from, `${failedDir(base)}/${mdName}`);
     const push = await d.commitAndPush(
       dir,
       `worker: ${mdName} fehlgeschlagen`,

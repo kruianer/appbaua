@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS worker_state (
   enabled BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+-- Added with req-061: how many repos the worker may work on at the same time.
+-- 1 = strictly one after the other, as before.
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL DEFAULT 1;
+
+-- Added with req-063: how long one Claude run may last, in minutes (10..720).
+-- Default four hours; a row from before simply gets the default.
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS run_timeout_minutes INTEGER NOT NULL DEFAULT 240;
+
 -- Worker run log (req-004). One row per executed step or "nichts zu tun".
 -- status: 'success' | 'error' | 'idle'. repo/task_type null for idle rows.
 -- Retention (>1 year OR >1M rows, oldest first) is enforced on write.
@@ -128,6 +136,10 @@ ALTER TABLE worker_status ADD COLUMN IF NOT EXISTS pause_reason TEXT;
 -- reported using, read from the event stream's own "init" event.
 ALTER TABLE worker_status ADD COLUMN IF NOT EXISTS current_model TEXT;
 
+-- Added with req-061: every run in progress — the worker can work on several
+-- repos at the same time. The current_* columns mirror the first of them.
+ALTER TABLE worker_status ADD COLUMN IF NOT EXISTS runs JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 -- The "Nächste Aktivitäten" preview (req-022). Single row keyed "worker",
 -- holding the whole list as JSON — it is rebuilt wholesale after every pass,
 -- never patched row by row, so one JSON blob is simpler than a table.
@@ -157,6 +169,15 @@ CREATE TABLE IF NOT EXISTS health (
 CREATE TABLE IF NOT EXISTS network_abort_counts (
   id     TEXT PRIMARY KEY,
   counts JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+-- When each open idea was last named in a reminder (req-057). Single row
+-- keyed "worker", one JSON blob mapping "<repo>::<idea file>" -> ISO
+-- timestamp. A named idea rests for 30 days, longer than the run log a step
+-- sees, so this has to be kept on its own; never in the target repo.
+CREATE TABLE IF NOT EXISTS idea_mentions (
+  id       TEXT PRIMARY KEY,
+  mentions JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
 -- Passkey authentication (req-023). Person ≠ operator context: a user signs

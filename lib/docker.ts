@@ -1,5 +1,8 @@
 import http from "node:http";
 import type { DockerContainer } from "./health";
+import { AGENT_KEY_HEADER, readAgentKey } from "./agent-key";
+import { type ContainerConfig, type RawContainerJson, mapContainerConfig } from "./container-config";
+import type { SecretSource } from "./secret-inventory";
 
 // Zugriff auf die Docker-Engine für die Zustandsübersicht (req-032): auflisten,
 // eine Umgebungsvariable lesen, einen Befehl ausführen, einen Container neu
@@ -298,16 +301,74 @@ export function createSocketDocker(
 }
 
 /**
+ * Die Konfiguration eines Containers (req-055 AC9) — UNMASKIERT, so wie Docker
+ * sie liefert. Bewusst nicht Teil von DockerClient: nur der lesende Zugang des
+ * health-agent ruft das auf, und der maskiert, bevor etwas hinausgeht
+ * (agent/inspect.ts). Die App braucht es nicht.
+ */
+export async function socketContainerConfig(
+  id: string,
+  socketPath: string = process.env.DOCKER_SOCKET || DEFAULT_SOCKET_PATH,
+): Promise<ContainerConfig> {
+  const res = expectOk(
+    await request(socketPath, "GET", `/containers/${encodeURIComponent(id)}/json`),
+    "Container lesen",
+  );
+  return mapContainerConfig(JSON.parse(res.body) as RawContainerJson);
+}
+
+/**
+ * Die Umgebungen aller Container — für die Übersicht der Geheimnisse
+ * (req-056). UNMASKIERT und deshalb, wie socketContainerConfig, nicht Teil von
+ * DockerClient: nur der health-agent ruft das auf, und hinaus geht danach
+ * ausschließlich Name, App, Umgebung und Datum (agent/secrets.ts).
+ */
+export async function socketSecretSources(
+  socketPath: string = process.env.DOCKER_SOCKET || DEFAULT_SOCKET_PATH,
+): Promise<SecretSource[]> {
+  const listed = expectOk(
+    await request(socketPath, "GET", "/containers/json?all=true"),
+    "Container auflisten",
+  );
+  const raw = JSON.parse(listed.body) as RawContainer[];
+  const sources: SecretSource[] = [];
+  for (const c of raw) {
+    const project = c.Labels?.["com.docker.compose.project"] ?? "";
+    if (!project) continue;
+    const res = expectOk(
+      await request(socketPath, "GET", `/containers/${encodeURIComponent(c.Id)}/json`),
+      "Container lesen",
+    );
+    const parsed = JSON.parse(res.body) as { Created?: string; Config?: { Env?: string[] } };
+    // Compose vermerkt die env-Datei(en) des Aufrufs am Container; bei
+    // mehreren durch Komma getrennt — das Datum der ersten genügt.
+    const envFiles = c.Labels?.["com.docker.compose.project.environment_file"] ?? "";
+    sources.push({
+      project,
+      container: (c.Names?.[0] ?? c.Id).replace(/^\//, ""),
+      env: parseEnvList(parsed.Config?.Env ?? []),
+      createdAt: parsed.Created ?? null,
+      envFile: envFiles.split(",")[0]?.trim() || null,
+    });
+  }
+  return sources;
+}
+
+/**
  * Der Client der App: dieselbe Schnittstelle, aber über das Compose-Netz zum
  * health-agent statt zum Socket. Die App selbst kommt damit nie an die Engine.
  */
 export function createRemoteDocker(
   baseUrl: string,
   fetchImpl: typeof fetch = fetch,
+  /** Der Schlüssel zum Steuerungs-Port (req-055), je Aufruf neu gelesen. */
+  agentKey: () => string | null = () => null,
 ): DockerClient {
   const call = async (path: string, init?: RequestInit): Promise<unknown> => {
+    const key = agentKey();
     const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}${path}`, {
       ...init,
+      headers: { ...(init?.headers as Record<string, string> | undefined), ...(key ? { [AGENT_KEY_HEADER]: key } : {}) },
       signal: AbortSignal.timeout(DOCKER_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`health-agent: HTTP ${res.status}`);
@@ -373,5 +434,7 @@ export function createRemoteDocker(
  */
 export function createDockerClient(): DockerClient {
   const agent = (process.env.HEALTH_AGENT_URL ?? "").trim();
-  return agent ? createRemoteDocker(agent) : createSocketDocker();
+  if (!agent) return createSocketDocker();
+  const keyFile = (process.env.HEALTH_AGENT_KEY_FILE ?? "").trim() || undefined;
+  return createRemoteDocker(agent, fetch, () => readAgentKey(keyFile));
 }

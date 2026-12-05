@@ -1,6 +1,6 @@
 import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
-import type { WorkerStatus } from "./worker-status";
+import { type RunningStep, type WorkerStatus, runsOf } from "./worker-status";
 import type { RunLogEntry } from "./run-log";
 import { isTaskDue } from "./scheduling";
 
@@ -21,6 +21,11 @@ export type DashboardData = {
   /** Model the running step's Claude call reports using; null unless running (req-027). */
   currentModel: string | null;
   stepStartedAt: string | null;
+  /**
+   * Every run in progress, one per repo (req-061) — shown one below the
+   * other. Empty unless running. The single fields above are the first one.
+   */
+  runs?: RunningStep[];
   // pause:
   pauseUntil: string | null;
   /** Why the worker is paused, when special (req-029: rate limit); else null. */
@@ -49,10 +54,12 @@ export function derivePhase(
   now: Date,
 ): WorkerPhase {
   if (!enabled) return "stopped";
-  if (status.currentRepo && status.currentType) return "running";
+  // req-061: a pause announced while runs are still finishing their step wins —
+  // the worker as a whole is paused; it just lets those runs end.
   if (status.pauseUntil && new Date(status.pauseUntil).getTime() > now.getTime()) {
     return "pause";
   }
+  if (runsOf(status).length > 0) return "running";
   return "idle";
 }
 
@@ -79,6 +86,8 @@ export function buildDashboard(input: {
     currentOutput: running ? status.currentOutput : null,
     currentModel: running ? status.currentModel : null,
     stepStartedAt: status.stepStartedAt,
+    // Shown while running — and during a pause, for the runs still finishing.
+    runs: running || phase === "pause" ? runsOf(status) : [],
     pauseUntil: status.pauseUntil,
     pauseReason: phase === "pause" ? status.pauseReason : null,
     today,

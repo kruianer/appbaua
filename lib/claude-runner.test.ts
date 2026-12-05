@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
+import { isClaudeTimeout } from "./network-abort";
 import {
   ABORTED_MESSAGE,
-  CLAUDE_TIMEOUT_MINUTES,
+  timeoutMessage,
   CLAUDE_TIMEOUT_MS,
   createActivityStream,
   createLiveTail,
   docPrompt,
   feedbackPrompt,
+  devProofPrompt,
   fileTaskPrompt,
   ideaPrompt,
   isAborted,
@@ -786,38 +788,53 @@ describe("runClaude — real progress instead of the stdin warning (bug-001)", (
 });
 
 // Die Zeitgrenze stand doppelt im Code: einmal als Konstante, einmal als
-// "(60 min)" im Meldungstext. Beim Anheben auf 120 Minuten haette die Meldung
-// weiter 60 behauptet — und im Verlauf saehe es aus, als sei ein Lauf nach
-// einer Stunde abgebrochen worden, obwohl er zwei lief. Deshalb leitet sich
-// die Meldung jetzt aus der Konstante ab.
+// "(60 min)" im Meldungstext. Seit req-063 ist sie einstellbar — die Meldung
+// nennt deshalb die Grenze, die fuer genau diesen Lauf galt.
 describe("Zeitgrenze eines Claude-Laufs", () => {
-  it("AC: die Grenze liegt bei 120 Minuten", () => {
-    expect(CLAUDE_TIMEOUT_MS).toBe(120 * 60_000);
-    expect(CLAUDE_TIMEOUT_MINUTES).toBe(120);
+  const timedOut = (async () => ({
+    ok: false,
+    code: 124, // was `run` bei eigenem Timeout liefert
+    stdout: "",
+    stderr: "\n[timeout]",
+  })) as never;
+
+  it("ohne mitgegebene Grenze gelten 4 Stunden (req-063)", async () => {
+    expect(CLAUDE_TIMEOUT_MS).toBe(4 * 60 * 60_000);
+    let seen: number | undefined;
+    const runImpl = (async (_c: string, _a: string[], opts: { timeoutMs?: number }) => {
+      seen = opts.timeoutMs;
+      return { ok: true, code: 0, signal: null, stdout: "", stderr: "" };
+    }) as never;
+    await runClaude("/repo", "prompt", { runImpl });
+    expect(seen).toBe(4 * 60 * 60_000);
   });
 
-  it("AC: die Timeout-Meldung nennt dieselbe Zahl wie die Konstante", async () => {
-    const runImpl = (async () => ({
-      ok: false,
-      code: 124, // was `run` bei eigenem Timeout liefert
-      stdout: "",
-      stderr: "\n[timeout]",
-    })) as never;
-    const out = await runClaude("/repo", "prompt", { runImpl });
+  it("die mitgegebene Grenze geht an den Prozess — 6 Stunden, nicht früher", async () => {
+    let seen: number | undefined;
+    const runImpl = (async (_c: string, _a: string[], opts: { timeoutMs?: number }) => {
+      seen = opts.timeoutMs;
+      return { ok: true, code: 0, signal: null, stdout: "", stderr: "" };
+    }) as never;
+    await runClaude("/repo", "prompt", { runImpl, timeoutMs: 6 * 60 * 60_000 });
+    expect(seen).toBe(6 * 60 * 60_000);
+  });
 
+  it("AC: die Timeout-Meldung nennt den Grund und die Grenze, die galt", async () => {
+    const out = await runClaude("/repo", "prompt", {
+      runImpl: timedOut,
+      timeoutMs: 6 * 60 * 60_000,
+    });
     expect(out.ok).toBe(false);
-    expect(out.summary).toContain(`Timeout (${CLAUDE_TIMEOUT_MINUTES} min)`);
-    // Und nicht mehr die alte, fest eingetragene Zahl.
-    expect(out.summary).not.toContain("(60 min)");
+    expect(out.summary).toMatch(/^Claude-Lauf: Timeout \(Zeitgrenze 6 Std erreicht\)/);
+    expect(timeoutMessage(90 * 60_000)).toBe("Claude-Lauf: Timeout (Zeitgrenze 1 Std 30 min erreicht)");
   });
 
-  it("die Erkennung als Netzabbruch haengt nicht an der Zahl", () => {
-    // network-abort prueft auf /^Claude-Lauf: Timeout/ ohne Minutenangabe —
-    // sonst haette das Anheben die Unterscheidung zwischen Zeitgrenze und
-    // Verbindungsabbruch stillschweigend ausgehebelt (req-038).
-    expect(`Claude-Lauf: Timeout (${CLAUDE_TIMEOUT_MINUTES} min)`).toMatch(
-      /^Claude-Lauf: Timeout/,
-    );
+  it("die Erkennung als Zeitgrenze haengt nicht an der Zahl", () => {
+    // network-abort prueft auf /^Claude-Lauf: Timeout/ ohne Grenzangabe —
+    // sonst haette das Einstellbarmachen die Unterscheidung zwischen
+    // Zeitgrenze und Verbindungsabbruch stillschweigend ausgehebelt (req-038).
+    expect(isClaudeTimeout(timeoutMessage(10 * 60_000))).toBe(true);
+    expect(isClaudeTimeout(timeoutMessage(12 * 60 * 60_000))).toBe(true);
   });
 });
 
@@ -831,5 +848,87 @@ describe("onEvent (req-051)", () => {
     const lines: string[] = [];
     await runClaude("/repo", "prompt", { runImpl, onEvent: (l) => lines.push(l) });
     expect(lines).toEqual(['{"a":1}', '{"b":2}']);
+  });
+});
+
+// req-055: Worker und Chat laufen beide hier durch — beide erfahren hier von
+// `systemblick`, sobald ein lesender Zugang eingerichtet ist.
+describe("runClaude — Hinweis auf systemblick (req-055)", () => {
+  const capture = () => {
+    const seen: { args: string[] } = { args: [] };
+    const runImpl: typeof run = async (_cmd, args) => {
+      seen.args = args;
+      return { ok: true, code: 0, stdout: "ok", stderr: "" };
+    };
+    return { seen, runImpl };
+  };
+
+  it("AC1: mit eingerichtetem Zugang erfährt Claude vom Kommando, neben dem Auftrag", async () => {
+    const { seen, runImpl } = capture();
+    await runClaude("/repo", "der Auftrag", { runImpl, systemLook: true });
+    const at = seen.args.indexOf("--append-system-prompt");
+    expect(at).toBeGreaterThan(-1);
+    expect(seen.args[at + 1]).toContain("systemblick");
+    // Der Auftrag selbst bleibt unverändert.
+    expect(seen.args[seen.args.indexOf("-p") + 1]).toBe("der Auftrag");
+  });
+
+  it("AC2: ohne ausdrückliche Angabe entscheidet SYSTEM_INSPECT_URL — so erreicht es auch den Chat", async () => {
+    // Der Chat (chat-session-manager) ruft runClaude ohne systemLook auf; im
+    // App-Container ist SYSTEM_INSPECT_URL gesetzt (docker-compose.yml).
+    const before = process.env.SYSTEM_INSPECT_URL;
+    try {
+      process.env.SYSTEM_INSPECT_URL = "http://health-agent:3101";
+      const withUrl = capture();
+      await runClaude("/chat-work/repo", "welche Dienste laufen?", { runImpl: withUrl.runImpl });
+      expect(withUrl.seen.args).toContain("--append-system-prompt");
+
+      delete process.env.SYSTEM_INSPECT_URL;
+      const without = capture();
+      await runClaude("/chat-work/repo", "welche Dienste laufen?", { runImpl: without.runImpl });
+      expect(without.seen.args).not.toContain("--append-system-prompt");
+    } finally {
+      if (before === undefined) delete process.env.SYSTEM_INSPECT_URL;
+      else process.env.SYSTEM_INSPECT_URL = before;
+    }
+  });
+
+  it("ohne Zugang kein Hinweis auf ein Kommando, das nichts erreicht", async () => {
+    const { seen, runImpl } = capture();
+    await runClaude("/repo", "der Auftrag", { runImpl, systemLook: false });
+    expect(seen.args).not.toContain("--append-system-prompt");
+  });
+});
+
+describe("Nachweis in dev (req-059)", () => {
+  it("fileTaskPrompt asks to classify the criteria before the Release-Info", () => {
+    const p = fileTaskPrompt("delivery/requirements/in-progress/req-001.md");
+    expect(p).toContain("LAUFZEITVERHALTEN: ja");
+    expect(p).toContain("LAUFZEITVERHALTEN: nein");
+    expect(p.indexOf("LAUFZEITVERHALTEN")).toBeLessThan(p.lastIndexOf(RELEASE_INFO_MARKER));
+  });
+
+  const p = devProofPrompt({
+    mdRelPath: "delivery/requirements/in-progress/req-001.md",
+    devUrl: "https://dev.appbaua.com",
+    commit: "abc1234",
+  });
+
+  it("points at dev only, never prod, and names the pushed state", () => {
+    expect(p).toContain("https://dev.appbaua.com");
+    expect(p).toContain("NIE gegen prod");
+    expect(p).toContain("abc1234");
+  });
+
+  it("asks for the verdict marker and what was found", () => {
+    expect(p).toContain("DEV-NACHWEIS: gelungen");
+    expect(p).toContain("DEV-NACHWEIS: misslungen");
+    expect(p).toContain("DEV-NACHWEIS: unerreichbar");
+    expect(p).toContain("festgestellt");
+  });
+
+  it("AC6: forbids keys and passwords in the answer, and changes nothing", () => {
+    expect(p).toContain("KEINEN Zugangsschlüssel, kein Passwort");
+    expect(p).toContain("Ändere KEINEN Code");
   });
 });

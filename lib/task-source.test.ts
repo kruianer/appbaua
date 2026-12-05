@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  DRAFT_REQUIREMENTS_DIR,
   IDEA_DIR,
   SELF_ASSIGN_DIR,
   isQueueDriven,
@@ -68,6 +69,19 @@ describe("sourceFor", () => {
     });
     expect(SELF_ASSIGN_DIR).toBe("delivery/requirements/ready");
   });
+
+  // req-058: approved ideas queue up inside the ideas' own folder — ready/ is
+  // the approval, done/ is where implemented ideas already live.
+  it("maps idee-freigabe to a queue under the ideas' folder", () => {
+    const src = sourceFor("idee-freigabe");
+    expect(src).toEqual({ base: IDEA_DIR, kind: "idea-release" });
+    expect(readyDir(src.base!)).toBe("delivery/idea/ready");
+    expect(doneDir(src.base!)).toBe("delivery/idea/done");
+  });
+
+  it("files the resulting Requirement as a draft awaiting approval", () => {
+    expect(DRAFT_REQUIREMENTS_DIR).toBe("delivery/requirements/draft");
+  });
 });
 
 describe("runsOncePerDay", () => {
@@ -83,13 +97,26 @@ describe("runsOncePerDay", () => {
     expect(runsOncePerDay(sourceFor("feedback"))).toBe(false);
     // req-047: once per repo and calendar day, same as the idea task.
     expect(runsOncePerDay(sourceFor("selbstauftrag"))).toBe(true);
+    // req-058: a queue — every approved idea gets its turn, not one per day.
+    expect(runsOncePerDay(sourceFor("idee-freigabe"))).toBe(false);
+    // req-060: ten Business Requirements a day, not a queue.
+    expect(runsOncePerDay(sourceFor("business-requirements"))).toBe(true);
+  });
+
+  it("maps business-requirements to the operator's documents folder (req-060)", () => {
+    expect(sourceFor("business-requirements")).toEqual({
+      base: "delivery/business-requirements",
+      kind: "business-requirements",
+    });
+    expect(isQueueDriven("business-requirements")).toBe(false);
   });
 });
 
 describe("isQueueDriven", () => {
-  it("is true for file and feedback, false for everything else", () => {
+  it("is true for file, feedback and idea-release, false for everything else", () => {
     expect(isQueueDriven("file")).toBe(true);
     expect(isQueueDriven("feedback")).toBe(true);
+    expect(isQueueDriven("idea-release")).toBe(true);
     expect(isQueueDriven("recurring")).toBe(false);
     expect(isQueueDriven("idea")).toBe(false);
     expect(isQueueDriven("security")).toBe(false);

@@ -30,6 +30,19 @@ import type { RunLogEntry } from "./run-log";
 // accident is exactly what it must not do; that extra gate lives in
 // scheduling.ts (planRun), not here.
 
+// req-058 adds the eighth shape, "idea-release": a queue like feedback, fed by
+// the operator — an approved idea is moved into delivery/idea/ready/. Claude
+// turns it into a Requirement in delivery/requirements/draft/, where it waits
+// for approval like a hand-written one; the idea itself goes on to done/. It
+// never touches app code. See idea-release.ts for what the step decides.
+
+// req-060 adds the ninth shape, "business-requirements": once per repo and
+// calendar day like the idea type, fed by the operator's documents in
+// delivery/business-requirements/. Each run turns the next ten open Business
+// Requirements into drafts in delivery/requirements/draft/; which ones are open
+// is read off the drafts themselves. It never touches app code, and it has a
+// weekly quota of its own (see business-requirements.ts and worker-loop.ts).
+
 export type TaskKind =
   | "file"
   | "recurring"
@@ -37,7 +50,9 @@ export type TaskKind =
   | "security"
   | "doc"
   | "feedback"
-  | "self-assign";
+  | "self-assign"
+  | "idea-release"
+  | "business-requirements";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -45,7 +60,7 @@ export type TaskKind =
  * the .md itself (code changes, test gate); "feedback" only reads it and
  * decides — but both share the same queue mechanics (req-043).
  */
-export const QUEUE_DRIVEN_KINDS: TaskKind[] = ["file", "feedback"];
+export const QUEUE_DRIVEN_KINDS: TaskKind[] = ["file", "feedback", "idea-release"];
 
 export function isQueueDriven(kind: TaskKind): boolean {
   return QUEUE_DRIVEN_KINDS.includes(kind);
@@ -79,6 +94,13 @@ export const REQUIREMENTS_DIR = "delivery/requirements";
  */
 export const SELF_ASSIGN_DIR = readyDir(REQUIREMENTS_DIR);
 
+/**
+ * Where a Requirement waits for the operator's approval before anyone works on
+ * it (req-058) — the folder capture-requirement files a hand-written one into.
+ * Moving it on to ready/ is the approval.
+ */
+export const DRAFT_REQUIREMENTS_DIR = `${REQUIREMENTS_DIR}/draft`;
+
 // Maps the predefined task-type ids (req-002) to their source in a repo.
 export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   bug: { base: "delivery/bugs", kind: "file" },
@@ -95,6 +117,15 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   feedback: { base: "delivery/feedback", kind: "feedback" },
   // base IS the folder the new .md goes into, same pattern as "ideen" (req-047).
   selbstauftrag: { base: SELF_ASSIGN_DIR, kind: "self-assign" },
+  // The ideas' own folder is the queue base (req-058): approved ones wait in
+  // delivery/idea/ready/, and done/ is where implemented ideas already live.
+  "idee-freigabe": { base: IDEA_DIR, kind: "idea-release" },
+  // base is where the operator's documents lie (req-060); the drafts go to
+  // DRAFT_REQUIREMENTS_DIR like those of "idee-freigabe".
+  "business-requirements": {
+    base: "delivery/business-requirements",
+    kind: "business-requirements",
+  },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {

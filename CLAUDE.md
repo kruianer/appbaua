@@ -22,10 +22,33 @@ them exactly.
 
 Der Worker schlägt einmal pro Tag genau eine neue Idee für dieses Repo
 vor und legt sie als .md-Datei in [delivery/idea/](delivery/idea) ab;
-umgesetzte Ideen liegen in `delivery/idea/done/`. Die inhaltliche
+umgesetzte Ideen liegen in `delivery/idea/done/`.
+
+Eine Idee gibt der Betreiber frei, indem er sie nach `delivery/idea/ready/`
+verschiebt (Task-Typ "Freigegebene Ideen", req-058). Der Worker macht
+daraus ein Requirement in `delivery/requirements/draft/` — dort wartet es
+auf die Freigabe wie ein von Hand geschriebenes — und legt die Idee nach
+`delivery/idea/done/`. Widerspricht sie der Vision, entsteht keines und
+die Idee wandert nach `delivery/idea/verworfen/`; ist sie längst gebaut,
+entsteht ebenfalls keines und sie gilt als umgesetzt. Der Grund steht im
+Verlauf. Die inhaltliche
 Richtung dafür steht — falls vorhanden — in
 [delivery/idea-direction.md](delivery/idea-direction.md) und wird vom
 Nutzer gepflegt. Ohne diese Datei schlägt der Worker frei vor.
+
+## Business Requirements
+
+Ein Dokument mit vielen Business Requirements (was die App tun soll,
+nicht wie) legt der Betreiber als .md-Datei in
+[delivery/business-requirements/](delivery/business-requirements) ab
+(Task-Typ "Business Requirements", req-060). Wie das Dokument aufgebaut
+sein muss, steht in der README.md dieses Ordners. Der Worker schreibt
+daraus höchstens einmal am Tag die nächsten 10 offenen Business
+Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
+auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was
+bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
+`delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
+hat ein eigenes Wochenkontingent und ändert keinen Code.
 
 ## Health
 
@@ -69,6 +92,19 @@ deployt werden. Screenshots werden nur gegen dev gemacht, nie gegen prod.
 Ein fehlgeschlagener Screenshot bricht den Doku-Lauf NICHT ab: die Doku
 entsteht ohne dieses Bild, und der Verlauf vermerkt die betroffene Seite.
 
+## Nachweis in dev
+
+Beschreiben die Abnahmekriterien eines Requirements, wie sich etwas im
+laufenden Betrieb verhält, genügen grüne Tests nicht (req-059). Der
+Arbeitslauf stuft das am Ende selbst ein (`LAUFZEITVERHALTEN: ja/nein`);
+bei "ja" pusht der Worker den Stand nach `dev`, wartet, bis die dev-URL
+aus [delivery/devops.md](delivery/devops.md) antwortet, und lässt das
+Verhalten dort nachweisen — nie gegen prod. Was dabei festgestellt wurde,
+steht im Verlauf, ohne Zugangsschlüssel und Passwörter. Gelingt der
+Nachweis nicht oder ist dev nicht erreichbar, ist das Requirement nicht
+fertig und landet in `failed/`. Bugs und reine Logik brauchen keinen
+Nachweis.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in
@@ -82,6 +118,25 @@ nichts. Er ändert dabei keinen Code: Ein Feedback erzeugt höchstens
 Arbeit für später. Danach wandert die Datei nach
 `delivery/feedback/done/`.
 
+## Feedback analysieren (RSI)
+
+Gibt der Betreiber einen Eindruck zu dieser App, der noch keine fertige
+Diagnose ist ("der Chat ist mühsam"), macht der Skill `analyze-feedback`
+daraus eine belegte Analyse und legt sie in `delivery/analyze-feedback/` ab.
+
+Die Analyse sucht das **Muster hinter dem Einzelfall**: Was im Repo
+spricht dafür, hat es eine gemeinsame Ursache, ist es schon einmal
+aufgefallen. Sie endet mit Kandidaten — was man tun könnte —, aber
+ausdrücklich **ohne Requirement**.
+
+Der zweite Schritt gehört dem Betreiber: Er entscheidet, welcher
+Kandidat etwas wird, und nimmt dafür `capture-requirement` mit der
+Analyse als Ausgangsmaterial. Zwischen Analyse und Requirement steht
+seine Entscheidung — das ist der Zweck der Trennung, keine Umständlichkeit.
+
+Eine Analyse darf eine frühere fortschreiben (`basiert_auf: af-NNN`).
+Dann gehört dazu, ob die damaligen Kandidaten gewirkt haben.
+
 ## Areas
 
 Geschäftsfunktions-Bereiche der App, zur Einordnung von Requirements.
@@ -91,14 +146,15 @@ ergänzt.
 - **Worker-Steuerung** — Konfiguration und Kontrolle des autonomen
   Workers: welche Repos er bearbeitet, in welcher Reihenfolge, aktiv/
   inaktiv, Task-Typen mit Zeiten, Hauptschalter. (req-001, req-002,
-  req-003, req-012, req-013, req-018, req-028, req-030)
+  req-003, req-012, req-013, req-018, req-028, req-030, req-063)
 - **Worker-Ausführung** — Laufzeitverhalten des Workers: das Durchgehen
   von Repos × Task-Typen, Protokollierung der Schritte und deren Anzeige.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
-  req-022, req-025, req-026, req-027, req-029)
+  req-022, req-025, req-026, req-027, req-029, req-055, req-057,
+  req-058, req-059, req-060, req-061, req-062)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
-  Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen. (req-023,
-  req-024, req-031)
+  Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
+  der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)
 - **App-Überwachung** — Zustand der auf demselben Rechner betriebenen
   Apps: Prüfungen, Neustart auf Knopfdruck, Benachrichtigung bei Ausfall,
   Analyse der Logs. Betrifft fremde Apps, nicht den Worker selbst.

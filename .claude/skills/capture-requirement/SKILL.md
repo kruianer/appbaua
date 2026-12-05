@@ -49,7 +49,18 @@ it to the user and do NOT proceed until resolved.
 
 ### Phase 1 — Intake
 
-Let the user talk freely. Extract from it:
+**If the user points at an analysis in `delivery/analyze-feedback/`** (from the
+`analyze-feedback` skill), read it FIRST and take it as the starting
+material. It already carries the problem, the evidence behind it, and
+candidates for what to build — so do not re-elicit what is written
+there. Pick the candidate the user names, or ask which one if they
+named none, and continue from Phase 2 with it. Keep the analysis's
+"Was dagegen spricht" in view: it names the weak spots of its own
+finding, and a requirement built on a weak spot inherits it. Reference
+the analysis ID in the finished requirement, so the trail from
+impression to analysis to requirement stays readable.
+
+Otherwise: let the user talk freely. Extract from it:
 - **Goal (Why):** What problem does this solve for them as a user?
 - **Function (What):** What should be possible in business terms, from
   the user's perspective?

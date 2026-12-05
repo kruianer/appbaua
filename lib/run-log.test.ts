@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  concurrentRepos,
   type RunLogEntry,
   RECURRING_MD,
   RECURRING_MD_LABEL,
@@ -39,5 +40,45 @@ describe("mdLabel (req-015)", () => {
       md: "req-020-beispiel.md",
     };
     expect(mdLabel(entry)).toBe("req-020-beispiel.md");
+  });
+});
+
+describe("concurrentRepos (req-061)", () => {
+  const t = (m: number) => new Date(2026, 11, 4, 10, m).toISOString();
+  const run = (id: number, repo: string | null, from: number, to: number, taskType: string | null = "Bugs"): RunLogEntry => ({
+    id,
+    startedAt: t(from),
+    endedAt: t(to),
+    repo,
+    taskType,
+    status: "success",
+    message: "ok",
+  });
+
+  it("überlappende Läufe verschiedener Repos nennen einander", () => {
+    const m = concurrentRepos([run(1, "A", 0, 30), run(2, "B", 10, 40), run(3, "C", 35, 50)]);
+    expect(m.get(1)).toEqual(["B"]);
+    expect(m.get(2)).toEqual(["A", "C"]);
+    expect(m.get(3)).toEqual(["B"]);
+  });
+
+  it("nacheinander — auch Ende an Anfang — ist nicht gleichzeitig", () => {
+    const m = concurrentRepos([run(1, "A", 0, 10), run(2, "B", 10, 20)]);
+    expect(m.size).toBe(0);
+  });
+
+  it("Schritte desselben Repos und Leerlauf-Zeilen zählen nicht", () => {
+    const m = concurrentRepos([
+      run(1, "A", 0, 30),
+      run(2, "A", 5, 25),
+      run(3, null, 0, 30, null),
+      run(4, "B", 0, 30, null), // Budget-Hinweis: Repo, aber kein Schritt
+    ]);
+    expect(m.size).toBe(0);
+  });
+
+  it("ein Repo wird nur einmal genannt, auch wenn es mehrere Schritte überlappten", () => {
+    const m = concurrentRepos([run(1, "A", 0, 60), run(2, "B", 0, 20), run(3, "B", 20, 40)]);
+    expect(m.get(1)).toEqual(["B"]);
   });
 });

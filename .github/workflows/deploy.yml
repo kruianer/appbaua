@@ -63,14 +63,80 @@ jobs:
             echo "::warning::${{ steps.env.outputs.envfile }} fehlt — Deploy dieser Umgebung wird uebersprungen (noch nicht eingerichtet)."
           fi
 
-      - name: Build & start containers
+      - name: Build images
         if: steps.check.outputs.ready == 'true'
         run: |
           docker compose \
             -p "${{ steps.env.outputs.project }}" \
             --env-file "${{ steps.env.outputs.envfile }}" \
-            up -d --build
+            build
+
+      # req-054: Bevor eine neue Fassung des Workers ausgerollt wird, prüft sie
+      # sich selbst — IM neu gebauten Abbild, mit dessen PATH, Benutzer und
+      # Umgebung (`docker compose run worker`), nicht auf diesem Runner. Ob
+      # die Werkzeuge da sind, die die betreuten Repos für Install und Test
+      # brauchen, kommt aus denselben Befehlen wie vor jedem Lauf (req-052).
+      #
+      # Ist das Worker-Abbild unverändert (eine Änderung nur an der App), gibt
+      # es nichts Neues auszurollen und nichts zu prüfen — die App wird davon
+      # nicht aufgehalten.
+      - name: Worker-Abbild prüfen
+        id: imagecheck
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          compose() {
+            docker compose \
+              -p "${{ steps.env.outputs.project }}" \
+              --env-file "${{ steps.env.outputs.envfile }}" "$@"
+          }
+          new=$(docker image inspect -f '{{.Id}}' "${{ steps.env.outputs.project }}-worker")
+          running=$(compose ps -q worker)
+          old=""
+          if [ -n "$running" ]; then
+            old=$(docker inspect -f '{{.Image}}' "$running" || true)
+          fi
+          if [ "$new" = "$old" ]; then
+            echo "Worker-Abbild unverändert — keine Prüfung nötig." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "result=unchanged" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          set +e
+          compose run --rm -T worker npm run --silent image-check > image-check.md
+          status=$?
+          set -e
+          cat image-check.md
+          cat image-check.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 0 ]; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Ist die Prüfung gescheitert, wird alles AUSSER dem Worker ausgerollt:
+      # sein laufender Container bleibt unangetastet und arbeitet mit der
+      # bisherigen Fassung weiter, die App kommt trotzdem raus.
+      - name: Start containers
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          compose() {
+            docker compose \
+              -p "${{ steps.env.outputs.project }}" \
+              --env-file "${{ steps.env.outputs.envfile }}" "$@"
+          }
+          if [ "${{ steps.imagecheck.outputs.result }}" = "failed" ]; then
+            compose up -d $(compose config --services | grep -vx worker)
+          else
+            compose up -d
+          fi
 
       - name: Prune old images
         if: steps.check.outputs.ready == 'true'
         run: docker image prune -f
+
+      # Zuletzt, damit App und Aufräumen trotzdem gelaufen sind: der Lauf wird
+      # rot, und oben in der Zusammenfassung steht, welches Werkzeug fehlt.
+      - name: Worker nicht ausgerollt
+        if: steps.imagecheck.outputs.result == 'failed'
+        run: |
+          echo "::error title=Worker nicht ausgerollt::Dem neuen Worker-Abbild fehlt ein Werkzeug (siehe Zusammenfassung) — die bisherige Fassung läuft weiter."
+          exit 1

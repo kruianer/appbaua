@@ -13,6 +13,7 @@ import { isSessionNotFound } from "./chat-session-lost";
 import { isAuthExpired, authExpiredChatMessage } from "./auth-expired";
 import { redact } from "./redact";
 import { createStepTracker } from "./chat-steps";
+import { getRunTimeoutMs } from "./worker-state";
 
 // Orchestrates one chat turn (req-040): append the user's message, make sure
 // the repo has a working copy of its OWN (chat-workspace.ts, AC15), run
@@ -36,6 +37,11 @@ export type SendMessageDeps = {
   token?: string;
   /** Which repo is currently open in the Chat tab (req-040 AC8/AC9). */
   getActiveRepoId?: () => Promise<string | null>;
+  /**
+   * Das Zeitlimit eines Laufs aus den Einstellungen (req-063), in ms — dasselbe
+   * wie für den Worker. Gelesen, wenn der Zug beginnt.
+   */
+  getRunTimeoutMs?: () => Promise<number>;
   /** Welche Umgebung gerade läuft (bug-031 AUTH_EXPIRED_CHAT_MESSAGE) — nur zum Testen. */
   env?: Record<string, string | undefined>;
 };
@@ -123,6 +129,7 @@ export async function sendChatMessage(
   const getActiveRepoId =
     deps.getActiveRepoId ?? (() => getChatUiStateStore().getActiveRepoId());
   const env = deps.env ?? process.env;
+  const readRunTimeoutMs = deps.getRunTimeoutMs ?? getRunTimeoutMs;
 
   // req-040 AC10/AC11/AC12: höchstens fünf Sitzungen gleichzeitig; eine
   // sechste verdrängt die am längsten unbenutzte, und eine Sitzung ohne
@@ -177,6 +184,10 @@ export async function sendChatMessage(
   const session = await store.getSession(repo.id);
   const sessionId = session?.claudeSessionId ?? newSessionId();
 
+  // req-063: die Grenze gilt für diesen Zug, auch für einen etwaigen zweiten
+  // Anlauf mit neuer Sitzung (bug-029) — eine Änderung trifft erst den nächsten.
+  const timeoutMs = await readRunTimeoutMs();
+
   // bug-030: der Griff fuer den Stopp-Knopf — nur waehrend des eigentlichen
   // Claude-Aufrufs gesetzt, siehe runningControllers oben.
   const controller = new AbortController();
@@ -197,6 +208,7 @@ export async function sendChatMessage(
   try {
     outcome = await runClaudeImpl(dir, content, {
       model: CHAT_MODEL,
+      timeoutMs,
       signal: controller.signal,
       onEvent,
       ...(session ? { resume: sessionId } : { sessionId }),
@@ -211,6 +223,7 @@ export async function sendChatMessage(
       finalSessionId = newSessionId();
       outcome = await runClaudeImpl(dir, content, {
         model: CHAT_MODEL,
+        timeoutMs,
         signal: controller.signal,
         onEvent,
         sessionId: finalSessionId,

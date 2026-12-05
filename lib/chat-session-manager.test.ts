@@ -848,3 +848,41 @@ describe("Hintergrundlauf (bug-038)", () => {
     expect(isChatTurnRunning(repo.id)).toBe(false);
   });
 });
+
+// req-063: der Chat hält sich an dasselbe Zeitlimit wie der Worker.
+describe("Zeitlimit im Chat (req-063)", () => {
+  it("6 Stunden eingestellt → der Chat-Lauf bekommt 6 Stunden", async () => {
+    const seen: (number | undefined)[] = [];
+    await sendChatMessage(repo, "Wie weit ist req-063?", {
+      store: createMemoryChatSessionStore(),
+      token: "tok",
+      prepareRepo: async () => ({ dir: "/chat/r1", branch: "dev" }),
+      runClaude: async (_dir, _prompt, opts) => {
+        seen.push((opts as { timeoutMs?: number }).timeoutMs);
+        return { ok: true, summary: "ok", report: "ok" };
+      },
+      getRunTimeoutMs: async () => 6 * 60 * 60_000,
+      now: () => new Date(),
+      getActiveRepoId: async () => null,
+    });
+    expect(seen).toEqual([6 * 60 * 60_000]);
+  });
+
+  it("ohne Einstellung gelten auch im Chat 4 Stunden", async () => {
+    const { setWorkerStore, createMemoryWorkerStore } = await import("./worker-state");
+    setWorkerStore(createMemoryWorkerStore());
+    const seen: (number | undefined)[] = [];
+    await sendChatMessage(repo, "Hallo", {
+      store: createMemoryChatSessionStore(),
+      token: "tok",
+      prepareRepo: async () => ({ dir: "/chat/r1", branch: "dev" }),
+      runClaude: async (_dir, _prompt, opts) => {
+        seen.push((opts as { timeoutMs?: number }).timeoutMs);
+        return { ok: true, summary: "ok", report: "ok" };
+      },
+      now: () => new Date(),
+      getActiveRepoId: async () => null,
+    });
+    expect(seen).toEqual([4 * 60 * 60_000]);
+  });
+});

@@ -60,3 +60,33 @@ export function mdLabel(entry: Pick<RunLogEntry, "md">): string | null {
 export const LOG_MAX_ROWS = 1_000_000;
 export const LOG_MAX_AGE_DAYS = 365;
 export const LOG_PAGE_SIZE = 50;
+
+/**
+ * Which other repos ran at the same time as each entry (req-061): the worker
+ * works on several repos at once, and the Verlauf must show which runs
+ * overlapped. Two entries overlap when each started before the other ended —
+ * merely touching (one ends the moment the other starts) is not "at the same
+ * time". Only real steps count (repo and task type set); idle and budget rows
+ * are no runs. Keyed by entry id; entries without overlap are left out.
+ * Works on what is loaded — a run on a page not yet loaded is not named.
+ */
+export function concurrentRepos(entries: RunLogEntry[]): Map<number, string[]> {
+  const runs = entries
+    .filter((e) => e.repo && e.taskType)
+    .map((e) => ({
+      id: e.id,
+      repo: e.repo as string,
+      start: new Date(e.startedAt).getTime(),
+      end: new Date(e.endedAt).getTime(),
+    }));
+  const out = new Map<number, string[]>();
+  for (const a of runs) {
+    const others: string[] = [];
+    for (const b of runs) {
+      if (b.repo === a.repo || others.includes(b.repo)) continue;
+      if (a.start < b.end && b.start < a.end) others.push(b.repo);
+    }
+    if (others.length > 0) out.set(a.id, others.sort((x, y) => x.localeCompare(y)));
+  }
+  return out;
+}

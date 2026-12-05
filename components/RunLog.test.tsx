@@ -228,3 +228,28 @@ describe("Verlauf — Fehlerart und Messwerte am Eintrag (req-037)", () => {
     expect(screen.queryByText("Sonstiges")).not.toBeInTheDocument();
   });
 });
+
+describe("Verlauf — gleichzeitige Läufe (req-061)", () => {
+  const t = (h: number, m: number) => new Date(2026, 11, 4, h, m).toISOString();
+
+  it("AC12: drei überlappende Läufe nennen einander — ein späterer nicht", async () => {
+    stubLog([
+      entry({ id: 4, repo: "D", startedAt: t(11, 0), endedAt: t(11, 20) }),
+      entry({ id: 3, repo: "C", startedAt: t(10, 10), endedAt: t(10, 40) }),
+      entry({ id: 2, repo: "B", startedAt: t(10, 5), endedAt: t(10, 30) }),
+      entry({ id: 1, repo: "A", startedAt: t(10, 0), endedAt: t(10, 50) }),
+    ]);
+    const { container } = render(<RunLog />);
+    await screen.findByText("Requirements × D");
+
+    const lines = [...container.querySelectorAll("[data-concurrent]")].map((n) => n.textContent);
+    expect(lines).toEqual([
+      "gleichzeitig mit A, B",
+      "gleichzeitig mit A, C",
+      "gleichzeitig mit B, C",
+    ]);
+    // D lief allein — keine Zeile.
+    const d = screen.getByText("Requirements × D").closest(".card");
+    expect(d?.querySelector("[data-concurrent]")).toBeNull();
+  });
+});
