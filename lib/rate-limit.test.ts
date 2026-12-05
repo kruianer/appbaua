@@ -49,6 +49,23 @@ describe("isRateLimit (req-029)", () => {
     expect(isRateLimit(null)).toBe(false);
   });
 
+  it("recognises a limit by the reset time it names, however it is worded (bug-049)", () => {
+    // The first half of the sentence has changed twice already (bug-011,
+    // bug-049). What every limit message keeps is the reset time at its end.
+    expect(isRateLimit("Your plan's allowance is used up · resets 10:50pm (UTC)")).toBe(true);
+    expect(isRateLimit("Allowance exhausted · resets Monday")).toBe(true);
+    expect(isRateLimit("Out of credits, resets at 2026-12-06T22:50:00Z")).toBe(true);
+    expect(isRateLimit("Paused. Resets in 1796597400")).toBe(true);
+    expect(isRateLimit("Allowance exhausted; resets tomorrow")).toBe(true);
+    expect(isRateLimit("Allowance exhausted · resets 22:50")).toBe(true);
+  });
+
+  it("does not take every 'reset' for a limit", () => {
+    expect(isRateLimit("git reset --hard fehlgeschlagen")).toBe(false);
+    expect(isRateLimit("FAIL lib/foo.test.ts > resets the form")).toBe(false);
+    expect(isRateLimit("the counter resets to zero")).toBe(false);
+  });
+
   it("does not mistake unrelated sentences that merely contain both words", () => {
     // "hit ... limit" must not swallow a real failure just because the two
     // words happen to appear. A sentence boundary or a long gap ends the match.

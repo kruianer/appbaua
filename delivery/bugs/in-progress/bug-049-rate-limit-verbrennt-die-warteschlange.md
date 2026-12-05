@@ -69,3 +69,21 @@ Umformulierung nicht gleich wieder die ganze Schlange kostet.
 Die 17 Pakete wurden am 6.12. von Hand nach `ready/` zurückgelegt
 (Commit 182091d in Mitdenka) — sie sind nicht verloren. Der Fehler
 selbst ist damit nicht behoben.
+
+# Fix
+
+`isRateLimit()` erkennt ein Limit jetzt auf zwei voneinander unabhängigen
+Wegen:
+
+1. Am Rahmen des Satzes — "hit … limit" innerhalb eines Satzes —, egal
+   wie das Fenster dazwischen heißt ("5-hour", "weekly", "daily", …).
+2. An der Reset-Zeit, mit der jede Limit-Meldung endet ("resets 10:50pm
+   (UTC)", "resets Monday", "resets at 2026-…", Unix-Zeitstempel). Ein
+   echter Fehlschlag eines Pakets nennt nie eine Reset-Zeit. Formuliert
+   die CLI den ersten Teil des Satzes künftig wieder um, greift dieser
+   zweite Weg weiter.
+
+Damit läuft der vorhandene Zweig aus req-029 wieder an: Die .md bleibt in
+`ready/`, es entsteht kein Commit, und der Durchgang pausiert bis zur
+genannten Reset-Zeit. Ein Test in `execute-step` spielt das mit dem
+wortgleichen Text aus der Nacht vom 05.12. durch.

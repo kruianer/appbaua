@@ -305,6 +305,37 @@ describe("executeStep (req-006)", () => {
     expect(d.message).toContain("Rate-Limit");
   });
 
+  it("bug-049: the CLI's 'hit your 5-hour limit' -> rate-limited, nothing parked or committed", async () => {
+    // Wortgleich die Meldung, mit der Mitdenka am 05.12. 17 Pakete verlor.
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "" }));
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: vi.fn(async () => ({
+          ok: false,
+          summary: "Claude-Lauf fehlgeschlagen: You've hit your 5-hour limit · resets 10:50pm (UTC)",
+          report: "",
+        })),
+        moveMd,
+        commitAndPush,
+        now: () => new Date(Date.UTC(2026, 11, 5, 21, 20, 0)),
+      }),
+    );
+    expect(d.kind).toBe("rate-limited");
+    if (d.kind !== "rate-limited") throw new Error("expected rate-limited");
+    expect(moveMd).not.toHaveBeenCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/ready/bug-001.md",
+      "delivery/bugs/failed/bug-001.md",
+    );
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(d.pauseUntil).toBe(Date.UTC(2026, 11, 5, 22, 50, 0));
+  });
+
   it("bug-019: an expired-login claude failure -> auth-expired, .md stays in ready, no park", async () => {
     const moveMd = vi.fn(async () => {});
     const discardChanges = vi.fn(async (_dir: string) => {});
