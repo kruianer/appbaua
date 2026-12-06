@@ -1,8 +1,10 @@
 import path from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import {
+  PHASE_FILE_MOVE,
   PREPARE_FAILED_MESSAGE,
   PUSH_FAILED_MESSAGE,
+  RELEASE_INFO_EXISTS_MESSAGE,
   STRANDED_MESSAGE,
   NO_WORK_BRANCH_MESSAGE,
   UNPUSHED_KEPT_MESSAGE,
@@ -5479,5 +5481,153 @@ describe("executeStep — Parken nach failed/ verliert die .md nicht (bug-051)",
     expect(r.files.get(FAILED), d.message).toBe("# req-051\n");
     expect(d.message).toContain("nach failed/ verschoben");
     expect(d.message).not.toContain("ENOENT");
+  });
+});
+
+// bug-052: Mitdenkas bug-014 wurde dreimal "erfolgreich" bearbeitet und lag
+// danach jedes Mal wieder in ready/ — der "abgearbeitet"-Commit enthielt nur
+// die Release-Info. Ein Erfolg muss das Paket aus ready/ heraus bewegen; geht
+// das nicht, ist es kein Erfolg.
+describe("executeStep — ein erfolgreicher Lauf legt das Paket wirklich ab (bug-052)", () => {
+  const MD = "bug-014.md";
+  const READY = `delivery/bugs/ready/${MD}`;
+  const IN_PROGRESS = `delivery/bugs/in-progress/${MD}`;
+  const DONE = `delivery/bugs/done/${MD}`;
+  const FAILED = `delivery/bugs/failed/${MD}`;
+  const said = (d: StepDecision) => ("message" in d ? d.message : d.kind);
+  const FINISHED = `Alles abgehakt.\n\n${RELEASE_INFO_MARKER}\nDie Knöpfe am Profilfoto gehen wieder.`;
+
+  /**
+   * Eine Arbeitskopie im Speicher. `duringRun` verändert sie, während Claude
+   * läuft — so wie ein Lauf, der den Claim nach in-progress/ wieder
+   * rückgängig macht. `blocked` lässt jedes Verschieben in diesen Ordner scheitern.
+   */
+  function workingCopy(opts: { duringRun?: (files: Map<string, string>) => void; blocked?: string; releaseInfos?: string[] } = {}) {
+    const files = new Map<string, string>([[READY, "# bug-014\n"]]);
+    const readRepoFile = vi.fn(async (_dir: string, rel: string) => files.get(rel) ?? null);
+    const repoPathExists = vi.fn(async (_dir: string, rel: string) => files.has(rel));
+    const moveMd = vi.fn(async (_dir: string, from: string, to: string) => {
+      if (opts.blocked && to.startsWith(opts.blocked)) throw new Error(`EACCES: rename '${from}' -> '${to}'`);
+      const content = files.get(from);
+      if (content === undefined) throw new Error(`ENOENT: rename '${from}' -> '${to}'`);
+      files.delete(from);
+      files.set(to, content);
+    });
+    const writeRepoFile = vi.fn(async (_dir: string, rel: string, content: string) => {
+      files.set(rel, content);
+    });
+    const runClaude = vi.fn(async () => {
+      opts.duringRun?.(files);
+      return { ok: true, summary: "done", report: FINISHED };
+    });
+    const ready = folders({ ready: [MD] });
+    const listReady = vi.fn(async (dir: string, rel: string) =>
+      rel === "delivery/release-info" ? (opts.releaseInfos ?? []) : ready(dir, rel),
+    );
+    return { files, readRepoFile, repoPathExists, moveMd, writeRepoFile, runClaude, listReady };
+  }
+
+  /** Der Lauf hat den Claim zurückgedreht: die .md liegt wieder in ready/. */
+  const claimUndone = (files: Map<string, string>) => {
+    files.set(READY, files.get(IN_PROGRESS)!);
+    files.delete(IN_PROGRESS);
+  };
+
+  it("Normalfall: die .md wandert von in-progress/ nach done/", async () => {
+    const w = workingCopy();
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "success") throw new Error(said(d));
+    expect(w.files.has(DONE)).toBe(true);
+    expect(w.files.has(READY)).toBe(false);
+    expect(w.files.has(IN_PROGRESS)).toBe(false);
+  });
+
+  it("Repro: liegt die .md nach dem Lauf wieder in ready/, wird sie von dort nach done/ gelegt", async () => {
+    const w = workingCopy({ duringRun: claimUndone });
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "success") throw new Error(said(d));
+    expect(w.files.get(DONE)).toBe("# bug-014\n");
+    expect(w.files.has(READY)).toBe(false);
+  });
+
+  it("hat Claude sie selbst nach done/ gelegt, ist das ein Erfolg", async () => {
+    const w = workingCopy({
+      duringRun: (files) => {
+        files.set(DONE, files.get(IN_PROGRESS)!);
+        files.delete(IN_PROGRESS);
+      },
+    });
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "success") throw new Error(said(d));
+    expect(w.files.has(DONE)).toBe(true);
+  });
+
+  it("Repro: lässt sie sich nicht nach done/ verschieben, ist der Lauf KEIN Erfolg und das Paket landet in failed/", async () => {
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const w = workingCopy({ duringRun: claimUndone, blocked: "delivery/bugs/done/" });
+    const d = await executeStep(repo, bug, [], deps({ ...w, commitAndPush }));
+    if (d.kind !== "error") throw new Error(`kein Fehler: ${said(d)}`);
+    expect(d.message).toContain(PHASE_FILE_MOVE);
+    expect(d.message).toContain("ready/");
+    expect(w.files.has(READY)).toBe(false);
+    expect(w.files.get(FAILED)).toBe("# bug-014\n");
+    // Kein "abgearbeitet"-Commit, der nur die Release-Info trägt.
+    expect(commitAndPush.mock.calls.map((c) => (c as unknown[])[1])).not.toContain(`worker: ${MD} abgearbeitet`);
+  });
+
+  it("ist die .md nirgends — auch nicht in done/ —, ist der Lauf KEIN Erfolg", async () => {
+    const w = workingCopy({ duringRun: (files) => files.clear() });
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "error") throw new Error(`kein Fehler: ${said(d)}`);
+    expect(d.message).toContain(PHASE_FILE_MOVE);
+    expect(d.message).toContain("nicht in done/ angekommen");
+  });
+
+  it("Repro: scheitert der Push von Claudes eigenen Commits, ist der Lauf KEIN Erfolg", async () => {
+    const w = workingCopy();
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        ...w,
+        commitAndPush: vi.fn(async () => ({ pushed: false, detail: NO_CHANGES_DETAIL })),
+        pushStages: vi.fn(async () => ({
+          pushed: 0,
+          detail: "2 Etappe(n) liegen lokal, Push fehlgeschlagen: rejected",
+        })),
+      }),
+    );
+    if (d.kind !== "error") throw new Error(`kein Fehler: ${said(d)}`);
+    expect(d.message).toContain(PUSH_FAILED_MESSAGE);
+    expect(d.message).toContain("Push fehlgeschlagen: rejected");
+  });
+
+  it("Repro: eine vorhandene Release-Info zum selben Paket wird nicht überschrieben, sondern gemeldet", async () => {
+    // Derselbe Tag wie `now` — genau der Fall, in dem bisher still überschrieben wurde.
+    const w = workingCopy({ releaseInfos: ["2026-07-24-bug-014.md", "2026-07-24-bug-0140.md"] });
+    w.files.set("delivery/release-info/2026-07-24-bug-014.md", "alt");
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "success") throw new Error(said(d));
+    expect(w.files.get("delivery/release-info/2026-07-24-bug-014.md")).toBe("alt");
+    expect(d.message).toContain(RELEASE_INFO_EXISTS_MESSAGE);
+    expect(d.message).toContain("delivery/release-info/2026-07-24-bug-014.md");
+    expect(d.message).not.toContain("bug-0140");
+  });
+
+  it("auch eine Release-Info von einem früheren Tag ist ein Warnsignal", async () => {
+    const w = workingCopy({ releaseInfos: ["2026-07-20-bug-014.md"] });
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "success") throw new Error(said(d));
+    expect(d.message).toContain(RELEASE_INFO_EXISTS_MESSAGE);
+    expect(w.writeRepoFile.mock.calls.some(([, rel]) => rel.startsWith("delivery/release-info/"))).toBe(false);
+  });
+
+  it("ohne frühere Release-Info wird sie wie gewohnt geschrieben", async () => {
+    const w = workingCopy({ releaseInfos: ["2026-07-20-bug-013.md"] });
+    const d = await executeStep(repo, bug, [], deps({ ...w }));
+    if (d.kind !== "success") throw new Error(said(d));
+    expect(d.message).not.toContain(RELEASE_INFO_EXISTS_MESSAGE);
+    expect(w.files.has("delivery/release-info/2026-07-24-bug-014.md")).toBe(true);
   });
 });

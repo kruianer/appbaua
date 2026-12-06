@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BusinessRequirementsPace } from "./BusinessRequirementsPace";
-import { checkBrDailyRuns, checkBrWeeklyRuns } from "@/lib/business-requirements-pace";
+import {
+  checkBrDailyRuns,
+  checkBrWeeklyRuns,
+  MAX_BR_DAILY_RUNS,
+  MAX_BR_WEEKLY_RUNS,
+} from "@/lib/business-requirements-pace";
 
 // req-065: das Tempo der Business Requirements lege ich in den Einstellungen fest.
 
@@ -86,9 +91,9 @@ describe("BusinessRequirementsPace", () => {
 
   it.each([
     ["0 pro Woche", "0", "4"],
-    ["51 pro Woche", "51", "4"],
+    ["über der Woche-Grenze", String(MAX_BR_WEEKLY_RUNS + 1), "4"],
     ["0 pro Tag", "20", "0"],
-    ["9 pro Tag", "20", "9"],
+    ["über der Tages-Grenze", "20", String(MAX_BR_DAILY_RUNS + 1)],
     ["leere Woche", "", "4"],
     ["leerer Tag", "20", ""],
   ])("AC7–AC9: %s wird abgelehnt, der bisherige Stand bleibt, mit Hinweis", async (_n, w, d) => {

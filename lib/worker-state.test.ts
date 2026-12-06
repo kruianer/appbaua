@@ -20,6 +20,11 @@ import {
   checkBrDailyRuns,
   checkBrWeeklyRuns,
   DEFAULT_BR_PACE,
+  DEFAULT_BR_DAILY_RUNS,
+  DEFAULT_BR_WEEKLY_RUNS,
+  MAX_BR_DAILY_RUNS,
+  MAX_BR_WEEKLY_RUNS,
+  MIN_BR_WEEKLY_RUNS,
   normalizeBrDailyRuns,
   normalizeBrWeeklyRuns,
 } from "./business-requirements-pace";
@@ -203,21 +208,24 @@ describe("req-065 Tempo der Business Requirements", () => {
   it("übernimmt gültige Werte und lässt den Rest in Ruhe", async () => {
     await setWorkerEnabled(false);
     await setRunTimeout(90);
-    const res = await setBusinessRequirementsPace({ weeklyRuns: 50, dailyRuns: "8" });
+    const res = await setBusinessRequirementsPace({
+      weeklyRuns: MAX_BR_WEEKLY_RUNS,
+      dailyRuns: String(MAX_BR_DAILY_RUNS),
+    });
     expect(res.error).toBeUndefined();
     expect(await getWorkerState()).toEqual({
       enabled: false,
       maxParallel: 1,
       runTimeoutMinutes: 90,
-      brWeeklyRuns: 50,
-      brDailyRuns: 8,
+      brWeeklyRuns: MAX_BR_WEEKLY_RUNS,
+      brDailyRuns: MAX_BR_DAILY_RUNS,
     });
     await setBusinessRequirementsPace({ weeklyRuns: 1, dailyRuns: 1 });
     expect((await getWorkerState()).brWeeklyRuns).toBe(1);
     expect((await getWorkerState()).brDailyRuns).toBe(1);
   });
 
-  it.each([0, 51, "0", "51", -3, 2.5, "viel"])(
+  it.each([0, MAX_BR_WEEKLY_RUNS + 1, "0", String(MAX_BR_WEEKLY_RUNS + 1), -3, 2.5, "viel"])(
     "AC7: %s Läufe pro Woche wird abgelehnt, der bisherige bleibt, mit Hinweis",
     async (value) => {
       await setBusinessRequirementsPace({ weeklyRuns: 30, dailyRuns: 3 });
@@ -228,7 +236,7 @@ describe("req-065 Tempo der Business Requirements", () => {
     },
   );
 
-  it.each([0, 9, "0", "9"])(
+  it.each([0, MAX_BR_DAILY_RUNS + 1, "0", String(MAX_BR_DAILY_RUNS + 1)])(
     "AC8: %s Läufe pro Tag wird abgelehnt, der bisherige bleibt",
     async (value) => {
       await setBusinessRequirementsPace({ weeklyRuns: 30, dailyRuns: 3 });
@@ -251,15 +259,27 @@ describe("req-065 Tempo der Business Requirements", () => {
     expect(s.brDailyRuns).toBe(3);
   });
 
-  it("prüft die Grenzen 1..50 und 1..8 ohne Store", () => {
-    expect(checkBrWeeklyRuns(1)).toEqual({ ok: true, runs: 1 });
-    expect(checkBrWeeklyRuns(50)).toEqual({ ok: true, runs: 50 });
-    expect(checkBrWeeklyRuns(51).ok).toBe(false);
-    expect(checkBrDailyRuns(8)).toEqual({ ok: true, runs: 8 });
-    expect(checkBrDailyRuns(9).ok).toBe(false);
+  it("prüft die Grenzen ohne Store — am Rand und einen daneben", () => {
+    // Gegen die Konstanten geprüft, nicht gegen eingetippte Zahlen: so bleibt
+    // der Test richtig, wenn die Obergrenze sich ändert (bug-050 ... req-065).
+    expect(checkBrWeeklyRuns(MIN_BR_WEEKLY_RUNS)).toEqual({
+      ok: true,
+      runs: MIN_BR_WEEKLY_RUNS,
+    });
+    expect(checkBrWeeklyRuns(MAX_BR_WEEKLY_RUNS)).toEqual({
+      ok: true,
+      runs: MAX_BR_WEEKLY_RUNS,
+    });
+    expect(checkBrWeeklyRuns(MAX_BR_WEEKLY_RUNS + 1).ok).toBe(false);
+    expect(checkBrWeeklyRuns(MIN_BR_WEEKLY_RUNS - 1).ok).toBe(false);
+    expect(checkBrDailyRuns(MAX_BR_DAILY_RUNS)).toEqual({
+      ok: true,
+      runs: MAX_BR_DAILY_RUNS,
+    });
+    expect(checkBrDailyRuns(MAX_BR_DAILY_RUNS + 1).ok).toBe(false);
     expect(checkBrDailyRuns(0).ok).toBe(false);
-    expect(normalizeBrWeeklyRuns(undefined)).toBe(20);
-    expect(normalizeBrDailyRuns(99)).toBe(4);
+    expect(normalizeBrWeeklyRuns(undefined)).toBe(DEFAULT_BR_WEEKLY_RUNS);
+    expect(normalizeBrDailyRuns(MAX_BR_DAILY_RUNS + 99)).toBe(DEFAULT_BR_DAILY_RUNS);
   });
 });
 

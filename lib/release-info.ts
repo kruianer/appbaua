@@ -98,3 +98,16 @@ export function parseReleaseInfo(raw: string): ParsedReleaseInfo | null {
     text: m[2].trim(),
   };
 }
+
+/**
+ * bug-052: Die Release-Infos, die es zu diesem Paket schon gibt — egal von
+ * welchem Tag. `files` sind die Dateinamen in RELEASE_INFO_DIR. Gibt es eine,
+ * hat ein früherer Lauf dasselbe Paket schon als fertig gemeldet; das ist ein
+ * Warnsignal und kein Grund, sie stillschweigend zu überschreiben.
+ */
+export function existingReleaseInfos(packageId: string, files: string[]): string[] {
+  const suffix = `-${part(packageId, "paket")}.md`;
+  return files
+    .filter((f) => /^\d{4}-\d{2}-\d{2}-/.test(f) && f.slice(10) === suffix)
+    .sort();
+}
