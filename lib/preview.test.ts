@@ -19,6 +19,7 @@ function deps(over: Partial<PreviewDeps> = {}): PreviewDeps {
   return {
     prepareRepo: vi.fn(async () => ({ dir: "/work/appbaua" })),
     listReady: vi.fn(async () => []),
+    workDir: vi.fn((_url: string) => "/work/appbaua"),
     ...over,
   };
 }
@@ -104,5 +105,43 @@ describe("buildPreview (req-022)", () => {
       deps({ prepareRepo, listReady: vi.fn(async () => ["x.md"]) }),
     );
     expect(prepareRepo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("buildPreview — laufende Läufe (bug-052)", () => {
+  it("Repro: ein Repo mit laufendem Lauf wird NICHT vorbereitet — seine Arbeitskopie bleibt, wie sie ist", async () => {
+    const [bug] = defaultTaskTypes();
+    const prepareRepo = vi.fn(async () => ({ dir: "/work/x" }));
+    const listReady = vi.fn(async (dir: string, rel: string) =>
+      dir === "/work/github-com-kruianer-appbaua" && rel.endsWith("/ready") ? ["bug-007.md"] : [],
+    );
+    const workDir = vi.fn((_url: string) => "/work/github-com-kruianer-appbaua");
+    const rows = await buildPreview(
+      [repo()],
+      [bug],
+      WED_18,
+      "tok",
+      deps({ prepareRepo, listReady, workDir }),
+      new Set(["r1"]),
+    );
+    expect(prepareRepo).not.toHaveBeenCalled();
+    expect(workDir).toHaveBeenCalledWith("github.com/kruianer/appbaua");
+    // Was dort bereitliegt, zeigt die Vorschau trotzdem.
+    expect(rows.map((r) => r.mdName)).toEqual(["bug-007.md"]);
+  });
+
+  it("ein Repo ohne Lauf wird weiter frisch vorbereitet", async () => {
+    const [bug] = defaultTaskTypes();
+    const prepareRepo = vi.fn(async () => ({ dir: "/work/b" }));
+    await buildPreview(
+      [repo(), repo({ id: "r2", name: "mitdenka", url: "github.com/kruianer/mitdenka" })],
+      [bug],
+      WED_18,
+      "tok",
+      deps({ prepareRepo }),
+      new Set(["r1"]),
+    );
+    expect(prepareRepo).toHaveBeenCalledTimes(1);
+    expect(prepareRepo).toHaveBeenCalledWith("github.com/kruianer/mitdenka", "tok");
   });
 });

@@ -586,3 +586,34 @@ describe("bug-046: ein freier Platz wird noch im laufenden Durchgang besetzt", (
     expect(r.started()).toEqual(["A", "B"]);
   });
 });
+
+// bug-052: Die Nachschau aus bug-046 frischt auch die Vorschau auf — und die
+// setzte jedes aktive Repo auf den Serverstand zurück, auch das, in dem gerade
+// ein Lauf arbeitete. Weg waren die Übernahme nach in-progress/ und alles, was
+// der Lauf noch nicht committet hatte.
+describe("bug-052: die Nachschau lässt laufende Repos in Ruhe", () => {
+  it("Repro: die Vorschau während laufender Läufe bekommt genau deren Repos als belegt mit", async () => {
+    setStore(createMemoryStore(FIVE.slice(0, 3)));
+    const withWork = ["A", "B"];
+    let release: (() => void) | null = null;
+    const busyAtPreview: string[][] = [];
+    const r = rig(withWork, {
+      refillTick: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      updatePreview: async (busy) => {
+        busyAtPreview.push(busy ? [...busy].sort() : []);
+      },
+    });
+    const pass = runOnce({ n: 0 }, r.deps);
+    await vi.waitFor(() => expect(r.active()).toEqual(["A", "B"]));
+    await vi.waitFor(() => expect(release).not.toBeNull());
+    (release as unknown as () => void)();
+    await vi.waitFor(() => expect(busyAtPreview.length).toBeGreaterThanOrEqual(2));
+    // Die erste Vorschau lief vor jedem Lauf; die der Nachschau kennt A und B.
+    expect(busyAtPreview[1]).toEqual([FIVE[0].id, FIVE[1].id].sort());
+    withWork.length = 0;
+    await r.drain(pass);
+  });
+});
