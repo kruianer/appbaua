@@ -75,3 +75,20 @@ Dieser Fehler und bug-051 (Nachweis gegen einen Stand ohne die Arbeit)
 haben in der Nacht vom 5. auf den 6.12. zusammen rund 5 von 6
 Worker-Stunden bei Mitdenka gekostet. Netto wurde ein Paket fertig,
 die Warteschlange schrumpfte von 22 auf 21.
+
+# Ursache (gefunden beim Abarbeiten, 06.12.)
+
+Die Nachschau aus bug-046 frischt alle paar Minuten, solange Läufe gehen,
+die Vorschau „Nächste Aktivitäten" auf — und die bereitete dafür JEDES
+aktive Repo frisch vor: fetch, `reset --hard origin/<branch>`, `clean`.
+Auch das Repo, in dem gerade ein Lauf arbeitete. Weg waren dann die
+Übernahme nach `in-progress/` und alles noch nicht Committete; der Wurf
+nach `done/` ging ins Leere (stillschweigend), und der Abschluss-Commit
+trug nur die Release-Info. Beim Abarbeiten dieses Bugs selbst ist das
+dreimal passiert (07:35, 07:40, 07:45 laut reflog).
+
+Behoben: Die Vorschau lässt Repos mit laufendem Lauf unangetastet. Dazu
+meldet ein Lauf nur noch „success", wenn das Paket im Commit NUR in
+`done/` liegt (sonst `failed/` und Fehler im Verlauf), lokal liegengebliebene
+Etappen sind kein Erfolg mehr, und eine vorhandene Release-Info zum Paket
+wird nicht überschrieben, sondern im Verlauf gemeldet.

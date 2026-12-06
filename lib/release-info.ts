@@ -47,6 +47,23 @@ export function releaseInfoFileName(ref: ReleaseInfoRef): string {
   return `${isoDate(ref.now)}-${part(ref.packageId, "paket")}.md`;
 }
 
+/**
+ * Gibt es in `files` (dem Inhalt von RELEASE_INFO_DIR) schon eine Release-Info
+ * zu diesem Paket — egal von welchem Tag (bug-052)? Dann der Dateiname, sonst
+ * null. Ein zweiter Lauf, der dasselbe Paket meldet, ist ein Warnsignal.
+ */
+export function existingReleaseInfo(
+  files: string[],
+  ref: Pick<ReleaseInfoRef, "packageId">,
+): string | null {
+  const suffix = `-${part(ref.packageId, "paket")}.md`;
+  const hit = files
+    .filter((f) => /^\d{4}-\d{2}-\d{2}-/.test(f) && f.slice(10) === suffix)
+    .sort()
+    .reverse()[0];
+  return hit ?? null;
+}
+
 export function releaseInfoPath(
   ref: ReleaseInfoRef,
   dir: string = RELEASE_INFO_DIR,

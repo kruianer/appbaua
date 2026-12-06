@@ -7,6 +7,9 @@ import {
   NO_WORK_BRANCH_MESSAGE,
   UNPUSHED_KEPT_MESSAGE,
   WORK_STRANDED_MESSAGE,
+  NOT_FILED_MESSAGE,
+  NOT_VERIFIABLE_NOTE,
+  RELEASE_INFO_EXISTS_MESSAGE,
   executeStep,
   type ExecuteDeps,
   type StepDecision,
@@ -24,7 +27,7 @@ import {
   SCREENSHOT_DIR,
   type ShotResult,
 } from "./doc-screenshots";
-import { NO_CHANGES_DETAIL, NoWorkBranchError } from "./workspace";
+import { NO_CHANGES_DETAIL, NoWorkBranchError, type MdFolder } from "./workspace";
 import {
   GATE_GREEN_MESSAGE,
   GATE_RED_MESSAGE,
@@ -178,6 +181,13 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
     getRunTimeoutMs: vi.fn(async () => 240 * 60_000),
     commitAndPush: vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" })),
     moveMd: vi.fn(async () => {}),
+    // Das Paket liegt nach dem Ablegen in done/ (bug-052) — die bug-052-Tests
+    // sagen, wenn es anders ist.
+    locateMd: vi.fn(
+      async (_dir: string, _base: string, _md: string, _rev?: string): Promise<MdFolder[] | null> => [
+        "done",
+      ],
+    ),
     discardChanges: vi.fn(async (_dir: string) => {}),
     headCommit: vi.fn(async (_dir: string) => "282a765"),
     writeRepoFile: writerFake(),
@@ -5479,5 +5489,185 @@ describe("executeStep — Parken nach failed/ verliert die .md nicht (bug-051)",
     expect(r.files.get(FAILED), d.message).toBe("# req-051\n");
     expect(d.message).toContain("nach failed/ verschoben");
     expect(d.message).not.toContain("ENOENT");
+  });
+});
+
+describe("executeStep — ein erfolgreicher Lauf legt das Paket ab (bug-052)", () => {
+  const MD = "bug-014-profil-foto-knoepfe.md";
+  const READY = `delivery/bugs/ready/${MD}`;
+  const IN_PROGRESS = `delivery/bugs/in-progress/${MD}`;
+  const DONE = `delivery/bugs/done/${MD}`;
+  const FAILED = `delivery/bugs/failed/${MD}`;
+  const RELEASE = "Die Knöpfe am Profilfoto tun jetzt, was sie sagen.";
+  const REPORT = `Alles erledigt.\n\n${RELEASE_INFO_MARKER}\n${RELEASE}`;
+
+  /**
+   * Ein kleines Arbeitsverzeichnis mit Commit: moveMd verschiebt wirklich,
+   * commitAndPush friert den Stand als HEAD ein, discardChanges setzt auf
+   * HEAD zurück — genug, um zu sehen, wo das Paket am Ende liegt.
+   */
+  function repoModel(opts: { resetDuringRun?: boolean; lose?: boolean } = {}) {
+    const folderOf = (rel: string) => rel.split("/").slice(-2, -1)[0] as MdFolder;
+    let work = new Map<string, string>([[READY, "# bug-014\n"]]);
+    let head = new Map(work);
+    const commits: string[][] = [];
+    const locate = (files: Map<string, string>) =>
+      [...files.keys()].filter((k) => k.startsWith("delivery/bugs/")).map(folderOf);
+    const d = {
+      moveMd: vi.fn(async (_dir: string, from: string, to: string) => {
+        const c = work.get(from);
+        if (c === undefined) throw new Error(`ENOENT: ${from}`);
+        work.delete(from);
+        work.set(to, c);
+      }),
+      readRepoFile: vi.fn(async (_dir: string, rel: string) => work.get(rel) ?? null),
+      writeRepoFile: vi.fn(async (_dir: string, rel: string, content: string) => {
+        work.set(rel, content);
+      }),
+      discardChanges: vi.fn(async () => {
+        work = new Map(head);
+      }),
+      commitAndPush: vi.fn(async () => {
+        const changed = [...new Set([...work.keys(), ...head.keys()])].filter(
+          (k) => work.get(k) !== head.get(k),
+        );
+        if (changed.length === 0) return { pushed: false, detail: NO_CHANGES_DETAIL };
+        commits.push(changed);
+        head = new Map(work);
+        return { pushed: true, detail: "auf dev gepusht" };
+      }),
+      locateMd: vi.fn(
+        async (_dir: string, _base: string, _md: string, rev?: string): Promise<MdFolder[] | null> =>
+          locate(rev ? head : work),
+      ),
+      runClaude: vi.fn(async () => {
+        // Was bei Mitdenka (und in diesem Lauf selbst) geschah: das
+        // Arbeitsverzeichnis wird während des Laufs zurückgesetzt — die
+        // Übernahme nach in-progress/ ist weg, ready/ wieder da.
+        if (opts.resetDuringRun) work = new Map(head);
+        if (opts.lose) work.delete(IN_PROGRESS);
+        return { ok: true, summary: "done", report: REPORT };
+      }),
+    };
+    return { d, commits, head: () => head };
+  }
+
+  it("Repro: wurde die Übernahme während des Laufs zurückgesetzt, landet das Paket trotzdem in done/ — und NUR dort", async () => {
+    const r = repoModel({ resetDuringRun: true });
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), ...r.d }),
+    );
+    expect(d.kind).toBe("success");
+    expect([...r.head().keys()].filter((k) => k.startsWith("delivery/bugs/"))).toEqual([DONE]);
+    // Der Abschluss-Commit trägt die Ablage, nicht nur die Release-Info.
+    const last = r.commits.at(-1)!;
+    expect(last).toContain(READY);
+    expect(last).toContain(DONE);
+  });
+
+  it("meldet KEIN success, wenn das Paket im Commit noch in ready/ liegt", async () => {
+    const r = repoModel();
+    // Der Commit sieht ready/ — egal, was das Arbeitsverzeichnis sagt.
+    r.d.locateMd.mockImplementation(async (_dir, _base, _md, rev) =>
+      rev ? ["ready"] : ["done"],
+    );
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), ...r.d }),
+    );
+    expect(d.kind).toBe("error");
+    expect(d.kind !== "skip" && d.message).toContain(NOT_FILED_MESSAGE);
+    expect(d.kind !== "skip" && d.message).toContain("im Commit in ready/");
+  });
+
+  it("ein Paket, das nach dem Lauf nirgends mehr liegt, ist nicht abgelegt — kein success", async () => {
+    const r = repoModel({ lose: true });
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), ...r.d }),
+    );
+    expect(d.kind).toBe("error");
+    expect(d.kind !== "skip" && d.message).toContain(NOT_FILED_MESSAGE);
+    expect(d.kind !== "skip" && d.message).toContain("in keinem Ordner");
+  });
+
+  it("scheitert das Verschieben, schreibt der Lauf kein success und parkt das Paket in failed/", async () => {
+    const r = repoModel();
+    const realMove = r.d.moveMd.getMockImplementation()!;
+    r.d.moveMd.mockImplementation(async (dir: string, from: string, to: string) => {
+      if (to === DONE) throw new Error("EACCES: done/");
+      return realMove(dir, from, to);
+    });
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), ...r.d }),
+    );
+    expect(d.kind).toBe("error");
+    expect(d.kind !== "skip" && d.message).toContain(NOT_FILED_MESSAGE);
+    expect(r.head().has(FAILED)).toBe(true);
+    expect(r.head().has(READY)).toBe(false);
+    // Was nicht abgelegt ist, bekommt auch keine Release-Info.
+    expect([...r.head().keys()].some((k) => k.startsWith("delivery/release-info/"))).toBe(false);
+  });
+
+  it("liegen die Etappen nur lokal (Push abgelehnt), ist das kein success", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        commitAndPush: vi.fn(async () => ({ pushed: false, detail: NO_CHANGES_DETAIL })),
+        pushStages: vi.fn(async () => ({
+          pushed: 0,
+          detail: "2 Etappe(n) liegen lokal, Push fehlgeschlagen: rejected",
+        })),
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect(d.kind !== "skip" && d.message).toContain("Push fehlgeschlagen");
+  });
+
+  it("eine schon vorhandene Release-Info zum Paket wird nicht überschrieben, sondern gemeldet", async () => {
+    const r = repoModel();
+    const earlier = `2026-07-23-${MD}`;
+    const listReady = vi.fn(async (_dir: string, rel: string) => {
+      if (rel.endsWith("/ready")) return [MD];
+      if (rel === "delivery/release-info") return [earlier, "2026-07-23-bug-015.md"];
+      return [];
+    });
+    const d = await executeStep(repo, bug, [], deps({ ...r.d, listReady }));
+    expect(d.kind).toBe("success");
+    expect(
+      r.d.writeRepoFile.mock.calls.some(([, rel]) => rel.startsWith("delivery/release-info/")),
+    ).toBe(false);
+    expect(d.kind !== "skip" && d.message).toContain(RELEASE_INFO_EXISTS_MESSAGE);
+    expect(d.kind !== "skip" && d.message).toContain(`delivery/release-info/${earlier}`);
+  });
+
+  it("kann git den Commit nicht lesen, bleibt es beim success — mit Hinweis", async () => {
+    const r = repoModel();
+    const realLocate = r.d.locateMd.getMockImplementation()!;
+    r.d.locateMd.mockImplementation(
+      async (dir, base, md, rev): Promise<MdFolder[] | null> =>
+        rev ? null : realLocate(dir, base, md, rev),
+    );
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), ...r.d }),
+    );
+    expect(d.kind).toBe("success");
+    expect(d.kind !== "skip" && d.message).toContain(NOT_VERIFIABLE_NOTE);
   });
 });

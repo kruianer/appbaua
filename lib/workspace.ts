@@ -1325,6 +1325,47 @@ export async function moveMd(
   await fs.rename(from, to);
 }
 
+/** Die Ordner einer Warteschlange, in denen ein Paket liegen kann (bug-052). */
+export const MD_FOLDERS = ["ready", "in-progress", "done", "failed"] as const;
+export type MdFolder = (typeof MD_FOLDERS)[number];
+
+/**
+ * In welchen Ordnern von `<base>/` das Paket `mdName` liegt (bug-052) — im
+ * Arbeitsverzeichnis, oder mit `rev` ("HEAD") so, wie es committet ist.
+ *
+ * Ein Lauf darf erst "success" melden, wenn sein Paket nur noch in done/
+ * liegt: Bei Mitdenka meldete er dreimal Erfolg, während das .md weiter in
+ * ready/ lag, und der nächste Durchgang fing von vorn an. Null, wenn git es
+ * nicht sagen kann — wirft nie.
+ */
+export async function locateMd(
+  dir: string,
+  base: string,
+  mdName: string,
+  rev?: string,
+  deps: WorkspaceDeps = {},
+): Promise<MdFolder[] | null> {
+  const rels = MD_FOLDERS.map((f) => `${base}/${f}/${mdName}`);
+  if (!rev) {
+    const found: MdFolder[] = [];
+    for (const [i, rel] of rels.entries()) {
+      const there = await fs
+        .stat(path.join(dir, rel))
+        .then((st) => st.isFile())
+        .catch(() => false);
+      if (there) found.push(MD_FOLDERS[i]);
+    }
+    return found;
+  }
+  const git = deps.runImpl ?? run;
+  const res = await git("git", ["ls-tree", "--name-only", rev, "--", ...rels], {
+    cwd: dir,
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const listed = new Set(res.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
+  return MD_FOLDERS.filter((_f, i) => listed.has(rels[i]));
+}
+
 export async function listReady(dir: string, readyRel: string): Promise<string[]> {
   try {
     return await fs.readdir(path.join(dir, readyRel));

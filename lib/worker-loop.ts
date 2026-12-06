@@ -144,7 +144,11 @@ export type LoopDeps = {
    * can take up to an hour (bug-012) — and again at the end, since the pass's
    * own work changes what's next.
    */
-  updatePreview: () => Promise<void>;
+  /**
+   * `busy`: Repo-IDs mit einem Lauf in Arbeit — deren Arbeitskopie darf die
+   * Vorschau nicht zurücksetzen (bug-052).
+   */
+  updatePreview: (busy?: ReadonlySet<string>) => Promise<void>;
   /**
    * The pause window as it currently stands in the store (bug-022). Re-read
    * between the slices of a pause: anything other than what the loop wrote
@@ -180,11 +184,11 @@ const defaultDeps: LoopDeps = {
   setRunningStep,
   clearRunningStep,
   setPauseUntil,
-  updatePreview: async () => {
+  updatePreview: async (busy) => {
     const token = process.env.GITHUB_TOKEN;
     if (!token) return; // same precondition executeStep has for any real work
     const [repos, taskTypes] = await Promise.all([listRepos(), listTaskTypes()]);
-    const rows = await buildPreview(repos, taskTypes, new Date(), token);
+    const rows = await buildPreview(repos, taskTypes, new Date(), token, {}, busy);
     await getPreviewStore().set(rows);
   },
   getPauseUntil: async () => (await getWorkerStatusStore().get()).pauseUntil,
@@ -512,7 +516,9 @@ export async function runOnce(
     if (!live.enabled || running.size >= live.maxParallel) continue;
     const fresh = planRun(await listRepos(), await listTaskTypes(), deps.now());
     pending.push(...groupByRepo(fresh).filter((g) => !busy.has(g[0].repo.id)));
-    await deps.updatePreview().catch(() => {
+    // bug-052: Runs are still going here — their working copies must not be
+    // reset under them, so the preview leaves the busy repos as they are.
+    await deps.updatePreview(new Set(busy)).catch(() => {
       /* best-effort, as at the start of the pass */
     });
   }

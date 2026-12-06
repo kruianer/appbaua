@@ -22,6 +22,8 @@ import {
   repoDir,
   type RunOptions,
   type RunResult,
+  locateMd,
+  run,
 } from "./workspace";
 
 // bug-003: the worker used to bake the PAT into the remote URL, which put it in
@@ -1260,5 +1262,48 @@ describe("Kein Ausweichen auf den Default-Branch, kein Wegsetzen ungepushter Com
     expect(calls.map((c) => c.args.join(" "))).toContain(
       "rev-list --count HEAD --not --remotes=origin",
     );
+  });
+});
+
+describe("locateMd (bug-052)", () => {
+  let dir: string;
+  const base = "delivery/bugs";
+  const MD = "bug-014.md";
+  const sh = (args: string[]) => run("git", args, { cwd: dir });
+
+  beforeEach(async () => {
+    const os = await import("node:os");
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "locate-md-"));
+    await sh(["init", "-q"]);
+    await sh(["config", "user.email", "t@t"]);
+    await sh(["config", "user.name", "t"]);
+    await fs.mkdir(path.join(dir, base, "ready"), { recursive: true });
+    await fs.writeFile(path.join(dir, base, "ready", MD), "# x\n");
+    await sh(["add", "-A"]);
+    await sh(["commit", "-q", "-m", "init"]);
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("sagt, wo das Paket im Arbeitsverzeichnis liegt und wo im Commit", async () => {
+    await fs.mkdir(path.join(dir, base, "done"), { recursive: true });
+    await fs.rename(path.join(dir, base, "ready", MD), path.join(dir, base, "done", MD));
+    expect(await locateMd(dir, base, MD)).toEqual(["done"]);
+    // Noch nicht committet: im Commit liegt es weiter in ready/.
+    expect(await locateMd(dir, base, MD, "HEAD")).toEqual(["ready"]);
+    await sh(["add", "-A"]);
+    await sh(["commit", "-q", "-m", "done"]);
+    expect(await locateMd(dir, base, MD, "HEAD")).toEqual(["done"]);
+  });
+
+  it("nennt alle Ordner, wenn das Paket doppelt liegt", async () => {
+    await fs.mkdir(path.join(dir, base, "in-progress"), { recursive: true });
+    await fs.writeFile(path.join(dir, base, "in-progress", MD), "# x\n");
+    expect(await locateMd(dir, base, MD)).toEqual(["ready", "in-progress"]);
+  });
+
+  it("null, wenn git den Commit nicht lesen kann", async () => {
+    expect(await locateMd(dir, base, MD, "gibt-es-nicht")).toBeNull();
   });
 });

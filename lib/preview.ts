@@ -2,7 +2,7 @@ import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
 import { planPreview, type PreviewEntry } from "./scheduling";
 import { sourceFor, readyDir, sortedMds } from "./task-source";
-import { prepareRepoOnConvention, listReady } from "./workspace";
+import { prepareRepoOnConvention, listReady, repoDir } from "./workspace";
 
 // Builds the "Nächste Aktivitäten" look-ahead (req-022): not just which
 // repo × task type is next, but the ACTUAL files waiting for it — so the
@@ -21,6 +21,15 @@ import { prepareRepoOnConvention, listReady } from "./workspace";
 // the worker loop builds this after every pass — a real execution or an idle
 // check (req-029's rate-limit pause aside, see worker-loop) — and the result
 // is read like any other status field.
+//
+// bug-052: Ein Repo, in dem gerade ein Lauf arbeitet, wird hier NICHT
+// vorbereitet. Vorbereiten heißt fetch + reset --hard + clean auf dieselbe
+// Arbeitskopie, in der der Lauf steht — seit bug-046 schaut der Worker alle
+// paar Minuten nach, solange Läufe gehen, und riss dabei jedem laufenden
+// Paket die Übernahme nach in-progress/ und die noch nicht committete Arbeit
+// weg. Der Abschluss-Commit trug dann nur die Release-Info, und das Paket
+// lag wieder in ready/. Für so ein Repo liest die Vorschau die Arbeitskopie,
+// wie sie ist.
 
 /**
  * One row of the preview, one per waiting file (req-022, bug-025): a repo ×
@@ -39,11 +48,14 @@ export type PreviewRow = {
 export type PreviewDeps = {
   prepareRepo: (url: string, token: string) => Promise<{ dir: string }>;
   listReady: typeof listReady;
+  /** Die Arbeitskopie eines Repos, OHNE sie anzufassen (bug-052). */
+  workDir: (url: string) => string;
 };
 
 const defaultDeps: PreviewDeps = {
   prepareRepo: prepareRepoOnConvention,
   listReady,
+  workDir: (url) => repoDir(url),
 };
 
 /**
@@ -76,6 +88,8 @@ export async function buildPreview(
   now: Date,
   token: string,
   deps: Partial<PreviewDeps> = {},
+  /** Repo-IDs mit einem Lauf in Arbeit — deren Arbeitskopie bleibt, wie sie ist (bug-052). */
+  busy: ReadonlySet<string> = new Set(),
 ): Promise<PreviewRow[]> {
   const d: PreviewDeps = { ...defaultDeps, ...deps };
   const fileDrivenTypes = taskTypes.filter((t) => sourceFor(t.id).kind === "file");
@@ -84,6 +98,9 @@ export async function buildPreview(
   const dirByRepoId = new Map<string, string | null>();
   const rows: PreviewRow[] = [];
   for (const entry of entries) {
+    if (!dirByRepoId.has(entry.repo.id) && busy.has(entry.repo.id)) {
+      dirByRepoId.set(entry.repo.id, d.workDir(entry.repo.url));
+    }
     if (!dirByRepoId.has(entry.repo.id)) {
       try {
         const prepared = await d.prepareRepo(entry.repo.url, token);

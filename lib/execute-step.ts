@@ -42,6 +42,8 @@ import {
   branchTips,
   bringWorkHome,
   workDelivered,
+  locateMd,
+  type MdFolder,
 } from "./workspace";
 import {
   NO_IDEA_MESSAGE,
@@ -102,6 +104,8 @@ import {
   proofCounts,
 } from "./dev-proof";
 import {
+  RELEASE_INFO_DIR,
+  existingReleaseInfo,
   extractReleaseInfo,
   releaseInfoContent,
   releaseInfoPath,
@@ -293,6 +297,20 @@ function noWorkBranchReportedToday(
   });
 }
 
+/**
+ * What the Verlauf leads with when a run's package did not end up in done/
+ * (bug-052) — such a run is never a "success": the package would just lie in
+ * ready/ again and the next pass would start over.
+ */
+export const NOT_FILED_MESSAGE = "Paket nicht abgelegt";
+
+/** Hinweis im Verlauf, wenn eine Release-Info zum Paket schon da war (bug-052). */
+export const RELEASE_INFO_EXISTS_MESSAGE =
+  "Release-Info zu diesem Paket gab es schon — ein früherer Lauf hat es bereits gemeldet";
+
+/** Wenn git nicht sagen kann, wo das Paket im Commit liegt (bug-052). */
+export const NOT_VERIFIABLE_NOTE = "Ablage in done/ nicht prüfbar";
+
 /** What the Verlauf leads with when a quiet step found unpushed commits it could not deliver (bug-050). */
 export const UNPUSHED_KEPT_MESSAGE = "Ungepushte Commits";
 
@@ -343,6 +361,16 @@ export type ExecuteDeps = {
   /** Commit without pushing — one per finished draft (req-060). */
   commitLocal: typeof commitLocal;
   moveMd: typeof moveMd;
+  /**
+   * In welchen Ordnern das Paket liegt — im Arbeitsverzeichnis oder (mit
+   * rev) im Commit (bug-052). Null, wenn es sich nicht sagen lässt.
+   */
+  locateMd: (
+    dir: string,
+    base: string,
+    mdName: string,
+    rev?: string,
+  ) => Promise<MdFolder[] | null>;
   /** Drop what a failed run left in the working copy (bug-002). */
   discardChanges: typeof discardChanges;
   /**
@@ -493,6 +521,7 @@ const defaultDeps = (): ExecuteDeps => ({
   commitAndPush,
   commitLocal,
   moveMd,
+  locateMd: (dir, base, mdName, rev) => locateMd(dir, base, mdName, rev),
   discardChanges,
   pushStages,
   headCommit,
@@ -1323,35 +1352,30 @@ async function runStep(
     proofNote = ` — ${proofText}`;
   }
 
-  // req-046: a finished Requirement/Bug gets a Release-Info in the target
-  // repo — written in THIS run, from Claude's own final answer (the one
-  // fileTaskPrompt asked to end with RELEASE_INFO_MARKER), never
-  // reconstructed afterwards from the Verlauf. Best effort, like fileReport
-  // below: a release info that cannot be written must not turn an otherwise
-  // finished package into a failed one.
-  let releaseInfoRel: string | null = null;
-  if (src.kind === "file" && mdName) {
-    const text = extractReleaseInfo(outcome.report);
-    if (text) {
-      releaseInfoRel = await fileReleaseInfo(d, dir, repo, mdName, text, d.now());
-    }
-  }
-
   // Success: for file-driven, move in-progress -> done before committing. Also
   // clears any network-abort count this package had run up (req-038) — it made
   // it through this time, so the Verlauf must not keep suggesting past trouble.
   if (src.base && mdRel && mdName) {
     // Seit req-036 committet Claude selbst und kann die .md dabei schon nach
     // done/ verschoben haben. Dann wirft fs.rename, weil sie nicht mehr dort
-    // liegt, wo mdRel sie erwartet — und das ist in Ordnung: Das Ziel ist ja
-    // erreicht. Der catch bleibt deshalb, aber der Fall ist jetzt benannt
-    // statt stillschweigend (bug-023 in CellarVoice: dreimal "erfolgreich" am
-    // selben Bug, weil das eigentliche Problem eine Ebene tiefer lag — siehe
-    // den Push weiter unten).
+    // liegt, wo mdRel sie erwartet. Ob das Ziel WIRKLICH erreicht ist, sagt
+    // seit bug-052 erst fileDone() unten — vorher galt jeder Wurf als Treffer.
     try {
       await d.moveMd(dir, mdRel, `${doneDir(src.base)}/${mdName}`);
     } catch {
-      /* schon verschoben oder nicht mehr da — beides kein Grund anzuhalten */
+      /* fileDone() sieht nach, wo die .md jetzt liegt */
+    }
+    // bug-052: Was nicht in done/ abgelegt ist, ist nicht abgearbeitet. Bei
+    // Mitdenka lag das Paket nach drei "erfolgreichen" Läufen weiter in ready/
+    // — der Abschluss-Commit trug nur die Release-Info.
+    const filed = await fileDone(d, dir, src.base, mdName);
+    if (!filed.ok) {
+      const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch, mdRel);
+      return {
+        kind: "error",
+        message: `${NOT_FILED_MESSAGE}: ${filed.reason}${homeNote}${gateNote}${proofNote}${parked}`,
+        md: runMd(),
+      };
     }
     await d
       .setNetworkAbortCounts(
@@ -1361,6 +1385,27 @@ async function runStep(
         ),
       )
       .catch(() => {});
+  }
+
+  // req-046: a finished Requirement/Bug gets a Release-Info in the target
+  // repo — written in THIS run, from Claude's own final answer (the one
+  // fileTaskPrompt asked to end with RELEASE_INFO_MARKER), never
+  // reconstructed afterwards from the Verlauf. Best effort, like fileReport
+  // below: a release info that cannot be written must not turn an otherwise
+  // finished package into a failed one. Seit bug-052 erst, wenn das Paket
+  // wirklich in done/ liegt — und eine schon vorhandene wird nicht
+  // überschrieben, sondern gemeldet.
+  let releaseInfoRel: string | null = null;
+  let releaseInfoWarning = "";
+  if (src.kind === "file" && mdName) {
+    const text = extractReleaseInfo(outcome.report);
+    if (text) {
+      const filedInfo = await fileReleaseInfo(d, dir, repo, mdName, text, d.now());
+      releaseInfoRel = filedInfo.rel;
+      if (filedInfo.existing) {
+        releaseInfoWarning = ` — ${RELEASE_INFO_EXISTS_MESSAGE}: ${filedInfo.existing} (nicht überschrieben)`;
+      }
+    }
   }
 
   // A recurring analysis task changes no work item of its own — its result IS
@@ -1379,7 +1424,8 @@ async function runStep(
   // remains findable from the Verlauf (req-010).
   const note =
     (reportRel ? ` (Bericht: ${reportRel})` : "") +
-    (releaseInfoRel ? ` (Release-Info: ${releaseInfoRel})` : "");
+    (releaseInfoRel ? ` (Release-Info: ${releaseInfoRel})` : "") +
+    releaseInfoWarning;
   // A push that did not happen is a failed step (req-020). The .md is NOT
   // parked under failed/: the work itself was fine and nothing was committed,
   // so the next prepareRepo puts it back into ready/ and the next pass retries
@@ -1398,13 +1444,84 @@ async function runStep(
       .pushStages(dir, branch, token)
       .catch(() => ({ pushed: 0, detail: "" }));
     if (stages.pushed > 0) stagesNote = ` — ${stages.detail}`;
+    // bug-052: Liegen fertige Etappen nur lokal, ist nichts abgelegt — "success"
+    // wäre genau die Meldung, nach der das Paket wieder bereitliegt.
+    else if (stages.detail && src.base && mdName) {
+      return pushError({ pushed: false, detail: stages.detail }, `${gateNote}${note}`);
+    }
+  }
+
+  // bug-052: Erst der committete Stand zählt. Liegt das Paket dort noch in
+  // ready/ oder in-progress/ (oder nicht in done/), ist es nicht abgearbeitet,
+  // egal was das Arbeitsverzeichnis sagt.
+  let filedNote = "";
+  if (src.base && mdName) {
+    const atHead = await d.locateMd(dir, src.base, mdName, "HEAD").catch(() => null);
+    if (atHead === null) {
+      filedNote = ` — ${NOT_VERIFIABLE_NOTE}`;
+    } else if (!onlyInDone(atHead)) {
+      const parked = await parkFailed(
+        d,
+        dir,
+        repo.name,
+        src.base,
+        mdName,
+        token,
+        branch,
+        mdRel ?? undefined,
+      );
+      return {
+        kind: "error",
+        message: `${NOT_FILED_MESSAGE}: ${placesText(mdName, atHead, "im Commit")}${stagesNote}${homeNote}${gateNote}${proofNote}${note}${parked}`,
+        md: runMd(),
+      };
+    }
   }
 
   return {
     kind: "success",
-    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${homeNote}${gateNote}${proofNote}${note}`,
+    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${homeNote}${gateNote}${proofNote}${note}${filedNote}`,
     md: runMd(),
   };
+}
+
+/** Liegt das Paket nur noch in done/ (bug-052)? */
+function onlyInDone(places: MdFolder[]): boolean {
+  return places.length === 1 && places[0] === "done";
+}
+
+/** "bug-1.md liegt im Commit in ready/, in-progress/" — für den Verlauf (bug-052). */
+function placesText(mdName: string, places: MdFolder[], where: string): string {
+  return places.length === 0
+    ? `${mdName} liegt ${where} in keinem Ordner, auch nicht in done/`
+    : `${mdName} liegt ${where} in ${places.map((p) => `${p}/`).join(", ")}`;
+}
+
+/**
+ * Das Paket in done/ ablegen, und zwar NUR dort (bug-052). Der Wurf nach
+ * done/ davor kann ins Leere gehen — die .md liegt dann wieder in ready/ (weil
+ * das Arbeitsverzeichnis während des Laufs zurückgesetzt wurde) oder an
+ * beiden Stellen. Was noch in ready/ oder in-progress/ liegt, wandert nach
+ * done/; ein Rest, der sich nicht bewegen lässt, und ein Paket, das nirgends
+ * liegt, heißen: nicht abgelegt. Kann es niemand sagen, entscheidet der Blick
+ * auf den Commit danach.
+ */
+async function fileDone(
+  d: ExecuteDeps,
+  dir: string,
+  base: string,
+  mdName: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  let places = await d.locateMd(dir, base, mdName).catch(() => null);
+  if (places === null) return { ok: true };
+  const target = `${doneDir(base)}/${mdName}`;
+  for (const folder of ["in-progress", "ready"] as const) {
+    if (!places.includes(folder)) continue;
+    await d.moveMd(dir, `${base}/${folder}/${mdName}`, target).catch(() => {});
+  }
+  places = await d.locateMd(dir, base, mdName).catch(() => null);
+  if (places === null || onlyInDone(places)) return { ok: true };
+  return { ok: false, reason: placesText(mdName, places, "nach dem Ablegen") };
 }
 
 /**
@@ -1592,18 +1709,24 @@ async function fileReleaseInfo(
   mdName: string,
   text: string,
   now: Date,
-): Promise<string | null> {
+): Promise<{ rel: string | null; existing: string | null }> {
   try {
     const ref = {
       repoName: repo.name,
       packageId: mdName.replace(/\.md$/i, ""),
       now,
     };
+    // bug-052: Gibt es zu diesem Paket schon eine Release-Info, hat ein
+    // früherer Lauf es bereits gemeldet. Die wird nicht stillschweigend
+    // überschrieben — sie bleibt, und der Verlauf nennt sie.
+    const files = await d.listReady(dir, RELEASE_INFO_DIR).catch(() => [] as string[]);
+    const earlier = existingReleaseInfo(files, ref);
+    if (earlier) return { rel: null, existing: `${RELEASE_INFO_DIR}/${earlier}` };
     const rel = releaseInfoPath(ref);
     await d.writeRepoFile(dir, rel, releaseInfoContent({ ...ref, text }));
-    return rel;
+    return { rel, existing: null };
   } catch {
-    return null;
+    return { rel: null, existing: null };
   }
 }
 

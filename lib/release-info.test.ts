@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   RELEASE_INFO_DIR,
   RELEASE_INFO_MARKER,
+  existingReleaseInfo,
   extractReleaseInfo,
   parseReleaseInfo,
   releaseInfoContent,
@@ -96,5 +97,36 @@ describe("releaseInfoContent / parseReleaseInfo", () => {
     expect(
       parseReleaseInfo("---\nrepo: appbaua\ndate: 2026-10-18\n---\nText"),
     ).toBeNull();
+  });
+});
+
+describe("existingReleaseInfo (bug-052)", () => {
+  it("findet eine Release-Info zum selben Paket, egal von welchem Tag", () => {
+    expect(
+      existingReleaseInfo(
+        ["2026-12-05-bug-014-foto.md", "2026-12-06-bug-015.md"],
+        { packageId: "bug-014-foto" },
+      ),
+    ).toBe("2026-12-05-bug-014-foto.md");
+  });
+
+  it("nimmt bei mehreren die neueste", () => {
+    expect(
+      existingReleaseInfo(["2026-12-05-bug-014.md", "2026-12-06-bug-014.md"], {
+        packageId: "bug-014",
+      }),
+    ).toBe("2026-12-06-bug-014.md");
+  });
+
+  it("verwechselt kein Paket, dessen Name nur genauso endet", () => {
+    expect(
+      existingReleaseInfo(["2026-12-05-xbug-014.md", "2026-12-05-bug-0140.md"], {
+        packageId: "bug-014",
+      }),
+    ).toBeNull();
+  });
+
+  it("null ohne passende Datei", () => {
+    expect(existingReleaseInfo([], { packageId: "bug-014" })).toBeNull();
   });
 });
