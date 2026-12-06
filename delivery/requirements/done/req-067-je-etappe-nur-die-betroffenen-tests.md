@@ -69,9 +69,9 @@ des Rechners).
       Suite für diese Etappe — im Zweifel wird mehr geprüft, nicht
       weniger.
 
-- [x] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
+- [ ] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
       abgearbeitet ist, dann liegt die Laufzeit unter **40 Minuten**
-      (heute: 1:15 bis 2:05).
+      (heute: 1:15 bis 2:05). — OFFEN, noch nicht gemessen (siehe unten)
 
 - [x] Gegeben ein Lauf nach dieser Änderung, wenn er endet, dann wurde
       KEIN Commit mit rotem Stand erzeugt — die Regel „committe keinen
@@ -107,3 +107,54 @@ lassen die Suite wie bisher erneut laufen und verlängern den Lauf.
 - Den Nachweis in dev (req-059) verändern.
 - Die Test-Policy der Ziel-Repos ändern: Jedes Requirement wird
   weiterhin mit Tests geliefert.
+
+---
+
+## Abnahme (06.12.2026, von Hand)
+
+Der Worker hat alles gebaut, der Lauf landete aber in `failed/`, weil
+der Nachweis in dev nicht möglich war:
+
+> **K1** (volle Suite genau einmal bei drei Kriterien): ungeprüft, weil
+> der dev-Worker ausgeschaltet ist (`enabled = f`) und seit dem 24.07.
+> keinen Lauf gemacht hat.
+
+Ein Requirement über das Verhalten des Workers lässt sich in dev nicht
+nachweisen, solange dort kein Worker läuft. Das ist eine Lücke im
+Nachweis-Verfahren (req-059), nicht am Code — siehe bug-054.
+
+### Nachgewiesen
+
+| Prüfung | Ergebnis |
+|---|---|
+| CI auf dev HEAD `c95d868` (Linux, volle Suite) | grün |
+| dev lieferte diesen Stand (`/api/version`) | bestätigt |
+| `claude-runner.test.ts`, `test-gate.test.ts`, `execute-step.test.ts` | 403 von 404 grün |
+| Im laufenden prod-Worker: `vitest related` | vorhanden |
+| Im laufenden prod-Worker: `formatDuration` | vorhanden |
+
+Der eine rote Test ist `hasTool` („a non-executable file does not
+count") — ein Windows-Artefakt ohne Execute-Bit, unabhängig von diesem
+Paket.
+
+Auf prod seit `76407be`.
+
+### Nicht nachgewiesen: die Laufzeit
+
+Das Kriterium „unter 40 Minuten" steht wieder offen. Es war abgehakt,
+ohne gemessen zu sein — der Worker hat das in seiner Umsetzungsnotiz
+selbst so festgehalten. Bis zum 06.12. 15:00 ist kein Mitdenka-Paket
+unter dieser Änderung durchgelaufen: Der einzige heutige bug-016-Lauf
+endete um 12:57 im Rate-Limit (`idle`), der letzte erfolgreiche Lauf
+war am 04.09.
+
+**Gemessen wird am nächsten Mitdenka-Paket.** Der Verlauf nennt jetzt
+die Dauer der vollen Suite getrennt von der Gesamtdauer, also ist es
+ablesbar. Hält die Grenze nicht, gehört das als eigener Befund
+festgehalten — nicht als stiller Haken.
+
+### Ein Nebenbefund des Workers
+
+Die volle Suite lief bisher **zweimal**: nach jedem Kriterium und
+zusätzlich im Test-Gate. Das stand nicht im Requirement und ist jetzt
+zusammengelegt.
