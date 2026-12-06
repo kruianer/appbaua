@@ -3010,6 +3010,28 @@ describe("executeStep — Test-Gate vor done/ (req-019)", () => {
     );
   });
 
+  // req-067: Die volle Suite läuft genau einmal je Paket — im Gate, nach dem
+  // Arbeitslauf. Der Arbeitslauf selbst prüft je Etappe nur das Betroffene.
+  it("req-067 AC1: Paket mit drei Kriterien -> die volle Suite läuft genau einmal", async () => {
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => green());
+    const prompts: string[] = [];
+    const runClaude = vi.fn(async (_dir: string, prompt: string) => {
+      prompts.push(prompt);
+      return { ok: true, summary: "3 Etappen fertig", report: "" };
+    });
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("success");
+    expect(runTestGate).toHaveBeenCalledTimes(1);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Prüfe NUR, was diese Etappe berührt");
+    expect(prompts[0]).toContain("NICHT nach jeder Etappe");
+  });
+
   it("req-052 (changes req-025): not-runnable gate -> NOT delivered, no repair, .md back to ready/", async () => {
     const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
     const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
