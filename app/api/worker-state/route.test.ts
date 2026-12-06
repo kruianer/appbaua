@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { GET, PUT } from "./route";
 import { createMemoryWorkerStore, getWorkerState, setWorkerStore } from "@/lib/worker-state";
+import {
+  MAX_BR_DAILY_RUNS,
+  MAX_BR_WEEKLY_RUNS,
+} from "@/lib/business-requirements-pace";
 
 // req-061: die Obergrenze wird über dieselbe Route gesetzt wie der Hauptschalter
 // — und darf ihn dabei nicht umlegen.
@@ -68,9 +72,9 @@ describe("PUT /api/worker-state — Tempo der Business Requirements", () => {
 
   it.each([
     [{ brWeeklyRuns: 0, brDailyRuns: 4 }],
-    [{ brWeeklyRuns: 51, brDailyRuns: 4 }],
+    [{ brWeeklyRuns: MAX_BR_WEEKLY_RUNS + 1, brDailyRuns: 4 }],
     [{ brWeeklyRuns: 20, brDailyRuns: 0 }],
-    [{ brWeeklyRuns: 20, brDailyRuns: 9 }],
+    [{ brWeeklyRuns: 20, brDailyRuns: MAX_BR_DAILY_RUNS + 1 }],
     [{ brWeeklyRuns: "", brDailyRuns: 4 }],
     [{ brWeeklyRuns: 20, brDailyRuns: "" }],
   ])("lehnt %j mit Hinweis ab, der bisherige Stand bleibt", async (body) => {

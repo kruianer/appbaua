@@ -13,14 +13,23 @@ export const DEFAULT_BR_WEEKLY_RUNS = 20;
 export const DEFAULT_BR_DAILY_RUNS = 4;
 
 /**
- * Die Grenzen bleiben zwingend (req-065): fünfzig Wochenläufe sind
- * fünfhundert Entwürfe — mehr, als ein Dokument enthält; acht Läufe am Tag
- * sind das, was im Zeitlimit eines Laufs überhaupt zu schaffen ist.
+ * Die Grenzen bleiben zwingend (req-065). Sie lagen zuerst bei 50 pro Woche
+ * und 8 pro Tag — gerechnet mit einem Lauf von bis zu vier Stunden, der ein
+ * Repo allein bearbeitet. Beides trifft nicht mehr zu: Seit req-061 laufen bis
+ * zu `max_parallel` Repos gleichzeitig, und ein BR-Lauf braucht in der Praxis
+ * 15 bis 20 Minuten, nicht Stunden (gemessen an Ischenka, 05.–06.12.). Damit
+ * passen deutlich mehr Läufe in einen Tag, als die alte Grenze zuließ.
+ *
+ * Verdreifacht also: 150 pro Woche, 24 pro Tag. 24 Läufe à 20 Minuten sind
+ * acht Stunden reine Laufzeit — bei mehreren Repos gleichzeitig machbar, und
+ * als Obergrenze gedacht, nicht als Empfehlung. Was der Rechner und das
+ * Abo-Limit wirklich hergeben, entscheidet der Betreiber mit dem eingestellten
+ * Wert; die Grenze soll nur Tippfehler und Unsinn abfangen.
  */
 export const MIN_BR_WEEKLY_RUNS = 1;
-export const MAX_BR_WEEKLY_RUNS = 50;
+export const MAX_BR_WEEKLY_RUNS = 150;
 export const MIN_BR_DAILY_RUNS = 1;
-export const MAX_BR_DAILY_RUNS = 8;
+export const MAX_BR_DAILY_RUNS = 24;
 
 export type BrPace = { weeklyRuns: number; dailyRuns: number };
 
