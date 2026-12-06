@@ -33,6 +33,13 @@ const RATE_LIMIT_PATTERNS = [
   // "failed" for every package in the queue, which is what req-029 exists to
   // prevent.
   /\bhit\b[^.\n]{0,40}\blimit\b/i,
+  // bug-049, second net: whatever the limit sentence says, it always ends by
+  // naming WHEN the account is usable again ("· resets 10:50pm (UTC)",
+  // "resets Monday", "resets at 2026-…", "resets 1753560000"). A real failure
+  // of a package never announces a reset time, so this catches a future
+  // rewording of the first half of the sentence — the half that has already
+  // changed twice (bug-011, bug-049).
+  /\bresets?\s+(?:at\s+|on\s+|in\s+)?(?:\d{1,2}(?::\d{2})?\s*[ap]m\b|\d{1,2}:\d{2}\b|\d{10,13}\b|\d{4}-\d{2}-\d{2}|(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|tomorrow\b)/i,
 ];
 
 /** Is this failure text a rate/usage limit? */

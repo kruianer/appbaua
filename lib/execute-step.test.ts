@@ -4,6 +4,9 @@ import {
   PREPARE_FAILED_MESSAGE,
   PUSH_FAILED_MESSAGE,
   STRANDED_MESSAGE,
+  NO_WORK_BRANCH_MESSAGE,
+  UNPUSHED_KEPT_MESSAGE,
+  WORK_STRANDED_MESSAGE,
   executeStep,
   type ExecuteDeps,
   type StepDecision,
@@ -21,7 +24,7 @@ import {
   SCREENSHOT_DIR,
   type ShotResult,
 } from "./doc-screenshots";
-import { NO_CHANGES_DETAIL } from "./workspace";
+import { NO_CHANGES_DETAIL, NoWorkBranchError } from "./workspace";
 import {
   GATE_GREEN_MESSAGE,
   GATE_RED_MESSAGE,
@@ -43,7 +46,7 @@ import type { NetworkAbortCounts } from "./network-abort-store";
 import type { IdeaMentions } from "./idea-reminder-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
-import { probeDev, type DevCommitState } from "./dev-proof";
+import { probeDev, OWN_STATE_NOT_DELIVERED_MESSAGE, type DevCommitState } from "./dev-proof";
 import {
   GIVE_UP_LIMIT_MESSAGE,
   GIVE_UP_NO_PROGRESS_MESSAGE,
@@ -303,6 +306,37 @@ describe("executeStep (req-006)", () => {
     expect(discardChanges).toHaveBeenCalled(); // half-done work dropped
     expect(d.pauseUntil).toBe(Date.UTC(2026, 6, 26, 21, 0, 0)); // resets-at honoured
     expect(d.message).toContain("Rate-Limit");
+  });
+
+  it("bug-049: the CLI's 'hit your 5-hour limit' -> rate-limited, nothing parked or committed", async () => {
+    // Wortgleich die Meldung, mit der Mitdenka am 05.12. 17 Pakete verlor.
+    const moveMd = vi.fn(async () => {});
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "" }));
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        runClaude: vi.fn(async () => ({
+          ok: false,
+          summary: "Claude-Lauf fehlgeschlagen: You've hit your 5-hour limit · resets 10:50pm (UTC)",
+          report: "",
+        })),
+        moveMd,
+        commitAndPush,
+        now: () => new Date(Date.UTC(2026, 11, 5, 21, 20, 0)),
+      }),
+    );
+    expect(d.kind).toBe("rate-limited");
+    if (d.kind !== "rate-limited") throw new Error("expected rate-limited");
+    expect(moveMd).not.toHaveBeenCalledWith(
+      "/work/appbaua",
+      "delivery/bugs/ready/bug-001.md",
+      "delivery/bugs/failed/bug-001.md",
+    );
+    expect(commitAndPush).not.toHaveBeenCalled();
+    expect(d.pauseUntil).toBe(Date.UTC(2026, 11, 5, 22, 50, 0));
   });
 
   it("bug-019: an expired-login claude failure -> auth-expired, .md stays in ready, no park", async () => {
@@ -5151,5 +5185,299 @@ describe("executeStep — Liegengebliebenes eines abgebrochenen Laufs (bug-047)"
       deps({ listReady: folders({ ready: ["bug-001.md"] }) }),
     );
     expect(d.kind !== "skip" && d.message).not.toContain("Liegengebliebenes");
+  });
+});
+
+// bug-050: Fehlt der Arbeits-Branch, beginnt der Schritt gar nicht — statt auf
+// den Default-Branch auszuweichen, dort zu committen und es beim nächsten
+// Reset zu verlieren. Und was ein früherer Lauf ungepusht liegen ließ, nennt
+// der Verlauf.
+describe("executeStep — kein Arbeits-Branch, ungepushte Commits (bug-050)", () => {
+  const noBranch = () =>
+    vi.fn(async () => {
+      throw new NoWorkBranchError("main");
+    });
+
+  it("Repro: ohne Arbeits-Branch kein Claude-Lauf, kein Commit — und der Verlauf sagt, was fehlt", async () => {
+    const runClaude = vi.fn(async () => ({ ok: true, summary: "done", report: "" }));
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf main gepusht" }));
+    const d = await executeStep(
+      repo,
+      security,
+      [],
+      deps({ prepareRepo: noBranch(), runClaude, commitAndPush }),
+    );
+
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message.startsWith(`${NO_WORK_BRANCH_MESSAGE} (appbaua)`)).toBe(true);
+    expect(d.message).toContain("Default-Branch `main`");
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(commitAndPush).not.toHaveBeenCalled();
+  });
+
+  it("einmal am Tag gesagt, nicht bei jedem Durchgang je Task-Typ", async () => {
+    const earlier: RunLogEntry = {
+      id: 1,
+      startedAt: new Date(2026, 6, 24, 9, 0, 0).toISOString(),
+      endedAt: new Date(2026, 6, 24, 9, 0, 1).toISOString(),
+      repo: "appbaua",
+      taskType: "Bug",
+      status: "error",
+      message: `${NO_WORK_BRANCH_MESSAGE} (appbaua): …`,
+    };
+    const d = await executeStep(repo, security, [earlier], deps({ prepareRepo: noBranch() }));
+    expect(d.kind).toBe("skip");
+  });
+
+  it("nachgeschobene Commits stehen beim Ergebnis des Schritts", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: folders({ ready: ["bug-001.md"] }),
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          rescued: [{ message: "3 ungepushte(r) Commit(s) eines früheren Laufs auf dev nachgeschoben", onServer: true }],
+        })),
+      }),
+    );
+    if (d.kind === "skip") throw new Error("skip");
+    expect(d.message).toContain("auf dev nachgeschoben");
+  });
+
+  it("hat der Schritt sonst nichts zu tun, bleibt nicht Angekommenes trotzdem sichtbar — als Fehler", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          rescued: [{ message: "2 ungepushte(r) Commit(s) eines früheren Laufs behalten, Push fehlgeschlagen: x", onServer: false }],
+        })),
+      }),
+    );
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message.startsWith(`${UNPUSHED_KEPT_MESSAGE} (appbaua)`)).toBe(true);
+  });
+
+  it("alles angekommen und nichts zu tun: der Schritt bleibt still", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        prepareRepo: vi.fn(async () => ({
+          ...PREPARED,
+          rescued: [{ message: "1 ungepushte(r) Commit(s) eines früheren Laufs auf dev nachgeschoben", onServer: true }],
+        })),
+      }),
+    );
+    expect(d.kind).toBe("skip");
+  });
+});
+
+// bug-051: Mitdenkas req-051 war fertig gebaut, aber auf einem Branch im
+// Worktree. dev bekam den Code nie, der Nachweis prüfte einen Stand ohne die
+// Arbeit — und das Paket landete in failed/, die .md danach in keinem Ordner.
+describe("executeStep — Arbeit neben dem Arbeits-Branch (bug-051)", () => {
+  const MD = "req-051.md";
+  const WORK_DONE = `Alles abgehakt.\nLAUFZEITVERHALTEN: ja\n\n${RELEASE_INFO_MARKER}\nDas Postfach räumt sich auf.`;
+
+  function runs(proofReport = "DEV-NACHWEIS: gelungen\nok") {
+    return vi
+      .fn(async (_dir: string, _prompt: string, _opts?: unknown) => ({
+        ok: true,
+        summary: "done",
+        report: WORK_DONE,
+      }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "done", report: WORK_DONE }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "geprüft", report: proofReport }));
+  }
+
+  it("Repro: die Branch-Stände werden VOR dem Lauf gemerkt und die Arbeit DANACH auf den Arbeits-Branch geholt — vor Prüfung und Push", async () => {
+    const runClaude = runs();
+    const tips = { dev: "282a765" };
+    const branchTips = vi.fn(async (_dir: string) => tips as Record<string, string> | null);
+    const bringWorkHome = vi.fn(async () => ({
+      notes: ["Arbeit von req-051-wip auf dev geholt"],
+      stranded: [] as string[],
+    }));
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => green());
+    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        branchTips,
+        bringWorkHome,
+        runTestGate,
+        commitAndPush,
+      }),
+    );
+    expect(d.kind).toBe("success");
+    expect(bringWorkHome).toHaveBeenCalledWith("/work/appbaua", "dev", tips, "tok");
+    expect(branchTips.mock.invocationCallOrder[0]).toBeLessThan(runClaude.mock.invocationCallOrder[0]);
+    expect(bringWorkHome.mock.invocationCallOrder[0]).toBeGreaterThan(runClaude.mock.invocationCallOrder[0]);
+    expect(bringWorkHome.mock.invocationCallOrder[0]).toBeLessThan(runTestGate.mock.invocationCallOrder[0]);
+    expect(bringWorkHome.mock.invocationCallOrder[0]).toBeLessThan(commitAndPush.mock.invocationCallOrder[0]);
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("Arbeit von req-051-wip auf dev geholt");
+  });
+
+  it("Repro: lässt sich die Arbeit nicht auf den Arbeits-Branch holen, gibt es keinen Nachweis gegen einen Stand ohne sie — der Verlauf nennt den Branch", async () => {
+    const runClaude = runs();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => green());
+    const probe = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        moveMd,
+        runTestGate,
+        probeDev: probe,
+        bringWorkHome: vi.fn(async () => ({
+          notes: ["Arbeit auf req-051-wip passt nicht konfliktfrei auf dev — der Branch req-051-wip ist auf dem Server gesichert"],
+          stranded: ["req-051-wip"],
+        })),
+      }),
+    );
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message.startsWith(`${WORK_STRANDED_MESSAGE}: req-051-wip`)).toBe(true);
+    expect(d.message).toContain("auf dem Server gesichert");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(runTestGate).not.toHaveBeenCalled();
+    expect(probe).not.toHaveBeenCalled();
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/ready/req-051.md",
+      "delivery/requirements/failed/req-051.md",
+    );
+  });
+
+  it("Repro: trägt der gepushte Branch die Arbeit nicht, prüft kein Nachweis-Lauf — es zählt wie ein nicht erreichbares dev, nicht wie misslungene Kriterien", async () => {
+    const runClaude = runs("DEV-NACHWEIS: misslungen\nder Code fehlt in 8d3da67");
+    const probe = vi.fn(async (_url: string | null) => ({ ok: true }) as const);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        probeDev: probe,
+        workDelivered: vi.fn(async () => ({
+          ok: false as const,
+          reason: "die Arbeitskopie steht auf req-051-wip, gepusht wird dev",
+        })),
+      }),
+    );
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
+    expect(d.message).toContain(OWN_STATE_NOT_DELIVERED_MESSAGE);
+    expect(d.message).toContain("req-051-wip");
+    expect(d.message).not.toContain("misslungen");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("ein ordentlicher Lauf auf dev bleibt still: kein Zusatz im Verlauf", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude: runs() }),
+    );
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).not.toContain("gearbeitet");
+    expect(d.message).not.toContain("geholt");
+  });
+
+  it("wiederkehrende Aufgaben ohne Arbeitspaket fassen Branches nicht an", async () => {
+    const bringWorkHome = vi.fn(async () => ({ notes: [] as string[], stranded: [] as string[] }));
+    const branchTips = vi.fn(async () => ({}) as Record<string, string> | null);
+    const security = defaultTaskTypes().find((t) => t.id === "security")!;
+    await executeStep(repo, security, [], deps({ bringWorkHome, branchTips }));
+    expect(bringWorkHome).not.toHaveBeenCalled();
+    expect(branchTips).not.toHaveBeenCalled();
+  });
+});
+
+// bug-051: "Error: ENOENT … rename …/in-progress/req-051 -> …/failed/req-051"
+// — und die .md lag danach in keinem Ordner. Beim Parken darf sie nie
+// verschwinden.
+describe("executeStep — Parken nach failed/ verliert die .md nicht (bug-051)", () => {
+  const MD = "req-051.md";
+  const WORK_DONE = `Alles abgehakt.\nLAUFZEITVERHALTEN: ja\n\n${RELEASE_INFO_MARKER}\nx`;
+  const IN_PROGRESS = `delivery/requirements/in-progress/${MD}`;
+  const READY = `delivery/requirements/ready/${MD}`;
+  const FAILED = `delivery/requirements/failed/${MD}`;
+
+  /** Ein Repo, in dem die .md nach dem Verwerfen an `after` liegt (oder nirgends). */
+  function repoWhere(after: string | null) {
+    // Liegt in ready/; der Schritt übernimmt sie nach in-progress/.
+    const files = new Map<string, string>([[READY, "# req-051\n"]]);
+    const readRepoFile = vi.fn(async (_dir: string, rel: string) => {
+      if (rel === "delivery/devops.md") return DEVOPS_MD;
+      return files.get(rel) ?? null;
+    });
+    const discardChanges = vi.fn(async (_dir: string) => {
+      const content = files.get(IN_PROGRESS);
+      files.delete(IN_PROGRESS);
+      if (after && content) files.set(after, content);
+    });
+    const moveMd = vi.fn(async (_dir: string, from: string, to: string) => {
+      const content = files.get(from);
+      if (content === undefined) throw new Error(`ENOENT: no such file or directory, rename '${from}' -> '${to}'`);
+      files.delete(from);
+      files.set(to, content);
+    });
+    const writeRepoFile = vi.fn(async (_dir: string, rel: string, content: string) => {
+      files.set(rel, content);
+    });
+    return { files, readRepoFile, discardChanges, moveMd, writeRepoFile };
+  }
+
+  const failingProof = () =>
+    vi
+      .fn(async (_dir: string, _prompt: string, _opts?: unknown) => ({ ok: true, summary: "done", report: WORK_DONE }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "done", report: WORK_DONE }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "geprüft", report: "DEV-NACHWEIS: misslungen\nnein" }));
+
+  it("Repro: liegt die .md nach dem Verwerfen nicht mehr in in-progress/, sondern in ready/, wird sie von dort nach failed/ gelegt", async () => {
+    const r = repoWhere(READY);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude: failingProof(), ...r }),
+    );
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(r.files.get(FAILED), d.message).toBe("# req-051\n");
+    expect(d.message).toContain("nach failed/ verschoben");
+  });
+
+  it("Repro: ist die .md nach dem Verwerfen nirgends mehr, wird sie aus dem vorher gelesenen Inhalt in failed/ angelegt", async () => {
+    const r = repoWhere(null);
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude: failingProof(), ...r }),
+    );
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(r.files.get(FAILED), d.message).toBe("# req-051\n");
+    expect(d.message).toContain("nach failed/ verschoben");
+    expect(d.message).not.toContain("ENOENT");
   });
 });

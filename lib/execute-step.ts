@@ -31,10 +31,17 @@ import {
   moveMd,
   prepareRepoOnConvention,
   describeDiscarded,
+  NoWorkBranchError,
+  type Rescued,
+  type BranchTips,
+  type WorkHome,
   strandedOnDefaultBranch,
   readRepoFile,
   repoPathExists,
   writeRepoFile,
+  branchTips,
+  bringWorkHome,
+  workDelivered,
 } from "./workspace";
 import {
   NO_IDEA_MESSAGE,
@@ -84,6 +91,7 @@ import {
   type DevCommitState,
   type ProbeResult,
   DEV_UNREACHABLE_MESSAGE,
+  OWN_STATE_NOT_DELIVERED_MESSAGE,
   NO_DEV_URL_REASON,
   awaitDevCommit,
   devProofText,
@@ -262,6 +270,38 @@ export type StepDecision =
 /** What the Verlauf leads with when a repo could not be made ready (req-020). */
 export const PREPARE_FAILED_MESSAGE = "Repo vorbereiten fehlgeschlagen";
 
+/**
+ * What the Verlauf leads with when a repo has no branch the worker may work on
+ * (bug-050). Said once a day per repo — not once per task type and pass.
+ */
+export const NO_WORK_BRANCH_MESSAGE = "Kein Arbeits-Branch";
+
+/** Did the Verlauf already say today, for any task type, that this repo lacks a work branch? */
+function noWorkBranchReportedToday(
+  entries: RunLogEntry[],
+  repoName: string,
+  now: Date,
+): boolean {
+  return entries.some((e) => {
+    if (e.repo !== repoName || !e.message.startsWith(NO_WORK_BRANCH_MESSAGE)) return false;
+    const t = new Date(e.startedAt);
+    return (
+      t.getFullYear() === now.getFullYear() &&
+      t.getMonth() === now.getMonth() &&
+      t.getDate() === now.getDate()
+    );
+  });
+}
+
+/** What the Verlauf leads with when a quiet step found unpushed commits it could not deliver (bug-050). */
+export const UNPUSHED_KEPT_MESSAGE = "Ungepushte Commits";
+
+/**
+ * What the Verlauf leads with when the run's work lies on a branch of its own
+ * and does not fit onto the working branch (bug-051).
+ */
+export const WORK_STRANDED_MESSAGE = "Arbeit liegt neben dem Arbeits-Branch";
+
 /** What the Verlauf leads with when the work never left the container (req-020). */
 export const PUSH_FAILED_MESSAGE = "Push fehlgeschlagen";
 
@@ -312,6 +352,17 @@ export type ExecuteDeps = {
   pushStages: typeof pushStages;
   /** Which commit a filed report describes (req-010). */
   headCommit: typeof headCommit;
+  /** Die lokalen Branch-Stände vor dem Claude-Lauf (bug-051). */
+  branchTips: (dir: string) => ReturnType<typeof branchTips>;
+  /** Arbeit, die neben dem Arbeits-Branch gelandet ist, dorthin holen (bug-051). */
+  bringWorkHome: (
+    dir: string,
+    branch: string,
+    before: BranchTips | null,
+    token: string,
+  ) => Promise<WorkHome>;
+  /** Liegt der fertige Stand auf dem Server-Branch, den dev ausliefert (bug-051)? */
+  workDelivered: (dir: string, branch: string) => ReturnType<typeof workDelivered>;
   /** Write the report file into the repo working copy (req-010). */
   writeRepoFile: typeof writeRepoFile;
   /** Read the repo's doc-site spec (req-016). */
@@ -445,6 +496,9 @@ const defaultDeps = (): ExecuteDeps => ({
   discardChanges,
   pushStages,
   headCommit,
+  branchTips: (dir) => branchTips(dir),
+  bringWorkHome: (dir, branch, before, token) => bringWorkHome(dir, branch, before, token),
+  workDelivered: (dir, branch) => workDelivered(dir, branch),
   writeRepoFile,
   readRepoFile,
   repoPathExists,
@@ -479,12 +533,31 @@ export async function executeStep(
   // ließ, wird vor diesem Lauf verworfen — und der Verlauf nennt es, egal, wie
   // dieser Lauf ausgeht.
   const leftovers: string[] = [];
-  const ran = await runStep(repo, taskType, recentLog, deps, trail, leftovers);
-  const note = describeDiscarded(leftovers);
-  const decision =
-    ran.kind === "skip" || !note
-      ? ran
-      : { ...ran, message: `${ran.message} — ${note}` };
+  // bug-050: was ein früherer Lauf committet, aber nie auf den Server gebracht
+  // hat, wird vor diesem Lauf nachgeschoben oder gesichert — auch das nennt der
+  // Verlauf.
+  const rescued: Rescued[] = [];
+  const ran = await runStep(repo, taskType, recentLog, deps, trail, leftovers, rescued);
+  const note = [describeDiscarded(leftovers), ...rescued.map((r) => r.message)]
+    .filter(Boolean)
+    .join(" — ");
+  // Ein Schritt, der sonst nichts zu tun hatte, bleibt still — es sei denn,
+  // Gerettetes liegt noch nicht auf dem Arbeits-Branch des Servers: das muss
+  // der Betreiber sehen. Als Fehler, nicht als Erfolg, damit ein Tages-Task
+  // dadurch nicht als "heute gelaufen" gilt.
+  const stranded = rescued.filter((r) => !r.onServer);
+  const decision: StepDecision =
+    ran.kind === "skip"
+      ? stranded.length > 0
+        ? {
+            kind: "error",
+            message: `${UNPUSHED_KEPT_MESSAGE} (${repo.name}): ${stranded.map((r) => r.message).join(" — ")}`,
+            md: RECURRING_MD,
+          }
+        : ran
+      : note
+        ? { ...ran, message: `${ran.message} — ${note}` }
+        : ran;
   const seen = trail.lines();
   if (decision.kind === "skip" || seen.length === 0) return decision;
   return { ...decision, diagnostics: seen };
@@ -497,6 +570,7 @@ async function runStep(
   deps: Partial<ExecuteDeps>,
   trail: SystemLookTrail,
   leftovers: string[] = [],
+  rescued: Rescued[] = [],
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
@@ -544,7 +618,20 @@ async function runStep(
     dir = prepared.dir;
     branch = prepared.branch;
     leftovers.push(...(prepared.discarded ?? []));
+    rescued.push(...(prepared.rescued ?? []));
   } catch (err) {
+    if (err instanceof NoWorkBranchError) {
+      // Nicht anfangen, statt auf dem Default-Branch zu arbeiten (bug-050) —
+      // und das einmal am Tag sagen, nicht bei jedem Durchgang je Task-Typ.
+      if (noWorkBranchReportedToday(recentLog, repo.name, d.now())) {
+        return { kind: "skip" };
+      }
+      return {
+        kind: "error",
+        message: `${NO_WORK_BRANCH_MESSAGE} (${repo.name}): ${err.message}`,
+        md: runMd(),
+      };
+    }
     return {
       kind: "error",
       message: `${PREPARE_FAILED_MESSAGE} (${repo.name}): ${String(err)}`,
@@ -769,7 +856,24 @@ async function runStep(
     return runBusinessRequirements({ d, dir, branch, token, claude });
   }
 
+  // bug-051: Was der Lauf committet, zählt nur auf dem Arbeits-Branch — der
+  // allein wird gepusht und in dev ausgeliefert. Die Branch-Stände von vorher
+  // zeigen danach, ob er (etwa in einem Worktree) daneben gearbeitet hat.
+  const workItem = src.kind === "file" && Boolean(src.base && mdName);
+  const tipsBefore = workItem ? await d.branchTips(dir).catch(() => null) : null;
+
   const outcome = await claude(prompt);
+
+  let home: WorkHome = { notes: [], stranded: [] };
+  if (workItem) {
+    home = await d
+      .bringWorkHome(dir, branch, tipsBefore, token)
+      .catch((err: unknown): WorkHome => ({
+        notes: [`Arbeit des Laufs nicht prüfbar: ${String(err)}`],
+        stranded: [],
+      }));
+  }
+  const homeNote = home.notes.length ? ` — ${home.notes.join("; ")}` : "";
 
   if (!outcome.ok) {
     // An expired login is NOT a failure either (bug-019): every run after the
@@ -861,7 +965,7 @@ async function runStep(
         : "";
     return {
       kind: "error",
-      message: `${PHASE_CLAUDE}: ${outcome.summary}${keptErr}${parked}`,
+      message: `${PHASE_CLAUDE}: ${outcome.summary}${homeNote}${keptErr}${parked}`,
       md: runMd(),
     };
   }
@@ -1058,6 +1162,19 @@ async function runStep(
   // five (req-053, was one until then). What is still red afterwards is
   // NOT finished: its .md is parked under failed/ (same mechanics as a failed
   // Claude run, bug-002) and the Verlauf carries the cause.
+  // bug-051: Arbeit, die sich nicht auf den Arbeits-Branch holen ließ, kann
+  // weder geprüft noch ausgeliefert werden. Kein inhaltliches Scheitern —
+  // die Arbeit ist gesichert und der Verlauf nennt, wo sie liegt —, aber
+  // fertig ist das Paket so nicht.
+  if (src.kind === "file" && src.base && mdName && home.stranded.length > 0) {
+    const parked = await parkFailed(d, dir, repo.name, src.base, mdName, token, branch);
+    return {
+      kind: "error",
+      message: `${WORK_STRANDED_MESSAGE}: ${home.stranded.join(", ")}${homeNote}${parked}`,
+      md: runMd(),
+    };
+  }
+
   let gateNote = "";
   if (src.kind === "file" && src.base && mdRel && mdName) {
     const stack = await d.readRepoFile(dir, STACK_FILE).catch(() => null);
@@ -1146,12 +1263,22 @@ async function runStep(
     }
     const devops = await d.readRepoFile(dir, DEVOPS_FILE).catch(() => null);
     const devUrl = devUrlFrom(devops);
-    const probe = await d
-      .probeDev(devUrl)
-      .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
+    // bug-051: erst sicher sein, dass der gepushte Branch die Arbeit trägt —
+    // sonst prüft dev einen Stand ohne sie, und das Paket scheitert an etwas,
+    // das mit seinen Kriterien nichts zu tun hat.
+    const delivered = await d
+      .workDelivered(dir, branch)
+      .catch(() => ({ ok: true }) as const);
+    const probe: ProbeResult = !delivered.ok
+      ? { ok: false, reason: "" }
+      : await d
+          .probeDev(devUrl)
+          .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
     let proofText: string;
     let proven = false;
-    if (!probe.ok || !devUrl) {
+    if (!delivered.ok) {
+      proofText = `${DEV_UNREACHABLE_MESSAGE}: ${OWN_STATE_NOT_DELIVERED_MESSAGE} — ${delivered.reason}`;
+    } else if (!probe.ok || !devUrl) {
       proofText = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
     } else {
       const commit = await d.headCommit(dir).catch(() => null);
@@ -1189,7 +1316,7 @@ async function runStep(
       );
       return {
         kind: "error",
-        message: `${proofText}${gateNote}${parked}`,
+        message: `${proofText}${homeNote}${gateNote}${parked}`,
         md: runMd(),
       };
     }
@@ -1275,7 +1402,7 @@ async function runStep(
 
   return {
     kind: "success",
-    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${gateNote}${proofNote}${note}`,
+    message: `${outcome.summary} — ${pushed.detail}${stagesNote}${homeNote}${gateNote}${proofNote}${note}`,
     md: runMd(),
   };
 }
@@ -1350,8 +1477,38 @@ async function parkFailed(
     )
     .catch(() => {});
   try {
+    // bug-051: Die .md darf beim Parken nicht verschwinden. Ihr Inhalt wird
+    // VOR dem Verwerfen gelesen, und gesucht wird sie überall, wo sie nach
+    // einem Lauf liegen kann — bei Mitdenka lag sie nach dem Verwerfen nicht
+    // mehr dort, wo `from` sie erwartete, und der rename riss sie ins Nichts.
+    const places = [
+      from,
+      `${inProgressDir(base)}/${mdName}`,
+      `${readyDir(base)}/${mdName}`,
+    ].filter((p, i, all) => all.indexOf(p) === i);
+    let content: string | null = null;
+    for (const p of places) {
+      content = await d.readRepoFile(dir, p).catch(() => null);
+      if (content !== null) break;
+    }
     await d.discardChanges(dir);
-    await d.moveMd(dir, from, `${failedDir(base)}/${mdName}`);
+    const target = `${failedDir(base)}/${mdName}`;
+    let moved = false;
+    for (const p of places) {
+      if ((await d.readRepoFile(dir, p).catch(() => null)) === null) continue;
+      await d.moveMd(dir, p, target);
+      moved = true;
+      break;
+    }
+    if (!moved) {
+      if (content === null) {
+        // Nirgends zu finden und nichts gelesen: der alte Weg, damit der
+        // Fehler wenigstens im Verlauf steht.
+        await d.moveMd(dir, from, target);
+      } else {
+        await d.writeRepoFile(dir, target, content);
+      }
+    }
     const push = await d.commitAndPush(
       dir,
       `worker: ${mdName} fehlgeschlagen`,

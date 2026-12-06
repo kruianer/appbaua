@@ -93,12 +93,21 @@ export function businessRequirementsSummary(
   results: Result[],
   openAfter: number,
   total: number,
+  /**
+   * Did the drafts reach the server? Only then do they wait for approval —
+   * what is not on the server does not exist for the operator (bug-050).
+   */
+  onServer = true,
 ): string {
   const drafted = results.filter((r) => r.kind === "drafted");
   const files = drafted.flatMap((r) => (r.kind === "drafted" ? r.files : []));
   const parts = [
     `${files.length} ${files.length === 1 ? "Entwurf" : "Entwürfe"} aus ${drafted.length} Business Requirements` +
-      (files.length ? ` (${files.join(", ")}) — warten in ${DRAFT_REQUIREMENTS_DIR}/ auf Freigabe` : ""),
+      (files.length
+        ? onServer
+          ? ` (${files.join(", ")}) — warten in ${DRAFT_REQUIREMENTS_DIR}/ auf Freigabe`
+          : ` (${files.join(", ")}) — NICHT auf dem Server, nur lokal committet; sie gehen mit dem nächsten Push mit`
+        : ""),
   ];
   for (const r of drafted) {
     if (r.kind === "drafted" && r.againstVision) {
@@ -141,7 +150,13 @@ export async function runBusinessRequirements(
   const keep = async (): Promise<string> => {
     await d.discardChanges(dir).catch(() => {});
     const res = await d.pushStages(dir, branch, token).catch(() => ({ pushed: 0, detail: "" }));
-    const summary = businessRequirementsSummary(results, openAfter(), all.length);
+    const committed = results.some((r) => r.kind !== "no-result");
+    const summary = businessRequirementsSummary(
+      results,
+      openAfter(),
+      all.length,
+      !committed || res.pushed > 0,
+    );
     return ` — ${summary}${res.detail ? ` — ${res.detail}` : ""}`;
   };
 
@@ -238,19 +253,22 @@ export async function runBusinessRequirements(
   }
   await d.setCurrentMd(null).catch(() => {});
 
-  const message = businessRequirementsSummary(results, openAfter(), all.length);
   const pushed = await d.pushStages(dir, branch, token).catch((err: unknown) => ({
     pushed: 0,
     detail: `Push fehlgeschlagen: ${String(err)}`,
   }));
   const committed = results.some((r) => r.kind !== "no-result");
   if (committed && pushed.pushed === 0) {
+    // Kein Erfolg mit Entwurfsliste (bug-050): Was nicht auf dem Server liegt,
+    // ist nicht entstanden. Die Commits bleiben lokal stehen; der nächste Lauf
+    // schiebt sie nach, statt sie wegzusetzen.
     return {
       kind: "error",
-      message: `Push fehlgeschlagen: ${pushed.detail || "nichts gepusht"} — ${message}`,
+      message: `Push fehlgeschlagen: ${pushed.detail || "nichts gepusht"} — ${businessRequirementsSummary(results, openAfter(), all.length, false)}`,
       md: RECURRING_MD,
     };
   }
+  const message = businessRequirementsSummary(results, openAfter(), all.length);
   return {
     kind: "success",
     message: pushed.detail ? `${message} — ${pushed.detail}` : message,

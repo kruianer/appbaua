@@ -208,6 +208,9 @@ export function fileTaskPrompt(mdRelPath: string): string {
     `Lässt du ein Kriterium offen (z.B. weil die Zeit nicht reicht), lass den`,
     `Marker ganz weg.`,
     ``,
+    `Arbeite und committe auf dem Branch, der hier ausgecheckt ist — lege`,
+    `keinen eigenen Branch und keinen Worktree an: Nur dieser Branch wird`,
+    `geprüft, gepusht und in dev ausgeliefert.`,
     `PUSHE NICHT — das übernimmt der Worker.`,
     `Arbeite vollständig autonom; frage nichts.`,
   ].join("\n");

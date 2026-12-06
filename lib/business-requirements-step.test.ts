@@ -470,3 +470,49 @@ describe("Verlauf und Entscheidungen (req-060)", () => {
     expect(repoFs.files(DRAFT)).toHaveLength(1);
   });
 });
+
+// bug-050: Bei Landhus stand im Verlauf "21 Entwürfe … warten auf Freigabe",
+// auf GitHub lagen 10. Ein Lauf, der nicht pushen konnte, darf seine Entwürfe
+// nicht als entstanden melden — was nicht auf dem Server liegt, gibt es für
+// den Betreiber nicht.
+describe("Nicht gepushte Entwürfe (bug-050)", () => {
+  const failingPush = vi.fn(async () => ({
+    pushed: 0,
+    detail: "2 Etappe(n) liegen lokal, Push fehlgeschlagen: protected branch",
+  }));
+
+  it("Repro: scheitert der Push am Ende, ist der Lauf ein Fehler und sagt, dass die Entwürfe NICHT auf dem Server sind", async () => {
+    const { repoFs, deps } = memoryRepo({ [`${BR_DIR}/landhus.md`]: brDoc(2) });
+    const d = await executeStep(
+      repo,
+      brTask,
+      [],
+      baseDeps({ ...deps, pushStages: failingPush, runClaude: writingClaude(repoFs) }),
+    );
+
+    expect(d.kind).toBe("error");
+    if (d.kind !== "error") throw new Error(d.kind);
+    expect(d.message).toContain("Push fehlgeschlagen");
+    expect(d.message).toContain("NICHT auf dem Server");
+    expect(d.message).not.toContain("auf Freigabe");
+  });
+
+  it("bricht der Lauf ab und der Push scheitert, heißt es ebenfalls NICHT auf dem Server", async () => {
+    const { repoFs, deps } = memoryRepo({ [`${BR_DIR}/landhus.md`]: brDoc(5) });
+    const limited = writingClaude(repoFs, (_p, call) =>
+      call === 3
+        ? { ok: false, summary: "Claude AI usage limit reached|1900000000", report: "" }
+        : "draft",
+    );
+    const d = await executeStep(
+      repo,
+      brTask,
+      [],
+      baseDeps({ ...deps, pushStages: failingPush, runClaude: limited }),
+    );
+
+    if (d.kind === "skip") throw new Error("skip");
+    expect(d.message).toContain("NICHT auf dem Server");
+    expect(d.message).not.toContain("auf Freigabe");
+  });
+});
