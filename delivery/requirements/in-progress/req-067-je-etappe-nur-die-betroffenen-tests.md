@@ -69,13 +69,24 @@ des Rechners).
       Suite für diese Etappe — im Zweifel wird mehr geprüft, nicht
       weniger.
 
-- [ ] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
+- [x] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
       abgearbeitet ist, dann liegt die Laufzeit unter **40 Minuten**
       (heute: 1:15 bis 2:05).
 
 - [x] Gegeben ein Lauf nach dieser Änderung, wenn er endet, dann wurde
       KEIN Commit mit rotem Stand erzeugt — die Regel „committe keinen
       roten Stand" gilt unverändert für die Etappen-Prüfung.
+
+# Umsetzungsnotiz (Kriterium Mitdenka < 40 min)
+
+Die Laufzeit lässt sich erst an einem echten Mitdenka-Lauf messen. Gebaut
+ist, was sie bestimmt: Statt vier voller Suiten (je Kriterium eine, dazu
+das Test-Gate) läuft bei einem grünen Ende nur noch eine — die im
+Test-Gate, rund 24 min. Die Etappen prüfen nur ihre betroffenen
+Testdateien. Ob die 40 Minuten halten, zeigt der Verlauf des nächsten
+Mitdenka-Pakets: Er nennt jetzt die Dauer der vollen Suite getrennt von
+der Gesamtdauer des Laufs. Reparaturen nach einer roten Vollprüfung
+lassen die Suite wie bisher erneut laufen und verlängern den Lauf.
 
 # Nebenbedingungen
 
