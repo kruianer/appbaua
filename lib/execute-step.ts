@@ -102,6 +102,8 @@ import {
   proofCounts,
 } from "./dev-proof";
 import {
+  RELEASE_INFO_DIR,
+  existingReleaseInfos,
   extractReleaseInfo,
   releaseInfoContent,
   releaseInfoPath,
@@ -312,6 +314,12 @@ export const PUSH_FAILED_MESSAGE = "Push fehlgeschlagen";
  */
 export const PHASE_CLAUDE = "Claude-Lauf";
 export const PHASE_FILE_MOVE = "Datei verschieben";
+
+/**
+ * bug-052: Zu einem Paket gibt es schon eine Release-Info — ein früherer Lauf
+ * hat es bereits als fertig gemeldet. Steht im Verlauf, die alte Datei bleibt.
+ */
+export const RELEASE_INFO_EXISTS_MESSAGE = "Warnung: Release-Info gab es schon";
 
 /**
  * What the Verlauf leads with when a package waits in ready/ on the repo's
@@ -1330,10 +1338,25 @@ async function runStep(
   // below: a release info that cannot be written must not turn an otherwise
   // finished package into a failed one.
   let releaseInfoRel: string | null = null;
+  let releaseInfoWarning = "";
   if (src.kind === "file" && mdName) {
     const text = extractReleaseInfo(outcome.report);
     if (text) {
-      releaseInfoRel = await fileReleaseInfo(d, dir, repo, mdName, text, d.now());
+      // bug-052: Gibt es zu diesem Paket schon eine Release-Info, hat ein
+      // früherer Lauf es bereits als fertig gemeldet — und es lag trotzdem
+      // wieder in ready/. Das ist ein Warnsignal: nicht überschreiben, sondern
+      // im Verlauf sagen.
+      const earlier = existingReleaseInfos(
+        mdName.replace(/\.md$/i, ""),
+        await d.listReady(dir, RELEASE_INFO_DIR).catch(() => [] as string[]),
+      );
+      if (earlier.length > 0) {
+        releaseInfoWarning =
+          ` — ${RELEASE_INFO_EXISTS_MESSAGE}: ${earlier.map((f) => `${RELEASE_INFO_DIR}/${f}`).join(", ")}` +
+          ` — ein früherer Lauf hat ${mdName} schon gemeldet; nicht überschrieben`;
+      } else {
+        releaseInfoRel = await fileReleaseInfo(d, dir, repo, mdName, text, d.now());
+      }
     }
   }
 
@@ -1348,10 +1371,30 @@ async function runStep(
     // statt stillschweigend (bug-023 in CellarVoice: dreimal "erfolgreich" am
     // selben Bug, weil das eigentliche Problem eine Ebene tiefer lag — siehe
     // den Push weiter unten).
-    try {
-      await d.moveMd(dir, mdRel, `${doneDir(src.base)}/${mdName}`);
-    } catch {
-      /* schon verschoben oder nicht mehr da — beides kein Grund anzuhalten */
+    //
+    // bug-052: Bei Mitdenka lag die .md nach drei "erfolgreichen" Läufen immer
+    // noch in ready/ — der rename warf, der catch schwieg, und der nächste
+    // Durchgang fing von vorn an. Jetzt wird die .md überall gesucht, wo sie
+    // nach einem Lauf liegen kann, und danach nachgesehen: Liegt sie noch in
+    // ready/ oder in-progress/, oder fehlt sie in done/, ist das Paket NICHT
+    // abgelegt — und was nicht abgelegt ist, ist nicht abgearbeitet.
+    const missed = await fileDone(d, dir, src.base, mdRel, mdName);
+    if (missed) {
+      const parked = await parkFailed(
+        d,
+        dir,
+        repo.name,
+        src.base,
+        mdName,
+        token,
+        branch,
+        mdRel,
+      );
+      return {
+        kind: "error",
+        message: `${PHASE_FILE_MOVE}: ${missed}${homeNote}${gateNote}${proofNote}${parked}`,
+        md: runMd(),
+      };
     }
     await d
       .setNetworkAbortCounts(
@@ -1379,7 +1422,8 @@ async function runStep(
   // remains findable from the Verlauf (req-010).
   const note =
     (reportRel ? ` (Bericht: ${reportRel})` : "") +
-    (releaseInfoRel ? ` (Release-Info: ${releaseInfoRel})` : "");
+    (releaseInfoRel ? ` (Release-Info: ${releaseInfoRel})` : "") +
+    releaseInfoWarning;
   // A push that did not happen is a failed step (req-020). The .md is NOT
   // parked under failed/: the work itself was fine and nothing was committed,
   // so the next prepareRepo puts it back into ready/ and the next pass retries
@@ -1398,6 +1442,12 @@ async function runStep(
       .pushStages(dir, branch, token)
       .catch(() => ({ pushed: 0, detail: "" }));
     if (stages.pushed > 0) stagesNote = ` — ${stages.detail}`;
+    // bug-052: Liegen Claudes Commits — samt der Ablage nach done/ — nur
+    // lokal, weil ihr Push scheiterte, ist auf dem Server nichts abgelegt.
+    // Das ist kein Erfolg: der nächste Durchgang fände das Paket in ready/.
+    else if (stages.detail) {
+      return pushError({ pushed: false, detail: stages.detail }, `${gateNote}${note}`);
+    }
   }
 
   return {
@@ -1605,6 +1655,61 @@ async function fileReleaseInfo(
   } catch {
     return null;
   }
+}
+
+/**
+ * Lege die .md eines erfolgreichen Laufs nach done/ (bug-052) und sieh nach,
+ * ob sie dort angekommen ist. Gibt null zurück, wenn ja — sonst, warum nicht.
+ *
+ * Gesucht wird überall, wo sie nach einem Lauf liegen kann: in-progress/ (der
+ * Normalfall), ready/ (wenn der Lauf den Claim in der Arbeitskopie wieder
+ * rückgängig gemacht hat) — und schon in done/, wenn Claude sie dorthin
+ * verschoben und committet hat. Liegt sie danach noch in ready/ oder
+ * in-progress/, oder ist sie — ohne dass ein Verschieben gelang — in done/
+ * nicht zu finden, ist sie NICHT abgelegt.
+ */
+async function fileDone(
+  d: ExecuteDeps,
+  dir: string,
+  base: string,
+  mdRel: string,
+  mdName: string,
+): Promise<string | null> {
+  const target = `${doneDir(base)}/${mdName}`;
+  let lastErr: unknown = null;
+  // Ein gelungener rename legt die Datei sicher in done/ ab — nachsehen muss
+  // man dort nur, wenn keiner gelang.
+  let moved = false;
+  try {
+    await d.moveMd(dir, mdRel, target);
+    moved = true;
+  } catch (err) {
+    lastErr = err;
+  }
+  const places = [mdRel, `${inProgressDir(base)}/${mdName}`, `${readyDir(base)}/${mdName}`].filter(
+    (p, i, all) => all.indexOf(p) === i,
+  );
+  const liesAt = async (p: string) =>
+    (await d.readRepoFile(dir, p).catch(() => null)) !== null;
+  for (const p of places) {
+    if (!(await liesAt(p))) continue;
+    try {
+      await d.moveMd(dir, p, target);
+      moved = true;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  const why = lastErr ? ` (${String(lastErr)})` : "";
+  for (const p of places) {
+    if (await liesAt(p)) {
+      return `${mdName} liegt nach dem Lauf noch in ${p.slice(0, p.lastIndexOf("/"))}/ und konnte nicht nach done/ verschoben werden${why}`;
+    }
+  }
+  if (!moved && !(await d.repoPathExists(dir, target).catch(() => false))) {
+    return `${mdName} ist nach dem Lauf nicht in done/ angekommen${why}`;
+  }
+  return null;
 }
 
 /**

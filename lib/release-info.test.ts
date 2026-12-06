@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   RELEASE_INFO_DIR,
   RELEASE_INFO_MARKER,
+  existingReleaseInfos,
   extractReleaseInfo,
   parseReleaseInfo,
   releaseInfoContent,
@@ -96,5 +97,26 @@ describe("releaseInfoContent / parseReleaseInfo", () => {
     expect(
       parseReleaseInfo("---\nrepo: appbaua\ndate: 2026-10-18\n---\nText"),
     ).toBeNull();
+  });
+});
+
+describe("existingReleaseInfos (bug-052)", () => {
+  it("findet Release-Infos zum selben Paket, egal von welchem Tag", () => {
+    expect(
+      existingReleaseInfos("bug-014-profil-foto-knoepfe", [
+        "2026-12-06-bug-014-profil-foto-knoepfe.md",
+        "2026-12-05-bug-014-profil-foto-knoepfe.md",
+        "2026-12-06-bug-0140-anderes.md",
+        "2026-12-06-req-014-profil-foto-knoepfe.md",
+        "README.md",
+      ]),
+    ).toEqual([
+      "2026-12-05-bug-014-profil-foto-knoepfe.md",
+      "2026-12-06-bug-014-profil-foto-knoepfe.md",
+    ]);
+  });
+
+  it("findet nichts in einem leeren Ordner", () => {
+    expect(existingReleaseInfos("bug-014", [])).toEqual([]);
   });
 });
