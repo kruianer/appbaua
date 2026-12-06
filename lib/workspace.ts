@@ -1143,6 +1143,11 @@ export async function pushStages(
       detail: `${count} Etappe(n) liegen lokal, Push fehlgeschlagen: ${redact(res.stderr, [token])}`,
     };
   }
+  // bug-053: "gesichert" erst, wenn der Server alles hat.
+  const missing = await missingOnServer(git, dir, branch, token);
+  if (missing.length > 0) {
+    return { pushed: 0, detail: `${count} Etappe(n): ${missingDetail(missing)}` };
+  }
   return {
     pushed: count,
     detail: res.rebased
@@ -1256,16 +1261,96 @@ export async function commitAndPush(
     return { pushed: false, detail: `commit failed: ${redact(commit.stderr, [token])}` };
   }
 
+  // bug-053: wie viele Commits dieser Push hinausträgt — steht im Verlauf,
+  // damit ein fehlender beim Lesen auffällt.
+  const count = await unpushedCommitCount(dir, branch, { runImpl: git });
   const res = await pushWithRebaseRetry(git, dir, branch, token);
   if (!res.ok) {
     return { pushed: false, detail: `push failed: ${redact(res.stderr, [token])}` };
   }
+  // bug-053: Ein gelungener `git push` heißt nicht, dass alle Commits des
+  // Laufs angekommen sind — am 06.12. fehlte der Code-Commit für bug-052, und
+  // der Verlauf meldete trotzdem "auf dev gepusht". Die Prüfung hängt am
+  // Branch, nicht an einzelnen Dateien.
+  const missing = await missingOnServer(git, dir, branch, token);
+  if (missing.length > 0) {
+    return { pushed: false, detail: `push unvollständig: ${missingDetail(missing)}` };
+  }
+  const extras = [
+    ...(count > 0 ? [commitCountText(count)] : []),
+    ...(res.rebased ? [REBASED_DETAIL] : []),
+  ];
   return {
     pushed: true,
-    detail: res.rebased
-      ? `auf ${branch} gepusht (${REBASED_DETAIL})`
+    detail: extras.length
+      ? `auf ${branch} gepusht (${extras.join(", ")})`
       : `auf ${branch} gepusht`,
   };
+}
+
+/** "1 Commit" / "3 Commits" — die Zahl im Verlauf eines Pushs (bug-053). */
+export function commitCountText(n: number): string {
+  return n === 1 ? "1 Commit" : `${n} Commits`;
+}
+
+/** Ein fehlender Commit, wie ihn der Verlauf nennt: Kurz-SHA und Betreff. */
+export type MissingCommit = { sha: string; subject: string };
+
+/** Wie der Verlauf die Commits nennt, die nach dem Push nicht auf dem Server sind (bug-053). */
+export const MISSING_ON_SERVER_MESSAGE = "nicht auf dem Server";
+
+function missingDetail(missing: MissingCommit[]): string {
+  const shown = missing.slice(0, 5).map((m) => `${m.sha} ${m.subject}`.trim());
+  const more = missing.length > shown.length ? ` und ${missing.length - shown.length} weitere` : "";
+  return `${commitCountText(missing.length)} ${MISSING_ON_SERVER_MESSAGE}: ${shown.join("; ")}${more}`;
+}
+
+/**
+ * Welche lokalen Commits hat der Server nach dem Push NICHT (bug-053)?
+ *
+ * Geprüft werden HEAD und der lokale Arbeits-Branch gegen den Stand, den der
+ * Server für `branch` meldet (`ls-remote`). Antwortet der Server nicht oder
+ * kennt git dessen Stand nicht, wird gegen `origin/<branch>` geprüft — den
+ * der Push eben selbst gesetzt hat. Kann git gar nichts sagen, gilt: nichts
+ * fehlt — das ist dieselbe Zweifelsregel wie bei `unpushedCommitCount`.
+ * Wirft nie.
+ */
+export async function missingOnServer(
+  git: typeof run,
+  dir: string,
+  branch: string,
+  token: string,
+): Promise<MissingCommit[]> {
+  try {
+    const bases: string[] = [];
+    const remote = await git(
+      "git",
+      ["ls-remote", "origin", `refs/heads/${branch}`],
+      { cwd: dir, env: authEnv(token) },
+    );
+    const serverSha = remote.ok ? remote.stdout.trim().split(/\s+/)[0] : "";
+    if (serverSha && /^[0-9a-f]{7,64}$/i.test(serverSha)) bases.push(serverSha);
+    bases.push(`refs/remotes/origin/${branch}`);
+    for (const base of bases) {
+      const log = await git(
+        "git",
+        ["log", "--format=%h %s", "HEAD", `refs/heads/${branch}`, "--not", base],
+        { cwd: dir },
+      );
+      if (!log.ok) continue;
+      return log.stdout
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => {
+          const i = l.indexOf(" ");
+          return i < 0 ? { sha: l, subject: "" } : { sha: l.slice(0, i), subject: l.slice(i + 1) };
+        });
+    }
+    return [];
+  } catch {
+    return [];
+  }
 }
 
 /**

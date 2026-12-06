@@ -79,3 +79,15 @@ auf dev. Die Arbeitskopien leben in einem Docker-Volume
 (`appbaua-prod_worker-work`), das ein späterer Lauf aufräumt — Arbeit,
 die dort liegen bleibt, ist nach kurzer Zeit endgültig weg. Bei Ischenka
 waren es 59 Entwürfe, die nur knapp noch zu retten waren.
+
+# Umsetzung
+
+Nach jedem gelungenen Push (`commitAndPush` und `pushStages`) fragt der
+Worker den Server nach dem Stand des Arbeits-Branches (`git ls-remote`) und
+prüft, ob HEAD und der lokale Branch darin enthalten sind
+(`missingOnServer` in `lib/workspace.ts`; ist der Server-Stand lokal
+unbekannt, gilt `origin/<branch>`). Bleibt ein Commit übrig, ist der Push
+gescheitert: der Verlauf nennt Kurz-SHA und Betreff der fehlenden Commits
+statt „auf dev gepusht“, und der Lauf endet als Fehler. Gelingt alles,
+nennt der Verlauf die Zahl der gepushten Commits, z.B. „auf dev gepusht
+(2 Commits)“. Repro mit echtem git: `lib/push-complete.test.ts`.
