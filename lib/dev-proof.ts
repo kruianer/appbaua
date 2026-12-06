@@ -308,3 +308,10 @@ export async function awaitDevCommit(
 export function oldStateText(commit: string, running: string): string {
   return `${DEV_OLD_STATE_MESSAGE}: dort läuft ${running.slice(0, 12)} statt ${commit}`;
 }
+
+/**
+ * Wie der Verlauf sagt, dass der gepushte Branch die Arbeit des Laufs gar nicht
+ * trägt (bug-051) — dann prüft dev einen Stand ohne sie. Das zählt wie eine
+ * nicht erreichbare dev-Umgebung, nicht wie ein inhaltliches Scheitern.
+ */
+export const OWN_STATE_NOT_DELIVERED_MESSAGE = "der eigene Stand wird in dev nicht ausgeliefert";

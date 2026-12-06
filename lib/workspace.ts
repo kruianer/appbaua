@@ -1456,3 +1456,195 @@ export async function copyRepoFile(
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.copyFile(path.join(fromDir, fromRel), target);
 }
+
+// ---------------------------------------------------------------------------
+// Arbeit, die neben dem Arbeits-Branch gelandet ist (bug-051).
+//
+// Mitdenkas req-051 war fertig gebaut — 8 Commits, Suite grün — und landete
+// trotzdem in failed/: Der Lauf hatte auf einem eigenen Branch `req-051-wip`
+// (in einem Worktree) committet. Der Worker pusht aber nur den Arbeits-Branch;
+// dev bekam den Code nie, und der Nachweis prüfte einen Stand ohne die Arbeit.
+// Deshalb merkt sich der Schritt die Branch-Stände vor dem Claude-Lauf und
+// holt danach alles, was neu oder weitergezogen ist, auf den Arbeits-Branch.
+
+/** Branch-Name → Commit, für alle lokalen Branches. Branches teilen sich alle Worktrees. */
+export type BranchTips = Record<string, string>;
+
+/** Die lokalen Branches und ihre Stände, oder null, wenn git nicht antwortet. Wirft nie. */
+export async function branchTips(
+  dir: string,
+  deps: WorkspaceDeps = {},
+): Promise<BranchTips | null> {
+  const git = deps.runImpl ?? run;
+  const res = await git(
+    "git",
+    ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"],
+    { cwd: dir },
+  ).catch(() => null);
+  if (!res || !res.ok) return null;
+  const tips: BranchTips = {};
+  for (const line of res.stdout.split("\n")) {
+    const [name, sha] = line.trim().split(/\s+/);
+    if (name && sha) tips[name] = sha;
+  }
+  return tips;
+}
+
+export type WorkHome = {
+  /** Was für den Verlauf zu sagen ist — leer, wenn der Lauf ordentlich auf dem Branch blieb. */
+  notes: string[];
+  /** Branches mit Arbeit des Laufs, die sich NICHT auf den Arbeits-Branch holen ließ. */
+  stranded: string[];
+};
+
+/**
+ * Holt die Arbeit des Laufs auf den Arbeits-Branch (bug-051).
+ *
+ *  - Steht die Arbeitskopie nicht mehr auf `branch`, wird Liegengebliebenes
+ *    dort committet, wo es liegt, und `branch` wieder ausgecheckt.
+ *  - Jeder lokale Branch, der seit `before` neu ist oder weitergezogen wurde
+ *    (auch aus einem Worktree — Branches teilen sich alle Worktrees), wird auf
+ *    `branch` gemergt, wenn er dort nicht schon enthalten ist. Gesicherte
+ *    Branches (RESCUE_BRANCH_PREFIX) bleiben unberührt.
+ *  - Lässt sich einer nicht konfliktfrei mergen, wird der Merge abgebrochen,
+ *    der Branch bleibt stehen, wird nach origin gesichert und in `stranded`
+ *    genannt — weg ist die Arbeit nie.
+ *
+ * Ohne `before` (die Stände waren nicht lesbar) wird nur der ausgecheckte
+ * Branch zurückgeholt: Alte Branches eines früheren Laufs ungefragt zu mergen,
+ * wäre schlimmer als nichts. Weiß git gar nichts, passiert nichts. Wirft nie.
+ */
+export async function bringWorkHome(
+  dir: string,
+  branch: string,
+  before: BranchTips | null,
+  token: string,
+  deps: WorkspaceDeps = {},
+): Promise<WorkHome> {
+  const git = deps.runImpl ?? run;
+  const notes: string[] = [];
+  const stranded: string[] = [];
+  try {
+    const cur = await currentBranch(git, dir);
+    let detached: string | null = null;
+    if (cur === null) {
+      const head = await git("git", ["rev-parse", "HEAD"], { cwd: dir });
+      if (!head.ok || !head.stdout.trim()) return { notes, stranded };
+      detached = head.stdout.trim();
+    }
+    const candidates: string[] = [];
+    if (cur !== branch) {
+      await git("git", ["add", "-A"], { cwd: dir });
+      const status = await git("git", ["status", "--porcelain"], { cwd: dir });
+      if (status.ok && status.stdout.trim()) {
+        await git("git", ["commit", "-m", "worker: offener Rest des Laufs"], { cwd: dir });
+      }
+      if (detached) {
+        const head = await git("git", ["rev-parse", "HEAD"], { cwd: dir });
+        detached = head.ok && head.stdout.trim() ? head.stdout.trim() : detached;
+      }
+      const where = cur ?? `losgelöstem HEAD ${detached?.slice(0, 7)}`;
+      const co = await git("git", ["checkout", branch], { cwd: dir });
+      if (!co.ok) {
+        stranded.push(cur ?? detached ?? "HEAD");
+        notes.push(
+          `Der Lauf hat auf ${where} gearbeitet, zurück auf ${branch} ging es nicht: ${redact(co.stderr, [token]).trim()}`,
+        );
+        return { notes, stranded };
+      }
+      notes.push(`Der Lauf hat auf ${where} gearbeitet statt auf ${branch}`);
+      candidates.push(cur ?? (detached as string));
+    }
+    if (before) {
+      const after = (await branchTips(dir, deps)) ?? {};
+      for (const [name, sha] of Object.entries(after)) {
+        if (name === branch || name.startsWith(`${RESCUE_BRANCH_PREFIX}/`)) continue;
+        if (before[name] === sha || candidates.includes(name)) continue;
+        candidates.push(name);
+      }
+    }
+    const pending: string[] = [];
+    for (const c of candidates) {
+      const contained = await git("git", ["merge-base", "--is-ancestor", c, "HEAD"], {
+        cwd: dir,
+      });
+      if (!contained.ok) pending.push(c);
+    }
+    if (pending.length > 0) {
+      // Was auf dem Arbeits-Branch offen liegt (mindestens die Übernahme der
+      // .md nach in-progress/), würde den Merge blockieren — erst committen.
+      await git("git", ["add", "-A"], { cwd: dir });
+      const status = await git("git", ["status", "--porcelain"], { cwd: dir });
+      if (status.ok && status.stdout.trim()) {
+        await git("git", ["commit", "-m", "worker: Stand vor dem Zurückholen der Arbeit"], {
+          cwd: dir,
+        });
+      }
+    }
+    for (const c of pending) {
+      const label = c === detached ? c.slice(0, 7) : c;
+      const merged = await git("git", ["merge", "--no-edit", c], { cwd: dir });
+      if (merged.ok) {
+        notes.push(`Arbeit von ${label} auf ${branch} geholt`);
+        continue;
+      }
+      await git("git", ["merge", "--abort"], { cwd: dir });
+      stranded.push(label);
+      if (c !== detached) {
+        const pushed = await git("git", ["push", "origin", c], {
+          cwd: dir,
+          env: authEnv(token),
+        });
+        notes.push(
+          `Arbeit auf ${c} passt nicht konfliktfrei auf ${branch} — ` +
+            (pushed.ok
+              ? `der Branch ${c} ist auf dem Server gesichert`
+              : `nur lokal im Branch ${c}, Push fehlgeschlagen: ${redact(pushed.stderr, [token]).trim()}`),
+        );
+      } else {
+        notes.push(`Arbeit auf ${label} passt nicht konfliktfrei auf ${branch}`);
+      }
+    }
+  } catch (err) {
+    notes.push(`Arbeit des Laufs nicht prüfbar: ${String(err)}`);
+  }
+  return { notes, stranded };
+}
+
+/**
+ * Liegt der Stand, den der Nachweis prüfen soll, wirklich auf dem Server
+ * (bug-051)? Die Arbeitskopie muss auf `branch` stehen, und HEAD muss in
+ * `origin/<branch>` enthalten sein — sonst prüft dev einen Stand ohne die
+ * Arbeit. Kann git es nicht sagen, gilt es als ausgeliefert: dann entscheidet
+ * wie bisher, was dev meldet. Wirft nie.
+ */
+export async function workDelivered(
+  dir: string,
+  branch: string,
+  deps: WorkspaceDeps = {},
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const git = deps.runImpl ?? run;
+  try {
+    const head = await git("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir });
+    if (!head.ok) return { ok: true };
+    const cur = head.stdout.trim();
+    if (cur !== branch) {
+      return {
+        ok: false,
+        reason: `die Arbeitskopie steht auf ${cur === "HEAD" ? "losgelöstem HEAD" : cur}, gepusht wird ${branch}`,
+      };
+    }
+    const contained = await git(
+      "git",
+      ["merge-base", "--is-ancestor", "HEAD", `origin/${branch}`],
+      { cwd: dir },
+    );
+    // 1 heißt "nicht enthalten"; alles andere (128: Ref unbekannt) ist Zweifel.
+    if (!contained.ok && contained.code === 1) {
+      return { ok: false, reason: `der fertige Stand liegt nicht auf origin/${branch}` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: true };
+  }
+}
