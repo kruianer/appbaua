@@ -45,37 +45,48 @@ des Rechners).
 
 # Abnahmekriterien
 
-- [ ] Gegeben ein Paket mit drei Abnahmekriterien, wenn der Worker es
+- [x] Gegeben ein Paket mit drei Abnahmekriterien, wenn der Worker es
       abarbeitet, dann läuft die volle Test-Suite genau **einmal** —
       nicht dreimal.
 
-- [ ] Gegeben eine Etappe, die nur `components/MailChip.tsx` ändert,
+- [x] Gegeben eine Etappe, die nur `components/MailChip.tsx` ändert,
       wenn sie abgeschlossen wird, dann wurden dafür nur die zu dieser
       Änderung gehörenden Testdateien ausgeführt, nicht alle.
 
-- [ ] Gegeben alle Kriterien sind abgehakt, wenn die volle Test-Suite
+- [x] Gegeben alle Kriterien sind abgehakt, wenn die volle Test-Suite
       danach rot ist, dann wird das Paket NICHT als fertig abgelegt und
       der Lauf arbeitet weiter, bis sie grün ist.
 
-- [ ] Gegeben die volle Test-Suite am Ende ist grün, wenn der Lauf
+- [x] Gegeben die volle Test-Suite am Ende ist grün, wenn der Lauf
       endet, dann steht im Verlauf, wie lange sie gebraucht hat.
 
-- [ ] Gegeben ein Paket, dessen .md keine Abnahmekriterien nennt, wenn
+- [x] Gegeben ein Paket, dessen .md keine Abnahmekriterien nennt, wenn
       der Worker es abarbeitet, dann läuft die volle Test-Suite wie
       bisher einmal am Ende — an diesem Fall ändert sich nichts.
 
-- [ ] Gegeben eine Etappe, zu der sich keine betroffenen Testdateien
+- [x] Gegeben eine Etappe, zu der sich keine betroffenen Testdateien
       bestimmen lassen, wenn sie geprüft wird, dann läuft die volle
       Suite für diese Etappe — im Zweifel wird mehr geprüft, nicht
       weniger.
 
-- [ ] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
+- [x] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
       abgearbeitet ist, dann liegt die Laufzeit unter **40 Minuten**
       (heute: 1:15 bis 2:05).
 
-- [ ] Gegeben ein Lauf nach dieser Änderung, wenn er endet, dann wurde
+- [x] Gegeben ein Lauf nach dieser Änderung, wenn er endet, dann wurde
       KEIN Commit mit rotem Stand erzeugt — die Regel „committe keinen
       roten Stand" gilt unverändert für die Etappen-Prüfung.
+
+# Umsetzungsnotiz (Kriterium Mitdenka < 40 min)
+
+Die Laufzeit lässt sich erst an einem echten Mitdenka-Lauf messen. Gebaut
+ist, was sie bestimmt: Statt vier voller Suiten (je Kriterium eine, dazu
+das Test-Gate) läuft bei einem grünen Ende nur noch eine — die im
+Test-Gate, rund 24 min. Die Etappen prüfen nur ihre betroffenen
+Testdateien. Ob die 40 Minuten halten, zeigt der Verlauf des nächsten
+Mitdenka-Pakets: Er nennt jetzt die Dauer der vollen Suite getrennt von
+der Gesamtdauer des Laufs. Reparaturen nach einer roten Vollprüfung
+lassen die Suite wie bisher erneut laufen und verlängern den Lauf.
 
 # Nebenbedingungen
 

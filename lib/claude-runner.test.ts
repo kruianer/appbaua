@@ -962,3 +962,42 @@ describe("Nachweis in dev (req-059)", () => {
     expect(withKey).not.toContain("app.appbaua.com");
   });
 });
+
+// req-067: Je Etappe nur die betroffenen Tests, die volle Suite einmal am
+// Ende — und die läuft im Test-Gate des Workers, nicht im Arbeitslauf.
+describe("fileTaskPrompt — Etappen-Prüfung (req-067)", () => {
+  const p = fileTaskPrompt("delivery/bugs/in-progress/bug-001.md");
+  const stage = p.slice(p.indexOf("Arbeite in Etappen"), p.indexOf("Dann die nächste Etappe"));
+
+  it("AC1: verlangt die volle Suite nicht mehr je Etappe, sondern überlässt sie dem Worker einmal am Ende", () => {
+    expect(stage).not.toMatch(/Lass die volle Test-Suite laufen\. Ist sie rot/);
+    expect(p).toContain("NICHT nach jeder Etappe");
+    expect(p).toContain("auch nicht am Ende");
+    expect(p).toContain("genau einmal");
+  });
+
+  it("AC2: je Etappe nur die Testdateien, die zur Änderung gehören — vom Lauf selbst bestimmt", () => {
+    expect(stage).toContain("Prüfe NUR, was diese Etappe berührt");
+    expect(stage).toContain("Testdateien");
+    expect(stage).toContain("bestimmst du selbst");
+    expect(stage).toContain("anhand des Repos");
+  });
+
+  it("AC6: lassen sich keine betroffenen Tests bestimmen, läuft für die Etappe die volle Suite", () => {
+    expect(stage).toContain("Lassen sich keine betroffenen Testdateien bestimmen");
+    expect(stage).toContain("volle Test-Suite");
+    expect(stage).toContain("im Zweifel mehr, nicht weniger");
+  });
+
+  it("AC8: kein roter Stand wird committet — auch bei der Etappen-Prüfung", () => {
+    const red = stage.indexOf("Ist die Prüfung rot");
+    expect(red).toBeGreaterThan(-1);
+    expect(stage.slice(red)).toContain("KEINEN roten Stand");
+    expect(stage.indexOf("committe")).toBeLessThan(stage.indexOf("3. Hake"));
+  });
+
+  it("AC5: ohne Akzeptanzkriterien bleibt es beim Abarbeiten in einem Zug", () => {
+    expect(p).toContain("Nennt die Datei keine Akzeptanzkriterien, arbeite sie wie bisher in");
+    expect(p).toContain("einem Zug ab und committe am Ende einmal.");
+  });
+});

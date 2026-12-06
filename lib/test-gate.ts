@@ -108,6 +108,11 @@ export type TestGateResult = {
    * (an install that broke, a runner whose summary names none).
    */
   failures?: number | null;
+  /**
+   * How long the suite itself took, in ms (req-067) — the install before it
+   * not counted. Absent when the suite never ran (no command, failed install).
+   */
+  durationMs?: number;
 };
 
 export type TestGateDeps = {
@@ -116,6 +121,8 @@ export type TestGateDeps = {
   /** Seam for emptying the dependency folder. */
   removeDir?: (dirPath: string) => Promise<void>;
   timeoutMs?: number;
+  /** Seam for the clock the suite's duration is measured with (req-067). */
+  now?: () => number;
 };
 
 /** The `## Commands` section of stack.md — a machine contract per the skill. */
@@ -378,9 +385,15 @@ export async function runTestGate(
   // libraries load their production builds, which drop the test hooks — React's
   // has no `act()`, so every component render throws and the gate reports red
   // for a suite that is green outside the container.
+  // req-067: the full suite now runs once per package, and how long it takes
+  // is the number that shows whether that paid off — so it is measured here,
+  // around the suite alone, and carried into the Verlauf.
+  const now = deps.now ?? (() => Date.now());
+  const started = now();
   const testFailed = await exec(runImpl, test, dir, timeoutMs, DEV_TEST_ENV);
-  if (testFailed) return testFailed;
-  return { status: "green", command: test, reason: "" };
+  const durationMs = Math.max(0, now() - started);
+  if (testFailed) return { ...testFailed, durationMs };
+  return { status: "green", command: test, reason: "", durationMs };
 }
 
 /**
@@ -391,6 +404,19 @@ export async function runTestGate(
  */
 export function gateLetsThrough(gate: TestGateResult): boolean {
   return gate.status === "green" || gate.status === "no-command";
+}
+
+/**
+ * A duration as the Verlauf shows it (req-067): "24 min 3 s", "42 s", "1 h 5 min".
+ */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const min = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  if (h > 0) return min > 0 ? `${h} h ${min} min` : `${h} h`;
+  if (min > 0) return sec > 0 ? `${min} min ${sec} s` : `${min} min`;
+  return `${sec} s`;
 }
 
 /**
@@ -406,5 +432,9 @@ export function testGateNote(gate: TestGateResult): string {
   if (gate.status === "not-runnable") {
     return ` (${NOT_RUNNABLE_MESSAGE}: ${gate.reason})`;
   }
-  return ` (${GATE_GREEN_MESSAGE}: ${gate.command})`;
+  const took =
+    typeof gate.durationMs === "number"
+      ? `, volle Suite in ${formatDuration(gate.durationMs)}`
+      : "";
+  return ` (${GATE_GREEN_MESSAGE}: ${gate.command}${took})`;
 }

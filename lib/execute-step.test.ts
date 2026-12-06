@@ -3010,6 +3010,75 @@ describe("executeStep — Test-Gate vor done/ (req-019)", () => {
     );
   });
 
+  // req-067: Die volle Suite läuft genau einmal je Paket — im Gate, nach dem
+  // Arbeitslauf. Der Arbeitslauf selbst prüft je Etappe nur das Betroffene.
+  it("req-067 AC1: Paket mit drei Kriterien -> die volle Suite läuft genau einmal", async () => {
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => green());
+    const prompts: string[] = [];
+    const runClaude = vi.fn(async (_dir: string, prompt: string) => {
+      prompts.push(prompt);
+      return { ok: true, summary: "3 Etappen fertig", report: "" };
+    });
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("success");
+    expect(runTestGate).toHaveBeenCalledTimes(1);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Prüfe NUR, was diese Etappe berührt");
+    expect(prompts[0]).toContain("NICHT nach jeder Etappe");
+  });
+
+  it("req-067 AC3: alle Kriterien abgehakt, volle Suite am Ende rot -> nicht fertig, der Lauf repariert weiter", async () => {
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    // Rot, rot (weniger Fehler), dann grün: jeder Schritt bringt etwas, also
+    // wird weiter repariert, bis die Suite grün ist.
+    const results: TestGateResult[] = [
+      { ...red("npm test: 3 failed"), failures: 3 },
+      { ...red("npm test: 1 failed"), failures: 1 },
+      green(),
+    ];
+    const runTestGate = vi.fn(async (_dir: string, _stack: string | null) => results.shift()!);
+    const prompts: string[] = [];
+    const runClaude = vi.fn(async (_dir: string, prompt: string) => {
+      prompts.push(prompt);
+      return { ok: true, summary: "erledigt", report: "" };
+    });
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({ listReady: ready(), moveMd, runTestGate, runClaude }),
+    );
+    expect(d.kind).toBe("success");
+    expect(runTestGate).toHaveBeenCalledTimes(3);
+    expect(prompts).toHaveLength(3); // Arbeitslauf + zwei Reparaturen
+    // Solange die Suite rot war, lag das Paket nicht in done/.
+    const doneMoves = moveMd.mock.calls.filter((c) => c[2] === DONE);
+    expect(doneMoves).toHaveLength(1);
+    expect(moveMd.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(
+      runTestGate.mock.invocationCallOrder.at(-1)!,
+    );
+  });
+
+  it("req-067 AC4: grüne Suite am Ende -> der Verlauf nennt ihre Dauer", async () => {
+    const d = await executeStep(
+      repo,
+      bug,
+      [],
+      deps({
+        listReady: ready(),
+        runTestGate: vi.fn(async () => ({ ...green(), durationMs: 1_430_000 })),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("volle Suite in 23 min 50 s");
+  });
+
   it("req-052 (changes req-025): not-runnable gate -> NOT delivered, no repair, .md back to ready/", async () => {
     const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
     const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "auf dev gepusht" }));

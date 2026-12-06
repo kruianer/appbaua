@@ -163,9 +163,19 @@ export function createActivityStream(
  * On 07.09. that cost 16 minutes of finished work on a bug whose file was
  * perfectly fine.
  *
- * Now each acceptance criterion is its own stage: green suite, tick the box,
+ * Now each acceptance criterion is its own stage: green tests, tick the box,
  * commit. A run that dies mid-way leaves the finished stages standing, and the
  * next one reads the ticks and picks up where it stopped.
+ *
+ * req-067 cut what "green tests" means for a stage: only the test files the
+ * stage touches, not the full suite. In Mitdenka one full suite takes 24
+ * minutes, and running it after every criterion — and then once more in the
+ * worker's test gate — turned a three-criteria bug into a two-hour run. The
+ * full suite now runs exactly once, in the test gate after this run
+ * (execute-step.ts), and that result alone decides delivery. Which test files
+ * belong to a change, the run decides from the repo itself; when it cannot
+ * tell, the stage falls back to the full suite. "No red commit" holds for the
+ * stage check unchanged.
  *
  * Pushing stays the worker's job. It knows the branch, carries the credential,
  * and is the only place that can retry a rejected push (bug-017).
@@ -177,11 +187,22 @@ export function fileTaskPrompt(mdRelPath: string): string {
     ``,
     `Arbeite in Etappen — eine Etappe ist EIN Akzeptanzkriterium der Datei:`,
     `1. Setze das nächste noch offene Kriterium um, samt Tests.`,
-    `2. Lass die volle Test-Suite laufen. Ist sie rot, arbeite weiter,`,
-    `   bis sie grün ist — committe KEINEN roten Stand.`,
+    `2. Prüfe NUR, was diese Etappe berührt: Lass die Testdateien laufen,`,
+    `   die zu den geänderten Dateien gehören (ihre eigenen Tests und die`,
+    `   Tests, die sie verwenden — welche das sind, bestimmst du selbst`,
+    `   anhand des Repos, z.B. mit "npx vitest related <Dateien> --run").`,
+    `   Lassen sich keine betroffenen Testdateien bestimmen, lass für diese`,
+    `   Etappe die volle Test-Suite laufen — im Zweifel mehr, nicht weniger.`,
+    `   Ist die Prüfung rot, arbeite weiter, bis sie grün ist — committe`,
+    `   KEINEN roten Stand.`,
     `3. Hake das Kriterium in ${mdRelPath} ab ([ ] wird zu [x]).`,
     `4. Committe diesen Stand samt der geänderten .md.`,
     `Dann die nächste Etappe, bis alle Kriterien abgehakt sind.`,
+    ``,
+    `Die volle Test-Suite lässt du dabei NICHT nach jeder Etappe laufen —`,
+    `auch nicht am Ende: Die führt der Worker nach deinem Lauf genau einmal`,
+    `aus, und erst ihr Ergebnis entscheidet, ob das Paket ausgeliefert wird.`,
+    `Ist sie rot, bekommst du sie zum Reparieren zurück.`,
     ``,
     `Hängen mehrere Kriterien so zusammen, dass sie sich nur gemeinsam`,
     `erfüllen lassen, hake sie zusammen in einer Etappe ab — der Schnitt`,

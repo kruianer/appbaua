@@ -9,6 +9,7 @@ import {
   NO_TEST_COMMAND_MESSAGE,
   countFailures,
   failureTail,
+  formatDuration,
   gateCommandsFrom,
   gateLetsThrough,
   hasTool,
@@ -422,5 +423,45 @@ describe("gateLetsThrough (req-052, changes req-025)", () => {
     expect(gateLetsThrough({ status: "no-command", command: null, reason: "" })).toBe(true);
     expect(gateLetsThrough({ status: "red", command: "npm test", reason: "x" })).toBe(false);
     expect(gateLetsThrough({ status: "not-runnable", command: "npm test", reason: "x" })).toBe(false);
+  });
+});
+
+// req-067: Die volle Suite läuft einmal je Paket — wie lange, steht im Verlauf.
+describe("Dauer der vollen Suite (req-067)", () => {
+  it("AC4: misst die Suite selbst, ohne die Installation davor", async () => {
+    const clock = [1_000, 1_000 + 1_443_000];
+    const runImpl = runner(() => ok("2 passed"));
+    const gate = await runTestGate("/work/repo", STACK, {
+      runImpl,
+      removeDir: vi.fn(async () => {}),
+      now: () => clock.shift() ?? 0,
+    });
+    expect(gate.status).toBe("green");
+    expect(gate.durationMs).toBe(1_443_000);
+  });
+
+  it("AC4: ein grünes Gate nennt im Verlauf, wie lange die volle Suite gebraucht hat", () => {
+    const note = testGateNote({
+      status: "green",
+      command: "npm test",
+      reason: "",
+      durationMs: 1_443_000,
+    });
+    expect(note).toContain(GATE_GREEN_MESSAGE);
+    expect(note).toContain("volle Suite in 24 min 3 s");
+  });
+
+  it("ohne Messung bleibt die Notiz wie bisher", () => {
+    expect(testGateNote({ status: "green", command: "npm test", reason: "" })).toBe(
+      ` (${GATE_GREEN_MESSAGE}: npm test)`,
+    );
+  });
+
+  it("formatDuration liest sich für Menschen", () => {
+    expect(formatDuration(42_000)).toBe("42 s");
+    expect(formatDuration(90_000)).toBe("1 min 30 s");
+    expect(formatDuration(24 * 60_000)).toBe("24 min");
+    expect(formatDuration(65 * 60_000)).toBe("1 h 5 min");
+    expect(formatDuration(-5)).toBe("0 s");
   });
 });
