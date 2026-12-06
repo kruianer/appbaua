@@ -45,6 +45,18 @@ function alive(pid: number): boolean {
   }
 }
 
+/**
+ * Timeout fuer die Laeufe, deren Enkel-PID erst aus der Ausgabe des Kindes
+ * kommt. Bevor das Kind "ENKEL <pid>" schreiben kann, muss node erst starten;
+ * unter Last (die volle Suite neben dem prod-Worker, Load ueber 30 auf 12
+ * Kernen) dauerte das laenger als die frueheren 300 ms — der Timeout schlug
+ * vor der Meldung zu, und der Test fand keine PID statt eines Fehlers im
+ * Prozessbaum-Abbau. Der Timeout muss deshalb sicher ueber dem Start liegen.
+ */
+const SPAWN_SAFE_TIMEOUT_MS = 3000;
+/** Testlimit dazu: Timeout + Gnadenfrist + Warten aufs Verschwinden des Enkels. */
+const SPAWN_SAFE_TEST_LIMIT_MS = 15_000;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Warten, bis `pid` verschwunden ist — oder aufgeben und false melden. */
@@ -96,7 +108,7 @@ function grandchildPid(stdout: string): number {
 describe("Ein Lauf nimmt seinen ganzen Prozessbaum mit (bug-023)", () => {
   it("AC: ein Timeout beendet auch die Enkelprozesse, nicht nur das Kind", async () => {
     const res = await run(NODE, ["-e", grandchildScript()], {
-      timeoutMs: 300,
+      timeoutMs: SPAWN_SAFE_TIMEOUT_MS,
       killGraceMs: 500,
     });
 
@@ -104,7 +116,7 @@ describe("Ein Lauf nimmt seinen ganzen Prozessbaum mit (bug-023)", () => {
     expect(res.stderr).toContain("[timeout]");
     const enkel = grandchildPid(res.stdout);
     expect(await goneWithin(enkel, 3000)).toBe(true);
-  });
+  }, SPAWN_SAFE_TEST_LIMIT_MS);
 
   it("AC: ein Enkel, der das Kind ueberlebt, laeuft nach dem Lauf nicht weiter", async () => {
     // Kein Timeout, kein Abbruch: das Kind endet mit 0 und laesst den Enkel
@@ -123,13 +135,13 @@ describe("Ein Lauf nimmt seinen ganzen Prozessbaum mit (bug-023)", () => {
     const res = await run(
       NODE,
       ["-e", grandchildScript({ ignoreTerm: true, hold: true })],
-      { timeoutMs: 300, killGraceMs: 500 },
+      { timeoutMs: SPAWN_SAFE_TIMEOUT_MS, killGraceMs: 500 },
     );
 
     expect(res.code).toBe(124);
     const enkel = grandchildPid(res.stdout);
     expect(await goneWithin(enkel, 3000)).toBe(true);
-  });
+  }, SPAWN_SAFE_TEST_LIMIT_MS);
 
   it("ein Enkel, der die Ausgabe-Pipe haelt, haengt den Aufruf nicht auf", async () => {
     // Das Kind ist fertig, der Enkel hat stdout geerbt — "close" kommt deshalb
