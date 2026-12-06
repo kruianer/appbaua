@@ -53,11 +53,11 @@ des Rechners).
       wenn sie abgeschlossen wird, dann wurden dafür nur die zu dieser
       Änderung gehörenden Testdateien ausgeführt, nicht alle.
 
-- [ ] Gegeben alle Kriterien sind abgehakt, wenn die volle Test-Suite
+- [x] Gegeben alle Kriterien sind abgehakt, wenn die volle Test-Suite
       danach rot ist, dann wird das Paket NICHT als fertig abgelegt und
       der Lauf arbeitet weiter, bis sie grün ist.
 
-- [ ] Gegeben die volle Test-Suite am Ende ist grün, wenn der Lauf
+- [x] Gegeben die volle Test-Suite am Ende ist grün, wenn der Lauf
       endet, dann steht im Verlauf, wie lange sie gebraucht hat.
 
 - [x] Gegeben ein Paket, dessen .md keine Abnahmekriterien nennt, wenn
