@@ -48,7 +48,7 @@ import type { NetworkAbortCounts } from "./network-abort-store";
 import type { IdeaMentions } from "./idea-reminder-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
-import { probeDev, OWN_STATE_NOT_DELIVERED_MESSAGE, type DevCommitState } from "./dev-proof";
+import { probeDev, OWN_STATE_NOT_DELIVERED_MESSAGE, WORKER_PROOF_DEFERRED_MESSAGE, type DevCommitState } from "./dev-proof";
 import {
   GIVE_UP_LIMIT_MESSAGE,
   GIVE_UP_NO_PROGRESS_MESSAGE,
@@ -4786,6 +4786,31 @@ describe("executeStep — Nachweis in dev (req-059)", () => {
     expect(runClaude).toHaveBeenCalledTimes(1);
     expect(probeDev).not.toHaveBeenCalled();
     if (d.kind === "success") expect(d.message).not.toContain("Nachweis");
+  });
+
+  // bug-054: req-067 landete fertig in failed/, weil in dev kein Worker läuft,
+  // an dem sich sein Verhalten zeigen ließe.
+  it("bug-054: worker behaviour -> no push for a proof, done, and the Verlauf says the proof is due at the next real run", async () => {
+    const WORKER = `Alles abgehakt.\nLAUFZEITVERHALTEN: Worker\n\n${RELEASE_INFO_MARKER}\nDie volle Prüfung läuft nur noch einmal.`;
+    const runClaude = runs(WORKER, { ok: true, report: "DEV-NACHWEIS: misslungen\nkein Worker in dev" });
+    const probeDev = vi.fn(async (_url: string | null) => ({ ok: false, reason: "aus" }) as const);
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({ listReady: folders({ ready: [MD] }), runClaude, probeDev, moveMd }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(probeDev).not.toHaveBeenCalled();
+    expect(d.message).toContain(WORKER_PROOF_DEFERRED_MESSAGE);
+    expect(moveMd.mock.calls.some((c) => String(c[2]).includes("/failed/"))).toBe(false);
+    expect(moveMd).toHaveBeenCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/done/req-001.md",
+    );
   });
 
   it("AC4: bugs are out of scope — no proof even when the run says runtime behaviour", async () => {

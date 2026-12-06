@@ -905,6 +905,8 @@ describe("Nachweis in dev (req-059)", () => {
     const p = fileTaskPrompt("delivery/requirements/in-progress/req-001.md");
     expect(p).toContain("LAUFZEITVERHALTEN: ja");
     expect(p).toContain("LAUFZEITVERHALTEN: nein");
+    // bug-054: das Verhalten des Workers selbst hat eine eigene Einstufung
+    expect(p).toContain("LAUFZEITVERHALTEN: Worker");
     expect(p.indexOf("LAUFZEITVERHALTEN")).toBeLessThan(p.lastIndexOf(RELEASE_INFO_MARKER));
   });
 

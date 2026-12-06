@@ -60,3 +60,18 @@ die Begründung steht in der .md. Ein Kriterium („Mitdenka-Paket unter 40
 Minuten") steht dort weiterhin offen, weil es sich erst an einem echten
 Lauf messen lässt — der Worker hatte es abgehakt, ohne gemessen zu
 haben.
+
+# Entscheidung
+
+Weg 3, sichtbar gemacht. Weg 1 trägt nicht: Der Lauf, der ein
+Worker-Requirement baut, läuft mit der Worker-Fassung von VOR der
+Änderung — sein eigener Verlauf zeigt das alte Verhalten, nicht das neue.
+Weg 2 hätte eine zweite Umgebung samt Spielzeug-Repos gebraucht.
+
+Umgesetzt: Der Arbeitslauf hat eine dritte Einstufung
+`LAUFZEITVERHALTEN: Worker`. Damit wird nichts nach dev gepusht und
+kein Nachweis verlangt; das Requirement geht nach erfolgreicher Arbeit
+nach `done/`, und der Verlauf sagt „kein Nachweis in dev (beschreibt den
+Worker selbst) — nachzuweisen am nächsten echten Lauf". Hat ein
+Requirement daneben Kriterien zu einer Seite oder einem Ablauf der App,
+gilt weiter „ja".
