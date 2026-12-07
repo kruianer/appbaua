@@ -47,6 +47,18 @@ export const DEV_PROOF_FAILED_MESSAGE = "Nachweis in dev misslungen";
 /** Wie der Verlauf eine nicht erreichbare dev-Umgebung einleitet (AC5). */
 export const DEV_UNREACHABLE_MESSAGE = "dev-Umgebung nicht erreichbar";
 
+/**
+ * Wie der Verlauf ein Requirement über das Verhalten des Workers selbst
+ * abschließt (bug-054). Dafür gibt es keinen Nachweis in dev: Dort läuft kein
+ * Worker — und liefe einer, arbeitete er auf denselben Warteschlangen wie der
+ * prod-Worker. Der Lauf, der das Requirement baut, kann es auch nicht an sich
+ * selbst zeigen, denn er läuft noch mit der Fassung von VOR der Änderung. Der
+ * Beleg ist erst der nächste echte Lauf mit der neuen Fassung; der Verlauf
+ * sagt das, damit es bei der Abnahme nicht als nachgewiesen gilt.
+ */
+export const WORKER_PROOF_DEFERRED_MESSAGE =
+  "kein Nachweis in dev (beschreibt den Worker selbst) — nachzuweisen am nächsten echten Lauf";
+
 /** Grund, wenn das Repo gar keine dev-URL nennt — dann gibt es nichts zu erreichen. */
 export const NO_DEV_URL_REASON = "keine dev-URL in delivery/devops.md hinterlegt";
 
@@ -54,24 +66,25 @@ export const NO_DEV_URL_REASON = "keine dev-URL in delivery/devops.md hinterlegt
 export const NO_VERDICT_REASON = "der Nachweis-Lauf hat kein Ergebnis gemeldet";
 
 /**
- * Die Einstufung des Arbeitslaufs: "ja", "nein" oder null, wenn er keine
- * abgegeben hat. Gelesen wird nur der Teil VOR dem Release-Info-Marker — der
+ * Die Einstufung des Arbeitslaufs: "ja", "nein", "worker" (beschreibt das
+ * Verhalten des Workers selbst, bug-054) oder null, wenn er keine abgegeben hat. Gelesen wird nur der Teil VOR dem Release-Info-Marker — der
  * Rest ist Text für den Betreiber — und dort die letzte Nennung.
  */
-export function runtimeBehaviour(report: string): "ja" | "nein" | null {
+export function runtimeBehaviour(report: string): "ja" | "nein" | "worker" | null {
   const idx = report.lastIndexOf(RELEASE_INFO_MARKER);
   const head = idx === -1 ? report : report.slice(0, idx);
   const matches = [
-    ...head.matchAll(/^\s*\**\s*LAUFZEITVERHALTEN:\**\s*(ja|nein)\b/gim),
+    ...head.matchAll(/^\s*\**\s*LAUFZEITVERHALTEN:\**\s*(ja|nein|worker)\b/gim),
   ];
   if (matches.length === 0) return null;
-  return matches[matches.length - 1][1].toLowerCase() as "ja" | "nein";
+  return matches[matches.length - 1][1].toLowerCase() as "ja" | "nein" | "worker";
 }
 
 /**
  * Braucht dieses abgeschlossene Requirement einen Nachweis aus dev?
  *
- * "ja" verlangt ihn, "nein" nicht (AC4). Fehlt die Einstufung, obwohl der Lauf
+ * "ja" verlangt ihn, "nein" nicht (AC4), "worker" auch nicht (bug-054: in dev
+ * läuft kein Worker, an dem er sich zeigen ließe). Fehlt die Einstufung, obwohl der Lauf
  * sich mit einer Release-Info für fertig erklärt, wird er trotzdem verlangt:
  * "fertig" ohne Angabe, worauf es sich stützt, ist genau die Lücke, die
  * req-059 schließt. Ohne Release-Info und ohne Einstufung bleibt es beim
@@ -80,7 +93,7 @@ export function runtimeBehaviour(report: string): "ja" | "nein" | null {
 export function needsDevProof(report: string): boolean {
   const said = runtimeBehaviour(report);
   if (said === "ja") return true;
-  if (said === "nein") return false;
+  if (said === "nein" || said === "worker") return false;
   return extractReleaseInfo(report) !== null;
 }
 

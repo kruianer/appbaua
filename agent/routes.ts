@@ -11,6 +11,10 @@ export type AgentRoute =
   | { kind: "exec"; id: string }
   | { kind: "logs"; id: string }
   | { kind: "restart"; id: string }
+  // req-068: Eine Umgebung anhalten und wieder starten. Wie "restart" nur
+  // auf Klick, deshalb POST und nur am Steuerungs-Port.
+  | { kind: "stop"; id: string }
+  | { kind: "start"; id: string }
   | { kind: "stats"; id: string }
   | { kind: "secrets" };
 
@@ -19,7 +23,9 @@ export function route(method: string, pathname: string): AgentRoute | null {
   // Die Übersicht der Geheimnisse (req-056): Namen und Daten, nie ein Wert.
   // Am Steuerungs-Port, weil nur die App sie zeigt — der Worker braucht sie nicht.
   if (method === "GET" && pathname === "/secrets") return { kind: "secrets" };
-  const m = pathname.match(/^\/containers\/([^/]+)\/(env|exec|logs|restart|stats)$/);
+  const m = pathname.match(
+    /^\/containers\/([^/]+)\/(env|exec|logs|restart|stop|start|stats)$/,
+  );
   if (!m) return null;
   const id = decodeURIComponent(m[1]);
   if (m[2] === "env" && method === "GET") return { kind: "env", id };
@@ -27,6 +33,9 @@ export function route(method: string, pathname: string): AgentRoute | null {
   // Nur lesend, deshalb GET (req-035).
   if (m[2] === "logs" && method === "GET") return { kind: "logs", id };
   if (m[2] === "restart" && method === "POST") return { kind: "restart", id };
+  // req-068: dasselbe Muster, ebenfalls nur auf ausdrücklichen Klick.
+  if (m[2] === "stop" && method === "POST") return { kind: "stop", id };
+  if (m[2] === "start" && method === "POST") return { kind: "start", id };
   // Speicher und CPU (req-042) — folgt demselben Muster, ebenfalls nur lesend.
   if (m[2] === "stats" && method === "GET") return { kind: "stats", id };
   return null;

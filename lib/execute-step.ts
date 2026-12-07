@@ -92,6 +92,7 @@ import {
   type ProbeResult,
   DEV_UNREACHABLE_MESSAGE,
   OWN_STATE_NOT_DELIVERED_MESSAGE,
+  WORKER_PROOF_DEFERRED_MESSAGE,
   NO_DEV_URL_REASON,
   awaitDevCommit,
   devProofText,
@@ -100,6 +101,7 @@ import {
   parseDevProof,
   probeDev,
   proofCounts,
+  runtimeBehaviour,
 } from "./dev-proof";
 import {
   RELEASE_INFO_DIR,
@@ -1329,6 +1331,15 @@ async function runStep(
       };
     }
     proofNote = ` — ${proofText}`;
+  } else if (
+    src.kind === "file" &&
+    src.base === REQUIREMENTS_DIR &&
+    runtimeBehaviour(outcome.report) === "worker"
+  ) {
+    // bug-054: das Verhalten des Workers selbst lässt sich in dev nicht
+    // nachweisen. Kein failed/ dafür — aber der Verlauf sagt, dass der Beleg
+    // noch aussteht, damit es bei der Abnahme nicht als nachgewiesen gilt.
+    proofNote = ` — ${WORKER_PROOF_DEFERRED_MESSAGE}`;
   }
 
   // req-046: a finished Requirement/Bug gets a Release-Info in the target

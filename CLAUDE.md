@@ -108,6 +108,13 @@ Nachweis nicht oder ist dev nicht erreichbar, ist das Requirement nicht
 fertig und landet in `failed/`. Bugs und reine Logik brauchen keinen
 Nachweis.
 
+Beschreibt ein Requirement, wie sich der Worker selbst verhält (seine
+Läufe, Prüfungen, Pushes), stuft der Arbeitslauf `LAUFZEITVERHALTEN:
+Worker` ein (bug-054): In dev läuft kein Worker, und der bauende Lauf
+läuft noch mit der alten Fassung — ein Nachweis ist dort nicht möglich.
+Das Requirement landet ohne Nachweis in `done/`; der Verlauf sagt
+ausdrücklich, dass der Beleg am nächsten echten Lauf aussteht.
+
 Hinter die Anmeldung kommt der Worker in dev über den Nachweis-Zugang
 (bug-045, siehe [delivery/devops.md](delivery/devops.md)), und über
 `/api/version` erfährt er, ob dev schon seinen Stand ausliefert. Was er

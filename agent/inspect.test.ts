@@ -14,6 +14,10 @@ function fakeDocker(overrides: Partial<InspectDocker> = {}): InspectDocker {
     exec: refuse,
     logs: async () => "",
     restart: refuse,
+    // req-068: Anhalten und Starten sind Eingriffe — am lesenden Zugang
+    // (req-055) gibt es sie nicht, genau wie den Neustart.
+    stop: refuse,
+    start: refuse,
     stats: refuse,
     config: refuse,
     ...overrides,

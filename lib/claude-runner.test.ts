@@ -905,7 +905,24 @@ describe("Nachweis in dev (req-059)", () => {
     const p = fileTaskPrompt("delivery/requirements/in-progress/req-001.md");
     expect(p).toContain("LAUFZEITVERHALTEN: ja");
     expect(p).toContain("LAUFZEITVERHALTEN: nein");
+    // bug-054: das Verhalten des Workers selbst hat eine eigene Einstufung
+    expect(p).toContain("LAUFZEITVERHALTEN: Worker");
     expect(p.indexOf("LAUFZEITVERHALTEN")).toBeLessThan(p.lastIndexOf(RELEASE_INFO_MARKER));
+  });
+
+  it("nennt reine Darstellung als Fall für 'nein' (req-069)", () => {
+    // Mitdenkas req-063 (Logo, Favicon, App-Icon) lief zwei Stunden, weil der
+    // Lauf sich als "ja" einstufte und dann auf den Deploy wartete — der
+    // Mitdenkas 22-Minuten-Suite noch einmal fährt. Für ein Icon bringt der
+    // Blick auf die laufende Seite nichts, was die Tests nicht besser zeigen.
+    const p = fileTaskPrompt("delivery/requirements/in-progress/req-001.md");
+    expect(p).toMatch(/Darstellung/);
+    expect(p).toMatch(/Logos?|Favicons?/);
+    // Die Ausnahme darf nicht zur Lücke werden: Verhalten und Zweifel → "ja".
+    expect(p).toMatch(/Verhalten berührt/);
+    expect(p).toMatch(/nicht sicher/);
+    // Und sie bleibt nachvollziehbar.
+    expect(p).toMatch(/Nenne bei "nein" wegen reiner Darstellung/);
   });
 
   const p = devProofPrompt({

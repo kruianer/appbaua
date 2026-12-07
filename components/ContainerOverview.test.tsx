@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ContainerOverview } from "./ContainerOverview";
 import type { ContainerGroup } from "@/lib/container-overview";
@@ -11,6 +11,8 @@ const PROD_GROUP: ContainerGroup = {
   key: "r1-prod",
   label: "appbaua · prod",
   memoryBytesTotal: 412 * 1024 * 1024,
+  project: "appbaua-prod",
+  stopped: false,
   containers: [
     {
       id: "a",
@@ -35,6 +37,8 @@ const SONSTIGE_GROUP: ContainerGroup = {
   key: "sonstige",
   label: "Sonstige",
   memoryBytesTotal: 0,
+  project: "appbaua-prod",
+  stopped: false,
   containers: [
     {
       id: "c",
@@ -130,6 +134,8 @@ describe("Container-Übersicht (req-042)", () => {
         key: "sonstige",
         label: "Sonstige",
         memoryBytesTotal: 0,
+        project: "appbaua-prod",
+        stopped: false,
         containers: [
           {
             id: "lang",
@@ -172,6 +178,8 @@ describe("Container-Übersicht (req-042)", () => {
           key: "g",
           label: "appbaua · prod",
           memoryBytesTotal: 500 * 1024 * 1024,
+          project: "appbaua-prod",
+          stopped: false,
           containers: [
             {
               id: "big",
@@ -238,5 +246,129 @@ describe("Container-Übersicht (req-042)", () => {
       expect(total.textContent).toMatch(/Gesamt/);
       expect(total.textContent).toMatch(/412 MB.*3\.2 %/);
     });
+  });
+});
+
+describe("Umgebung anhalten und starten (req-068)", () => {
+  const WELLARITA: ContainerGroup = {
+    key: "r2-dev",
+    label: "Wellarita · dev",
+    memoryBytesTotal: 249 * 1024 * 1024,
+    project: "wellarita-dev",
+    stopped: false,
+    containers: [
+      {
+        id: "wa",
+        name: "wellarita-dev-app-1",
+        state: "running",
+        status: "Up 2 days",
+        memoryBytes: 249 * 1024 * 1024,
+        cpuPercent: 4.1,
+      },
+    ],
+  };
+
+  let switchCalls: { project: string; action: string }[];
+
+  /** Die Übersicht mit diesen Gruppen, und appbaua läuft in `own`. */
+  function mount(gs: ContainerGroup[], own: string | null) {
+    switchCalls = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/health/environments" && init?.method === "POST") {
+        switchCalls.push(JSON.parse(String(init.body)));
+        return { ok: true, json: async () => ({ project: "x", containers: [] }) };
+      }
+      return { ok: true, json: async () => ({ groups: gs, ownProject: own }) };
+    });
+    render(<ContainerOverview />);
+  }
+
+  it("AC1: 'Anhalten' schaltet die ganze Umgebung, nach Rückfrage", async () => {
+    mount([WELLARITA], "appbaua-prod");
+    await screen.findByText("Wellarita · dev");
+    await userEvent.click(screen.getByRole("button", { name: "Anhalten" }));
+    // Erst die Rückfrage — noch ist nichts passiert.
+    expect(await screen.findByText("Umgebung anhalten?")).toBeInTheDocument();
+    expect(switchCalls).toEqual([]);
+    const sheet = screen.getByRole("dialog");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Anhalten" }));
+    await waitFor(() =>
+      expect(switchCalls).toEqual([{ project: "wellarita-dev", action: "stop" }]),
+    );
+  });
+
+  it("AC4: Abbrechen tut nichts", async () => {
+    mount([WELLARITA], "appbaua-prod");
+    await screen.findByText("Wellarita · dev");
+    await userEvent.click(screen.getByRole("button", { name: "Anhalten" }));
+    await screen.findByText("Umgebung anhalten?");
+    await userEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+    await waitFor(() => expect(screen.queryByText("Umgebung anhalten?")).toBeNull());
+    expect(switchCalls).toEqual([]);
+  });
+
+  it("AC5: prod verlangt eine zweite, ausdrückliche Bestätigung", async () => {
+    const prod = { ...WELLARITA, key: "r2-prod", label: "Wellarita · prod", project: "wellarita-prod" };
+    mount([prod], "appbaua-prod");
+    await screen.findByText("Wellarita · prod");
+    await userEvent.click(screen.getByRole("button", { name: "Anhalten" }));
+    // Die Rückfrage nennt prod beim Namen und führt noch nichts aus.
+    expect(await screen.findByText(/prod-Umgebung/)).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Weiter" }));
+    expect(switchCalls).toEqual([]);
+    // Erst die zweite Stufe schaltet.
+    expect(await screen.findByText(/Wirklich die prod-Umgebung anhalten\?/)).toBeInTheDocument();
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Anhalten" }),
+    );
+    await waitFor(() =>
+      expect(switchCalls).toEqual([{ project: "wellarita-prod", action: "stop" }]),
+    );
+  });
+
+  it("AC6: die eigene prod-Umgebung hat keinen Anhalten-Knopf", async () => {
+    mount([PROD_GROUP], "appbaua-prod");
+    await screen.findByText("appbaua · prod");
+    expect(screen.queryByRole("button", { name: "Anhalten" })).toBeNull();
+  });
+
+  it("AC7: appbaua dev hat einen, obwohl appbaua prod läuft", async () => {
+    const devGroup = {
+      ...PROD_GROUP,
+      key: "r1-dev",
+      label: "appbaua · dev",
+      project: "appbaua-dev",
+    };
+    mount([devGroup], "appbaua-prod");
+    await screen.findByText("appbaua · dev");
+    expect(screen.getByRole("button", { name: "Anhalten" })).toBeInTheDocument();
+  });
+
+  it("AC2: eine angehaltene Umgebung zeigt 'Starten' und schaltet zurück", async () => {
+    const stopped = { ...WELLARITA, stopped: true };
+    mount([stopped], "appbaua-prod");
+    await screen.findByText("Wellarita · dev");
+    expect(screen.getByText("angehalten")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Starten" }));
+    await screen.findByText("Umgebung starten?");
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Starten" }),
+    );
+    await waitFor(() =>
+      expect(switchCalls).toEqual([{ project: "wellarita-dev", action: "start" }]),
+    );
+  });
+
+  it("AC10: nennt, welche Umgebungen angehalten sind", async () => {
+    const stopped = { ...WELLARITA, stopped: true };
+    mount([PROD_GROUP, stopped], "appbaua-prod");
+    await screen.findByText("Wellarita · dev");
+    expect(await screen.findByText(/Eine Umgebung ist angehalten/)).toBeInTheDocument();
+  });
+
+  it("'Sonstige' lässt sich nicht umschalten — kein Projekt", async () => {
+    mount([SONSTIGE_GROUP], "appbaua-prod");
+    await screen.findByText("Sonstige");
+    expect(screen.queryByRole("button", { name: "Anhalten" })).toBeNull();
   });
 });

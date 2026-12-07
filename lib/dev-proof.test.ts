@@ -4,6 +4,7 @@ import {
   DEV_UNREACHABLE_MESSAGE,
   NO_DEV_URL_REASON,
   NO_VERDICT_REASON,
+  WORKER_PROOF_DEFERRED_MESSAGE,
   devProofText,
   needsDevProof,
   parseDevProof,
@@ -29,6 +30,16 @@ describe("runtimeBehaviour / needsDevProof (req-059)", () => {
   it("AC1/AC4: ja asks for a proof, nein does not", () => {
     expect(needsDevProof("LAUFZEITVERHALTEN: ja")).toBe(true);
     expect(needsDevProof(`LAUFZEITVERHALTEN: nein\n${RELEASE_INFO_MARKER}\nx`)).toBe(false);
+  });
+
+  // bug-054: ein Requirement über den Worker selbst lässt sich in dev nicht
+  // nachweisen — dort läuft kein Worker, und der bauende Lauf läuft noch mit
+  // der alten Fassung. Es bekommt eine eigene Einstufung statt failed/.
+  it("bug-054: Worker -> no proof in dev, but its own classification", () => {
+    expect(runtimeBehaviour("fertig\nLAUFZEITVERHALTEN: Worker\n")).toBe("worker");
+    expect(runtimeBehaviour("**LAUFZEITVERHALTEN:** worker")).toBe("worker");
+    expect(needsDevProof(`LAUFZEITVERHALTEN: Worker\n${RELEASE_INFO_MARKER}\nx`)).toBe(false);
+    expect(WORKER_PROOF_DEFERRED_MESSAGE).toContain("nächsten echten Lauf");
   });
 
   it("declared done without saying -> proof required; nothing said at all -> as before", () => {

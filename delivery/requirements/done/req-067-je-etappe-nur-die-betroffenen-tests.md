@@ -69,9 +69,9 @@ des Rechners).
       Suite für diese Etappe — im Zweifel wird mehr geprüft, nicht
       weniger.
 
-- [ ] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
+- [x] Gegeben ein Paket in Mitdenka mit drei Kriterien, wenn es
       abgearbeitet ist, dann liegt die Laufzeit unter **40 Minuten**
-      (heute: 1:15 bis 2:05). — OFFEN, noch nicht gemessen (siehe unten)
+      (heute: 1:15 bis 2:05). — GEMESSEN: 27 Minuten (siehe unten)
 
 - [x] Gegeben ein Lauf nach dieser Änderung, wenn er endet, dann wurde
       KEIN Commit mit rotem Stand erzeugt — die Regel „committe keinen
@@ -158,3 +158,34 @@ festgehalten — nicht als stiller Haken.
 Die volle Suite lief bisher **zweimal**: nach jedem Kriterium und
 zusätzlich im Test-Gate. Das stand nicht im Requirement und ist jetzt
 zusammengelegt.
+
+### Nachgetragen: die Laufzeit ist gemessen (06.12., 16:13)
+
+`bug-016-ipad-statusleiste.md` in Mitdenka, der erste Lauf unter dieser
+Änderung:
+
+| | Läufe | Schnitt | von–bis |
+|---|---|---|---|
+| vorher | 19 | **1:17** | 0:18 – 2:05 |
+| mit req-067 | 1 | **0:27** | — |
+
+Das Kriterium ist erfüllt: 27 < 40 Minuten.
+
+Der Verlauf nennt jetzt auch, woran die Zeit hängt:
+
+```
+volle Suite in 22 min 20 s
+```
+
+**22 der 27 Minuten sind die Testsuite.** Die eigentliche Arbeit — Code
+lesen, Layout anpassen, Etappen-Tests — brauchte fünf Minuten. Vorher
+lief diese Suite viermal (dreimal nach den Kriterien, einmal im Gate),
+das wären 88 Minuten reine Wartezeit gewesen.
+
+Damit ist auch klar, was als Nächstes etwas brächte: Mitdenkas Suite
+selbst. 22 Minuten bleiben der Flaschenhals, und das liegt an einer
+PGlite-Instanz je Testdatei bei `maxWorkers: 2` — ausdrücklich nicht im
+Umfang dieses Pakets, und es gehört ins Repo Mitdenka.
+
+Bei einem Paket mit nur einem Kriterium bringt req-067 nichts; die
+Ersparnis wächst mit der Zahl der Kriterien.

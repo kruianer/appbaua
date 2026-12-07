@@ -25,15 +25,32 @@ export function ContainerOverview() {
   const [measuring, setMeasuring] = useState(true);
   const [pending, setPending] = useState<{ id: string; name: string } | null>(null);
   const [restarting, setRestarting] = useState(false);
+  // req-068: Eine ganze Umgebung anhalten oder starten. `confirmed` trennt die
+  // zwei Stufen bei prod: erst die Rückfrage, dann die ausdrückliche zweite.
+  const [envPending, setEnvPending] = useState<{
+    project: string;
+    label: string;
+    action: "stop" | "start";
+    prod: boolean;
+    confirmed: boolean;
+  } | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // req-068: Welche Umgebung appbaua selbst ist — sagt der Server, nicht der Browser.
+  const [ownEnvProject, setOwnEnvProject] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/health/containers", { cache: "no-store" });
       if (!res.ok) return;
-      const data = (await res.json()) as { groups?: ContainerGroup[]; measuring?: boolean };
+      const data = (await res.json()) as {
+        groups?: ContainerGroup[];
+        measuring?: boolean;
+        ownProject?: string | null;
+      };
       setGroups(data.groups ?? []);
       setMeasuring(data.measuring ?? false);
+      setOwnEnvProject(data.ownProject ?? null);
     } catch {
       /* letzten bekannten Stand stehen lassen */
     }
@@ -76,6 +93,41 @@ export function ContainerOverview() {
       setRestarting(false);
     }
   }, [pending, restarting, load]);
+
+  const doSwitch = useCallback(async () => {
+    if (!envPending || switching) return;
+    // Bei prod braucht es die zweite Bestätigung, bevor etwas passiert.
+    if (envPending.action === "stop" && envPending.prod && !envPending.confirmed) {
+      setEnvPending({ ...envPending, confirmed: true });
+      return;
+    }
+    setSwitching(true);
+    try {
+      const res = await fetch("/api/health/environments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: envPending.project, action: envPending.action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const verb = envPending.action === "stop" ? "angehalten" : "gestartet";
+      setNote(
+        res.ok
+          ? `${envPending.label} wurde ${verb}.`
+          : (data.error ?? `${envPending.label}: Umschalten fehlgeschlagen.`),
+      );
+      setEnvPending(null);
+      await load();
+    } catch {
+      setNote(`${envPending.label}: Umschalten fehlgeschlagen.`);
+      setEnvPending(null);
+    } finally {
+      setSwitching(false);
+    }
+  }, [envPending, switching, load]);
+
+  // Wie viel Speicher die angehaltenen Umgebungen gerade NICHT belegen —
+  // die Auskunft, für die diese Funktion gebaut ist (req-068).
+  const stoppedGroups = (groups ?? []).filter((g) => g.stopped && g.project);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
@@ -142,6 +194,15 @@ export function ContainerOverview() {
         </div>
       )}
 
+      {stoppedGroups.length > 0 && (
+        <div data-stopped-summary style={{ fontSize: 13, color: "var(--color-text-muted)" }}>
+          {stoppedGroups.length === 1
+            ? "Eine Umgebung ist angehalten"
+            : `${stoppedGroups.length} Umgebungen sind angehalten`}
+          : {stoppedGroups.map((g) => g.label).join(", ")}.
+        </div>
+      )}
+
       <div
         data-groups-grid
         style={{
@@ -173,8 +234,29 @@ export function ContainerOverview() {
                 >
                   {g.label}
                 </span>
-                <span data-group-summary style={{ fontSize: 13, fontWeight: 600 }}>
-                  {formatMemory(g.memoryBytesTotal)} Speicher · {formatCpuPercent(cpuTotal)} CPU
+                <span style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+                  <span data-group-summary style={{ fontSize: 13, fontWeight: 600 }}>
+                    {g.stopped
+                      ? "angehalten"
+                      : `${formatMemory(g.memoryBytesTotal)} Speicher · ${formatCpuPercent(cpuTotal)} CPU`}
+                  </span>
+                  {g.project && canSwitch(g.project, ownEnvProject) && (
+                    <button
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: "2px 10px" }}
+                      onClick={() =>
+                        setEnvPending({
+                          project: g.project as string,
+                          label: g.label,
+                          action: g.stopped ? "start" : "stop",
+                          prod: (g.project as string).endsWith("-prod"),
+                          confirmed: false,
+                        })
+                      }
+                    >
+                      {g.stopped ? "Starten" : "Anhalten"}
+                    </button>
+                  )}
                 </span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -243,8 +325,92 @@ export function ContainerOverview() {
           </div>
         </div>
       )}
+
+      {envPending && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "var(--space-4)",
+            zIndex: 50,
+          }}
+        >
+          <div
+            style={{
+              width: "min(420px, 100%)",
+              background: "var(--color-surface)",
+              borderRadius: "var(--radius-lg)",
+              padding: "var(--space-4)",
+              boxShadow: "var(--shadow-lg)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--space-3)",
+            }}
+          >
+            <h4 style={{ margin: 0 }}>
+              {envPending.action === "start"
+                ? "Umgebung starten?"
+                : envPending.confirmed
+                  ? "Wirklich die prod-Umgebung anhalten?"
+                  : "Umgebung anhalten?"}
+            </h4>
+            <p style={{ margin: 0, fontSize: 14 }}>
+              {envPending.action === "start" ? (
+                <>
+                  <strong>{envPending.label}</strong> wird mit allen Containern wieder
+                  gestartet. Die Daten sind unverändert.
+                </>
+              ) : envPending.prod ? (
+                <>
+                  <strong>{envPending.label}</strong> ist eine <strong>prod-Umgebung</strong>.
+                  Sie ist danach nicht mehr erreichbar, bis du sie wieder startest. Die Daten
+                  bleiben erhalten.
+                </>
+              ) : (
+                <>
+                  <strong>{envPending.label}</strong> wird mit allen Containern angehalten.
+                  Die Daten bleiben erhalten, ein Start bringt sie unverändert zurück.
+                </>
+              )}
+            </p>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "var(--space-2)",
+                marginTop: "var(--space-2)",
+              }}
+            >
+              <button className="btn btn-secondary" onClick={() => setEnvPending(null)}>
+                Abbrechen
+              </button>
+              <button className="btn btn-primary" onClick={doSwitch} disabled={switching}>
+                {envPending.action === "start"
+                  ? "Starten"
+                  : envPending.prod && !envPending.confirmed
+                    ? "Weiter"
+                    : "Anhalten"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+/**
+ * Darf diese Umgebung umgeschaltet werden (req-068)? Die eigene prod-Umgebung
+ * nicht — appbaua kann sich nicht selbst abschalten. appbaua-dev schon.
+ */
+export function canSwitch(project: string, own: string | null): boolean {
+  return !(own !== null && own === project && own.endsWith("-prod"));
 }
 
 function sumMemoryBytes(groups: ContainerGroup[]): number {

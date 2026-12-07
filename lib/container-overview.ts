@@ -24,6 +24,15 @@ export type ContainerGroup = {
   label: string;
   containers: ContainerRow[];
   memoryBytesTotal: number;
+  /**
+   * Das Compose-Projekt dieser Gruppe, z.B. "wellarita-dev" (req-068) — die
+   * Einheit, die sich anhalten und starten lässt. Null bei "Sonstige": Was
+   * dort landet, gehört zu keinem Projekt dieses Standards und wird darum
+   * auch nicht als Umgebung umgeschaltet.
+   */
+  project: string | null;
+  /** True, wenn KEIN Container dieser Gruppe läuft (req-068). */
+  stopped: boolean;
 };
 
 export type ContainerOverview = {
@@ -154,6 +163,13 @@ export function containerSince(status: string): string | null {
  * delivery/health.md "Nicht prüfen"), gehört hier trotzdem zu seiner Gruppe:
  * genau sein Speicherverbrauch ist ja die Frage, die diese Ansicht beantwortet.
  */
+/** Das Compose-Projekt, zu dem die Zeilen dieser Gruppe gehören (req-068). */
+function projectOf(containers: DockerContainer[], rows: ContainerRow[]): string | null {
+  const first = rows[0];
+  if (!first) return null;
+  return containers.find((c) => c.id === first.id)?.project || null;
+}
+
 export function buildContainerOverview(
   repos: Repo[],
   containers: DockerContainer[],
@@ -181,6 +197,10 @@ export function buildContainerOverview(
         label: `${repo.name} · ${env}`,
         containers: rows,
         memoryBytesTotal: sumMemory(rows),
+        // Alle Container einer Gruppe teilen dasselbe Projekt — der erste
+        // nennt es also für alle.
+        project: projectOf(containers, rows),
+        stopped: rows.every((r) => r.state !== "running"),
       });
     }
   }
@@ -192,6 +212,8 @@ export function buildContainerOverview(
       label: SONSTIGE_LABEL,
       containers: rest,
       memoryBytesTotal: sumMemory(rest),
+      project: null,
+      stopped: rest.every((r) => r.state !== "running"),
     });
   }
 
