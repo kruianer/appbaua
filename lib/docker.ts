@@ -81,6 +81,14 @@ export interface DockerClient {
   logs(id: string, tail: number): Promise<string>;
   /** Genau diesen einen Container neu starten — nur auf Klick (req-032). */
   restart(id: string): Promise<void>;
+  /**
+   * Genau diesen einen Container anhalten — nur auf Klick (req-068). Der
+   * Container bleibt bestehen, seine Volumes auch: Angehalten ist nicht
+   * entfernt, und `start` bringt ihn unverändert zurück.
+   */
+  stop(id: string): Promise<void>;
+  /** Einen angehaltenen Container wieder starten (req-068). */
+  start(id: string): Promise<void>;
   /** Speicher- und CPU-Momentaufnahme eines laufenden Containers (req-042). */
   stats(id: string): Promise<ContainerStatsSample>;
 }
@@ -270,6 +278,28 @@ export function createSocketDocker(
       );
     },
 
+    async stop(id) {
+      expectOk(
+        await request(
+          socketPath,
+          "POST",
+          `/containers/${encodeURIComponent(id)}/stop`,
+        ),
+        "Anhalten",
+      );
+    },
+
+    async start(id) {
+      expectOk(
+        await request(
+          socketPath,
+          "POST",
+          `/containers/${encodeURIComponent(id)}/start`,
+        ),
+        "Starten",
+      );
+    },
+
     async stats(id) {
       // stream=false: EINE Antwort statt eines Dauerstroms. Die Prozentrechnung
       // selbst passiert erst mit der zweiten Aufnahme, in cpuPercentFromSamples.
@@ -412,6 +442,12 @@ export function createRemoteDocker(
     },
     async restart(id) {
       await post(`/containers/${encodeURIComponent(id)}/restart`);
+    },
+    async stop(id) {
+      await post(`/containers/${encodeURIComponent(id)}/stop`);
+    },
+    async start(id) {
+      await post(`/containers/${encodeURIComponent(id)}/start`);
     },
     async stats(id) {
       const data = (await call(

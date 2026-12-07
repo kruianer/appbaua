@@ -1,4 +1,5 @@
 import { listRepos } from "./repo-service";
+import { isDevOrigin } from "./proof-access";
 import { type ContainerStatsSample, type DockerClient, createDockerClient } from "./docker";
 import type { DockerContainer } from "./health";
 import {
@@ -105,6 +106,11 @@ export async function runContainerMeasurement(
 export type ContainerOverviewView = ContainerOverview & {
   /** True, solange noch keine einzige Messrunde durchgelaufen ist. */
   measuring: boolean;
+  /**
+   * Die Umgebung, in der appbaua selbst läuft (req-068) — die Oberfläche zeigt
+   * dort keinen "Anhalten"-Knopf. Null, wenn die eigene Adresse unbekannt ist.
+   */
+  ownProject: string | null;
 };
 
 /**
@@ -114,10 +120,12 @@ export type ContainerOverviewView = ContainerOverview & {
  */
 export async function readContainerOverview(): Promise<ContainerOverviewView> {
   const repos = await listRepos();
-  if (!lastSnapshot) return { groups: [], measuring: true };
+  const own = ownProject();
+  if (!lastSnapshot) return { groups: [], measuring: true, ownProject: own };
   return {
     ...buildContainerOverview(repos, lastSnapshot.containers, lastSnapshot.stats),
     measuring: false,
+    ownProject: own,
   };
 }
 
@@ -157,4 +165,96 @@ export async function restartContainer(
     };
   }
   return { ok: true, container: target.name };
+}
+
+/**
+ * req-068: Eine ganze Umgebung anhalten oder wieder starten — "wellarita-dev"
+ * als Einheit, nicht einzelne Container. Die Einheit ist das Compose-Projekt,
+ * so wie die Übersicht schon gruppiert: Eine App ohne ihre Datenbank
+ * anzuhalten erzeugt mehr Verwirrung als Nutzen.
+ *
+ * Angehalten ist NICHT entfernt: Die Container bleiben bestehen, ihre Volumes
+ * auch, und `start` bringt sie unverändert zurück. Darum `stop`/`start` und
+ * nicht `down`/`up`.
+ *
+ * Die eigene prod-Umgebung ist ausgenommen (appbaua kann sich nicht selbst
+ * abschalten); appbaua-dev darf angehalten werden wie jede andere.
+ */
+export type EnvironmentSwitchResult =
+  | { ok: true; project: string; containers: string[] }
+  | { ok: false; error: string };
+
+/**
+ * Die Umgebung, in der diese App selbst läuft — die darf sie nicht anhalten.
+ * `origin` ist die eigene Adresse (APP_ORIGIN); ohne sie ist nichts bekannt
+ * und damit nichts geschützt.
+ */
+export function ownProject(origin = process.env.APP_ORIGIN): string | null {
+  const trimmed = origin?.trim();
+  if (!trimmed) return null;
+  return isDevOrigin(trimmed) ? "appbaua-dev" : "appbaua-prod";
+}
+
+/**
+ * Darf diese Umgebung angehalten werden? Nur die eigene prod-Umgebung ist
+ * tabu — appbaua-dev anzuhalten ist erlaubt und ändert an appbaua-prod nichts.
+ */
+export function mayStop(project: string, origin = process.env.APP_ORIGIN): boolean {
+  const own = ownProject(origin);
+  return !(own !== null && own === project && own.endsWith("-prod"));
+}
+
+async function switchEnvironment(
+  project: string,
+  action: "stop" | "start",
+  deps?: { docker?: DockerClient; origin?: string },
+): Promise<EnvironmentSwitchResult> {
+  if (action === "stop" && !mayStop(project, deps?.origin)) {
+    return { ok: false, error: "Die eigene Umgebung kann nicht angehalten werden." };
+  }
+  const docker = deps?.docker ?? createDockerClient();
+
+  let containers: DockerContainer[];
+  try {
+    containers = await docker.list();
+  } catch {
+    return { ok: false, error: "Docker nicht erreichbar." };
+  }
+
+  const hit = containers.filter((c) => c.project === project);
+  if (hit.length === 0) return { ok: false, error: "Umgebung nicht gefunden." };
+
+  // Jeder Container einzeln: Scheitert einer, sagen wir das und behaupten
+  // nicht, die ganze Umgebung sei umgeschaltet.
+  const done: string[] = [];
+  for (const c of hit) {
+    try {
+      if (action === "stop") await docker.stop(c.id);
+      else await docker.start(c.id);
+      done.push(c.name);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : "unbekannt";
+      return {
+        ok: false,
+        error: `${c.name}: ${why}${done.length ? ` (${done.length} vorher umgeschaltet)` : ""}`,
+      };
+    }
+  }
+  return { ok: true, project, containers: done.sort() };
+}
+
+/** Eine ganze Umgebung anhalten, auf ausdrücklichen Klick (req-068). */
+export async function stopEnvironment(
+  project: string,
+  deps?: { docker?: DockerClient; origin?: string },
+): Promise<EnvironmentSwitchResult> {
+  return switchEnvironment(project, "stop", deps);
+}
+
+/** Eine angehaltene Umgebung wieder starten (req-068). */
+export async function startEnvironment(
+  project: string,
+  deps?: { docker?: DockerClient; origin?: string },
+): Promise<EnvironmentSwitchResult> {
+  return switchEnvironment(project, "start", deps);
 }

@@ -61,6 +61,8 @@ function dockerStub(logs: Record<string, string>) {
       return logs[id] ?? "";
     },
     async restart() {},
+    async stop() {},
+    async start() {},
     async stats() {
       return { memoryBytes: 0, cpuTotalUsage: 0, cpuSystemUsage: 0, onlineCpus: 1 };
     },

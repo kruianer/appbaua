@@ -13,6 +13,8 @@
 //   POST /containers/:id/exec        ein Befehl aus der Erlaubnisliste
 //   GET  /containers/:id/logs?tail=N die letzten N Logzeilen (req-035)
 //   POST /containers/:id/restart     Neustart genau dieses Containers
+//   POST /containers/:id/stop        Diesen Container anhalten (req-068)
+//   POST /containers/:id/start       Ihn wieder starten (req-068)
 //   GET  /containers/:id/stats       Speicher/CPU-Momentaufnahme (req-042)
 //   GET  /secrets                    Namen der Geheimnisse, nie ein Wert (req-056)
 // Alles andere ist 404. Insbesondere gibt es keinen Durchgriff auf die
@@ -128,6 +130,16 @@ const server = http.createServer(async (req, res) => {
       if (target.kind !== "restart") return {};
       await docker.restart(target.id);
       return { restarted: target.id };
+    },
+    stop: async () => {
+      if (target.kind !== "stop") return {};
+      await docker.stop(target.id);
+      return { stopped: target.id };
+    },
+    start: async () => {
+      if (target.kind !== "start") return {};
+      await docker.start(target.id);
+      return { started: target.id };
     },
     stats: async () => {
       if (target.kind !== "stats") return {};
