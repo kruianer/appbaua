@@ -55,11 +55,16 @@ export const QUERY_TIMEOUT = "4s";
  * Der psql-Aufruf, der eine bereits geprüfte Abfrage lesend ausführt. Jede
  * `-c` geht als eigene Anweisung an den Server; ON_ERROR_STOP bricht nach der
  * ersten fehlgeschlagenen ab, -X ignoriert eine ~/.psqlrc im Container.
+ * pager=off ist Pflicht: docker exec läuft mit TTY, und eine lange Ausgabe
+ * öffnete sonst einen Pager, der nie endet — die Verbindung blieb „idle in
+ * transaction“ stehen, bis die Datenbank keine Clients mehr annahm.
  */
 export function readOnlyPsql(user: string, database: string, sql: string): string[] {
   return [
     "psql",
     "-X",
+    "-P",
+    "pager=off",
     "-v",
     "ON_ERROR_STOP=1",
     "-U",

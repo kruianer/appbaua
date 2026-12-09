@@ -66,6 +66,13 @@ describe("readOnlyPsql — ausgeführt in einer lesenden Transaktion", () => {
     // Bricht nach dem ersten Fehler ab, statt danach weiterzumachen.
     expect(cmd.join(" ")).toContain("-v ON_ERROR_STOP=1");
   });
+
+  it("schaltet den Pager ab – mit TTY wartete psql sonst ewig und hielt die Transaktion offen", () => {
+    // Am 09.12. hingen so in mitdenka-dev ~200 Verbindungen „idle in transaction“,
+    // bis die Datenbank keine Clients mehr annahm.
+    const cmd = readOnlyPsql("lgt", "lgt", "SELECT 1");
+    expect(cmd.join(" ")).toContain("-P pager=off");
+  });
 });
 
 describe("cleanQueryOutput", () => {
