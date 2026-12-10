@@ -1,11 +1,57 @@
-# Business-Requirements-Dokumente
+# Business Requirements
 
-Hier legst du ein Dokument ab, in dem du viele Business Requirements
-deiner App beschrieben hast — was sie tun soll, nicht wie. Der Worker
-macht daraus nach und nach Requirement-Entwürfe (Task-Typ "Business
-Requirements", req-060).
+Hier beschreibst du, was deine App tun soll — nicht wie. Der Worker macht
+daraus nach und nach Requirement-Entwürfe (Task-Typ "Business
+Requirements", req-060). Es gibt zwei Formen; empfohlen ist die erste.
+
+## Eine Datei je Business Requirement (empfohlen)
+
+Jedes Business Requirement ist eine eigene Datei (req-070). Ihr Ordner
+sagt, wie weit der Worker damit ist — dieselben Postfächer wie bei den
+Requirements:
+
+| Ordner | Bedeutung |
+|---|---|
+| `draft/` | noch nicht fertig geschrieben; der Worker rührt es nicht an |
+| `ready/` | fertig; der Worker macht daraus einen Requirement-Entwurf |
+| `in-progress/` | wird gerade verarbeitet |
+| `done/` | ein Requirement-Entwurf ist daraus entstanden |
+| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf |
+
+Der Dateiname beginnt mit der Kennung, z.B.
+`ready/GAS-01-gaesteliste-mit-nickname.md`; dieselbe Kennung steht im
+Frontmatter als `id`:
+
+```markdown
+---
+id: "GAS-01"
+titel: "GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe"
+---
+
+## GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe
+
+Es gibt eine Gästeliste. Pro Gast ist nur der Nickname Pflicht.
+```
+
+- Der Worker nimmt zuerst, was in `in-progress/` liegengeblieben ist
+  (ein abgebrochener Lauf), dann `ready/` — jeweils nach Dateiname.
+- Er schiebt die Datei nach `in-progress/`, lässt den Entwurf schreiben
+  und legt sie mit dem Entwurf nach `done/`. Entsteht kein Entwurf, geht
+  sie nach `failed/`; der Grund steht im Verlauf.
+- Der Fortschritt ist der Ordner: Löschst du einen Entwurf, bleibt die
+  Datei in `done/` und wird **nicht** erneut verarbeitet. Soll sie noch
+  einmal drankommen, schiebe sie zurück nach `ready/`.
+- Allgemeines, das keine Anforderung ist (Rollen, Begriffe, was die App
+  nicht kann, Entscheidungsprotokoll), gehört nach `ueberblick/` — nie
+  direkt in diesen Ordner, sonst liest der Worker es als Dokument.
+- Angelegt werden die Dateien am besten mit dem Skill
+  `capture-business-requirements`. Er teilt auch ein vorhandenes
+  Dokument (die zweite Form) einmalig in Dateien auf.
 
 ## So legst du ein Dokument ab
+
+Die frühere Form, die weiter funktioniert: ein Sammeldokument mit vielen
+Business Requirements.
 
 1. Speichere das Dokument als Markdown-Datei (`.md`) direkt in diesem
    Ordner, z.B. `delivery/business-requirements/ischenka.md`, und
@@ -35,7 +81,13 @@ Die `README.md` hier ist kein Dokument. Mehrere Dokumente werden nach
 Dateiname abgearbeitet, jedes von vorn nach hinten. Das Dokument bleibt
 deines — der Worker liest es nur.
 
-## Was dann passiert
+Bei einem Dokument gilt ein Business Requirement als bearbeitet, solange
+irgendwo unter `delivery/requirements/` (draft, ready, in-progress, done,
+failed) ein Entwurf davon liegt oder eine Notiz in `schon-gebaut/`.
+Löschst du einen Entwurf oder eine Notiz, ist es wieder offen und kommt
+beim nächsten Lauf erneut dran.
+
+## Was in beiden Fällen gilt
 
 - Pro Lauf nimmt der Worker die nächsten 10 noch offenen Business
   Requirements und schreibt für jedes einen Entwurf nach
@@ -50,9 +102,4 @@ deines — der Worker liest es nur.
   "# Herkunft".
 - Ist ein Business Requirement schon gebaut, entsteht kein Entwurf,
   sondern eine kurze Notiz in `schon-gebaut/`; der Grund steht im
-  Verlauf.
-- Ein Business Requirement gilt als bearbeitet, solange irgendwo unter
-  `delivery/requirements/` (draft, ready, in-progress, done, failed) ein
-  Entwurf davon liegt oder eine Notiz in `schon-gebaut/`. Löschst du
-  einen Entwurf oder eine Notiz, ist es wieder offen und kommt beim
-  nächsten Lauf erneut dran.
+  Verlauf. Eine Datei geht dann trotzdem nach `done/`.

@@ -81,7 +81,7 @@ aufteilen.
       verarbeitet er es weiterhin wie bisher (req-060) — bestehende
       Projekte brechen nicht.
 
-- [ ] Gegeben ich rufe `capture-business-requirements` für eine neue App
+- [x] Gegeben ich rufe `capture-business-requirements` für eine neue App
       auf, wenn ich ein Business Requirement beschrieben habe, dann legt
       der Skill genau eine Datei in `ready/` ab, mit Kennung im
       Dateinamen und im Frontmatter.

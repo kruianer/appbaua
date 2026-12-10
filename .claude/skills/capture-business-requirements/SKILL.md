@@ -1,6 +1,6 @@
 ---
 name: capture-business-requirements
-description: Erarbeitet im Gespräch ein vollständiges Business-Requirements-Dokument für eine App — ausgehend von ihrer Vision, kapitelweise, mit detaillierten Rückfragen, bis jede Anforderung entschieden ist. Legt es in delivery/business-requirements/ ab, wo der Worker daraus Requirement-Entwürfe macht (req-060). Nutze diesen Skill, wenn der Betreiber beschreiben will, was eine App können soll ("lass uns die Business Requirements für X machen", "ich will alles aufschreiben, was die App tun soll", "BR-Dokument für das neue Projekt"). NICHT für ein einzelnes Requirement (capture-requirement) und nicht zum Umwandeln eines bestehenden Dokuments (format-business-requirements).
+description: Erarbeitet im Gespräch die vollständigen Business Requirements einer App — ausgehend von ihrer Vision, kapitelweise, mit detaillierten Rückfragen, bis jede Anforderung entschieden ist. Legt jedes Business Requirement als eigene Datei in delivery/business-requirements/ready/ ab, wo der Worker daraus Requirement-Entwürfe macht (req-060, req-070), und kann ein vorhandenes Sammeldokument einmalig in solche Dateien aufteilen. Nutze diesen Skill, wenn der Betreiber beschreiben will, was eine App können soll ("lass uns die Business Requirements für X machen", "ich will alles aufschreiben, was die App tun soll", "BR-Dokument für das neue Projekt") oder ein Sammeldokument aufteilen will ("teil das BR-Dokument auf", "eine Datei je Anforderung"). NICHT für ein einzelnes Requirement (capture-requirement) und nicht zum Umwandeln eines bestehenden Dokuments (format-business-requirements).
 ---
 
 # Ein Business-Requirements-Dokument erarbeiten
@@ -53,9 +53,15 @@ Spaltenköpfe der Tabellen bleiben, wie sie sind — der Worker liest sie.
    `delivery/idea/` (was schon gedacht wurde), die CLAUDE.md des Repos
    (Glossar, Areas, Technik-Vorgaben), und den Code, soweit er zeigt,
    was es schon gibt.
-5. **Liegt schon ein Dokument** in `delivery/business-requirements/`?
-   Dann schreibst du es fort, nicht neu. Lies es ganz, nimm sein
-   Kennungs-Schema und sein Entscheidungsprotokoll auf.
+5. **Liegen schon Business Requirements** in
+   `delivery/business-requirements/`? Als Dateien in den Postfächern
+   (`draft/`, `ready/`, `in-progress/`, `done/`, `failed/`): Dann
+   schreibst du fort, nicht neu — lies sie und den Überblick in
+   `ueberblick/`, nimm Kennungs-Schema und Entscheidungsprotokoll auf.
+   **Als Sammeldokument** direkt im Ordner: Biete an, es zuerst
+   aufzuteilen (Abschnitt „Ein Sammeldokument aufteilen" unten). Will
+   der Betreiber das nicht, schreibst du das Dokument fort wie bisher —
+   der Worker liest es weiterhin.
 
 Sag dem Betreiber in drei Sätzen, was du vorgefunden hast: was die
 Vision will, was schon gebaut ist, und wo du den größten
@@ -173,19 +179,104 @@ Bevor du abschließt, geh den Bestand gegen das Dokument:
    das Kapitel „Offene Punkte" — benannt, nicht verschwiegen. Ein
    leeres Kapitel mit „Keine. Alle Punkte sind geklärt." ist das Ziel.
 
-### Phase 5 — Ablegen
+### Phase 5 — Ablegen: eine Datei je Business Requirement
 
-1. Dateiname: `delivery/business-requirements/<app>.md` — kurz und
-   stabil. **Nie** eine Version oder ein Datum im Namen: Der
-   Fortschritt des Workers hängt am Paar (Dateiname, Kennung), und ein
-   neuer Name macht alle Anforderungen wieder offen.
-2. Zeig das Dokument vollständig oder, wenn es zu lang ist, seine
-   Gliederung mit Anzahl je Kapitel plus zwei Beispielkapitel.
-3. **Nach seiner Bestätigung:** `format-business-requirements` aufrufen.
-   Das wandelt die Tabellen ins Worker-Format um und prüft gegen den
-   echten Parser. Erst danach committen und pushen.
-4. Sag ihm die Zahlen: wie viele Business Requirements, wie viele davon
+Jedes Business Requirement wird **eine eigene Datei** (req-070). Ihr
+Ordner sagt, wie weit der Worker damit ist — dieselben Postfächer wie bei
+den Requirements:
+
+| Ordner | Bedeutung |
+|---|---|
+| `draft/` | noch nicht fertig geschrieben; der Worker rührt es nicht an |
+| `ready/` | fertig; der Worker macht daraus einen Requirement-Entwurf |
+| `in-progress/` | wird gerade verarbeitet |
+| `done/` | ein Requirement-Entwurf ist daraus entstanden |
+| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf |
+
+1. **Je entschiedenes Business Requirement genau eine Datei** in
+   `delivery/business-requirements/ready/`. Dateiname: die Kennung
+   unverändert vorn, dann der Titel als Slug —
+   `GAS-01-gaesteliste-mit-nickname.md`. Im Frontmatter steht dieselbe
+   Kennung als `id` und der Titel als `titel`; darunter die Anforderung
+   als Abschnitt mit Kennung in der Überschrift:
+
+   ```markdown
+   ---
+   id: "GAS-01"
+   titel: "GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe"
+   ---
+
+   ## GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe
+
+   Es gibt eine Gästeliste. Pro Gast ist nur der Nickname Pflicht;
+   Vorname, Nachname, E-Mail und Telefonnummer sind optional.
+
+   Status: fix
+   ```
+
+   Was noch nicht entschieden ist, kommt nach `draft/` statt `ready/`.
+   Gestrichene bekommen keine Datei — nenne sie dem Betreiber.
+2. **Der Überblick** (Einleitung, Rollen und Begriffe, „Ausdrücklich
+   nicht enthalten", „Nötige Änderungen an der Vision", „Offene
+   Punkte", Entscheidungsprotokoll) kommt nach
+   `delivery/business-requirements/ueberblick/<app>.md` — **nie direkt**
+   nach `delivery/business-requirements/`: Jede `.md` dort liest der
+   Worker als Sammeldokument und machte aus Kapiteln Requirements.
+3. **Gegen den echten Parser prüfen**, bevor du committest — im
+   appbaua-Repo:
+
+   ```bash
+   npm run br -- pruefen <pfad-zur-arbeitskopie-der-app>
+   ```
+
+   Das zählt die Dateien je Postfach und meldet jede Datei ohne
+   Kennung, mit falschem Namen, ohne Text oder mit einer Kennung, die
+   es schon gibt. **Erst bei `OK` weiter.**
+4. Zeig dem Betreiber die Zahl der Dateien je Postfach und zwei
+   Beispieldateien. **Nach seiner Bestätigung** committen und pushen.
+5. Sag ihm die Zahlen: wie viele Business Requirements, wie viele davon
    gestrichen, und wie lange der Worker im eingestellten Tempo braucht.
+
+Ein Business Requirement später zu ändern heißt dann: genau diese eine
+Datei ändern. Eine Datei in `done/` noch einmal verarbeiten lassen: sie
+zurück nach `ready/` schieben.
+
+### Ein Sammeldokument aufteilen (einmalig)
+
+Liegt ein Sammeldokument direkt in `delivery/business-requirements/`
+(das Format von früher), teilst du es auf Wunsch einmalig in Dateien
+auf. Bereits verarbeitete Anforderungen landen in `done/`, offene in
+`ready/`, und das Sammeldokument verschwindet. **Du schreibst dabei
+keinen Text selbst** — das Werkzeug übernimmt jeden Abschnitt wörtlich:
+
+```bash
+# im appbaua-Repo; zuerst nur ansehen, was entstehen würde:
+npm run br -- aufteilen <pfad-zur-arbeitskopie-der-app> <dokument.md>
+# dann wirklich schreiben:
+npm run br -- aufteilen <pfad-zur-arbeitskopie-der-app> <dokument.md> --schreiben
+```
+
+1. **Vorher `git pull`** in der Arbeitskopie der App — der Fortschritt
+   wird an den Entwürfen dort abgelesen (Frontmatter
+   `business_requirements_dokument` und `business_requirement`) und an
+   den Notizen in `schon-gebaut/`.
+2. Erst **ohne** `--schreiben` aufrufen. Das Werkzeug nennt: Zahl der
+   Anforderungen im Dokument, wie viele nach `done/` und wie viele nach
+   `ready/` gingen, und die Summe. Meldet es doppelte Kennungen, bricht
+   es ab — kläre sie mit dem Betreiber im Dokument, dann noch einmal.
+   Findet es keine oder viel zu wenige Anforderungen (z.B. weil sie in
+   Tabellenzeilen stehen), bring das Dokument zuerst mit
+   `format-business-requirements` ins Worker-Format.
+3. Zeig dem Betreiber die Zahlen. Nach seiner Bestätigung mit
+   `--schreiben` aufrufen; danach `npm run br -- pruefen <pfad>`.
+4. Was im Sammeldokument keine Anforderung war (Einleitung, Glossar,
+   Entscheidungsprotokoll …), legt das Werkzeug unverändert nach
+   `ueberblick/<dokument>.md`. Das Sammeldokument selbst ist entfernt;
+   Git behält es in der Historie.
+5. Committen und pushen erst nach `OK` der Prüfung.
+
+Die Kennungen bleiben dabei unverändert — sie stehen in den schon
+erzeugten Entwürfen und sind die Brücke zum Bestehenden.
 
 ### Phase 6 — Den nächsten Schritt nennen
 
@@ -198,6 +289,10 @@ Worker-Container). Und sag, wo das Tempo steht: Entwürfe je Lauf, Läufe
 je Tag und Woche.
 
 ## Vorlage
+
+Im Gespräch zeigst du die Anforderungen als Tabelle (eine je Zeile).
+Abgelegt wird jede Zeile als eigene Datei (Phase 5); der Rest dieser
+Vorlage ist der Überblick in `ueberblick/<app>.md`.
 
 ```markdown
 # <App> – Business Requirements
@@ -289,4 +384,8 @@ Fortsetzen:
 - **Eine Kennung neu vergeben**, die es schon einmal gab.
 - **Das Dokument ablegen, ohne es gezeigt zu haben.**
 - **Pushen, ohne gegen den Parser geprüft zu haben**
-  (`format-business-requirements`, Phase 4 dort).
+  (`npm run br -- pruefen`, Phase 5).
+- **Mehrere Business Requirements in eine Datei legen** oder ein neues
+  Sammeldokument anlegen. Eine Anforderung, eine Datei.
+- **Beim Aufteilen Text umschreiben.** Das Werkzeug übernimmt ihn
+  wörtlich; du änderst danach nichts daran.
