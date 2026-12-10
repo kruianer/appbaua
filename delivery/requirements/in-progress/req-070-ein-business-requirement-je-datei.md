@@ -54,29 +54,29 @@ aufteilen.
 
 # Abnahmekriterien
 
-- [ ] Gegeben `delivery/business-requirements/ready/` enthält acht
+- [x] Gegeben `delivery/business-requirements/ready/` enthält acht
       Business-Requirement-Dateien, wenn der Worker den Task
       „Business Requirements" ausführt, dann entsteht je Datei ein
       Requirement-Entwurf in `delivery/requirements/draft/`, und jede
       verarbeitete Datei liegt danach in `done/`.
 
-- [ ] Gegeben eine Datei liegt in `draft/`, wenn der Worker läuft, dann
+- [x] Gegeben eine Datei liegt in `draft/`, wenn der Worker läuft, dann
       bleibt sie unberührt und es entsteht kein Entwurf daraus.
 
-- [ ] Gegeben eine Datei in `ready/`, deren Verarbeitung scheitert, wenn
+- [x] Gegeben eine Datei in `ready/`, deren Verarbeitung scheitert, wenn
       der Lauf endet, dann liegt sie in `failed/` und der Verlauf nennt
       den Grund.
 
-- [ ] Gegeben der Lauf wird mitten in der Verarbeitung abgebrochen, wenn
+- [x] Gegeben der Lauf wird mitten in der Verarbeitung abgebrochen, wenn
       der nächste Lauf beginnt, dann findet er die Datei in
       `in-progress/` oder `ready/` und verarbeitet sie — sie ist NICHT
       verloren und wird NICHT doppelt verarbeitet.
 
-- [ ] Gegeben ein Entwurf wird nachträglich gelöscht, wenn der Worker
+- [x] Gegeben ein Entwurf wird nachträglich gelöscht, wenn der Worker
       erneut läuft, dann bleibt das zugehörige Business Requirement in
       `done/` und wird NICHT erneut verarbeitet.
 
-- [ ] Gegeben ein Sammeldokument liegt wie bisher direkt in
+- [x] Gegeben ein Sammeldokument liegt wie bisher direkt in
       `delivery/business-requirements/`, wenn der Worker läuft, dann
       verarbeitet er es weiterhin wie bisher (req-060) — bestehende
       Projekte brechen nicht.

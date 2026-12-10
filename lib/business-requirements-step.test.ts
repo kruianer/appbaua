@@ -6,6 +6,7 @@ import type { ClaudeOutcome } from "./claude-runner";
 import { RECURRING_MD, type RunLogEntry } from "./run-log";
 import {
   ALREADY_BUILT_DIR,
+  BR_FOLDERS,
   BR_DOC_FIELD,
   BR_KEY_FIELD,
   frontmatterValue,
@@ -62,6 +63,12 @@ function memoryRepo(initial: Record<string, string>) {
       return [...names];
     }),
     readRepoFile: vi.fn(async (_dir: string, rel: string) => tree.get(rel) ?? null),
+    moveMd: vi.fn(async (_dir: string, from: string, to: string) => {
+      const content = tree.get(from);
+      if (content === undefined) throw new Error(`ENOENT ${from}`);
+      tree.delete(from);
+      tree.set(to, content);
+    }),
     writeRepoFile: vi.fn(async (_dir: string, rel: string, content: string) => {
       tree.set(rel, content);
     }),
@@ -514,5 +521,190 @@ describe("Nicht gepushte Entwürfe (bug-050)", () => {
     if (d.kind === "skip") throw new Error("skip");
     expect(d.message).toContain("NICHT auf dem Server");
     expect(d.message).not.toContain("auf Freigabe");
+  });
+});
+
+// req-070: ein Business Requirement je Datei. Der Ordner ist der Fortschritt.
+describe("Business Requirements als eigene Dateien (req-070)", () => {
+  const brFile = (i: number, prefix = "EVT") => {
+    const key = `${prefix}-${String(i).padStart(2, "0")}`;
+    return {
+      name: `${key}-funktion-${i}.md`,
+      content: `---\nid: "${key}"\ntitel: "${key} Funktion ${i}"\n---\n\n## ${key} Funktion ${i}\n\nDie App kann ${i}.\n`,
+    };
+  };
+  const inFolder = (folder: string, ids: number[], prefix = "EVT") =>
+    Object.fromEntries(
+      ids.map((i) => {
+        const f = brFile(i, prefix);
+        return [`${folder}/${f.name}`, f.content];
+      }),
+    );
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const names = (repoFs: ReturnType<typeof memoryRepo>["repoFs"], folder: string) =>
+    repoFs.files(folder).map((rel) => rel.split("/").pop());
+
+  it("AC1: acht Dateien in ready/ → je Datei ein Entwurf in draft/, alle Dateien danach in done/", async () => {
+    const { repoFs, deps } = memoryRepo(inFolder(BR_FOLDERS.ready, range(1, 8)));
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+
+    expect(d.kind).toBe("success");
+    expect(runClaude).toHaveBeenCalledTimes(8);
+    expect(draftOrigins(repoFs)).toEqual(range(1, 8).map((i) => `EVT-0${i}`));
+    expect(repoFs.files(BR_FOLDERS.ready)).toEqual([]);
+    expect(repoFs.files(BR_FOLDERS.inProgress)).toEqual([]);
+    expect(names(repoFs, BR_FOLDERS.done)).toEqual(range(1, 8).map((i) => brFile(i).name));
+    // Der Entwurf nennt die Datei dort, wo sie jetzt liegt.
+    const md = repoFs.tree.get(repoFs.files(DRAFT)[0])!;
+    expect(frontmatterValue(md, BR_DOC_FIELD)).toBe(brFile(1).name);
+    expect(md).toContain(`\`${BR_FOLDERS.done}/${brFile(1).name}\``);
+    // Der Prompt trägt den Text der Datei.
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain("## EVT-01 Funktion 1\n\nDie App kann 1.");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain("8 Entwürfe aus 8 Business Requirements");
+    expect(d.message).toContain("noch offen: 0 von 8");
+  });
+
+  it("AC1 + Tempo: auch aus Dateien höchstens zehn je Lauf", async () => {
+    const { repoFs, deps } = memoryRepo(inFolder(BR_FOLDERS.ready, range(1, 14)));
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(runClaude).toHaveBeenCalledTimes(10);
+    expect(repoFs.files(BR_FOLDERS.done)).toHaveLength(10);
+    expect(repoFs.files(BR_FOLDERS.ready)).toHaveLength(4);
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("noch offen: 4 von 14");
+  });
+
+  it("AC2: eine Datei in draft/ bleibt unberührt und ergibt keinen Entwurf", async () => {
+    const initial = { ...inFolder(BR_FOLDERS.draft, [1]), ...inFolder(BR_FOLDERS.ready, [2]) };
+    const { repoFs, deps } = memoryRepo(initial);
+    const runClaude = writingClaude(repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(draftOrigins(repoFs)).toEqual(["EVT-02"]);
+    const rel = `${BR_FOLDERS.draft}/${brFile(1).name}`;
+    expect(repoFs.tree.get(rel)).toBe(brFile(1).content);
+
+    // nur draft/ → nichts zu tun
+    const only = memoryRepo(inFolder(BR_FOLDERS.draft, [1]));
+    const idle = writingClaude(only.repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...only.deps, runClaude: idle }));
+    expect(d.kind).toBe("skip");
+    expect(idle).not.toHaveBeenCalled();
+  });
+
+  it("AC3: scheitert die Verarbeitung, liegt die Datei in failed/ und der Verlauf nennt den Grund", async () => {
+    const { repoFs, deps } = memoryRepo(inFolder(BR_FOLDERS.ready, [1, 2]));
+    const runClaude = writingClaude(repoFs, (prompt) =>
+      keyOf(prompt) === "EVT-01"
+        ? { ok: true, summary: "Das BR ist zu unklar für einen Entwurf", report: "" }
+        : "draft",
+    );
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+
+    expect(names(repoFs, BR_FOLDERS.failed)).toEqual([brFile(1).name]);
+    expect(names(repoFs, BR_FOLDERS.done)).toEqual([brFile(2).name]);
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain(
+      "kein Entwurf für EVT-01: Das BR ist zu unklar für einen Entwurf — liegt jetzt in failed/",
+    );
+    expect(d.message).toContain("noch offen: 0 von 2");
+  });
+
+  it("AC3: auch ein Entwurf ohne Abnahmekriterien oder ein echter Fehler führt nach failed/", async () => {
+    const noCriteria = memoryRepo(inFolder(BR_FOLDERS.ready, [1]));
+    const writesBad = vi.fn(async (): Promise<ClaudeOutcome> => {
+      noCriteria.repoFs.write(`${DRAFT}/req-1-x.md`, "---\nid: req-1\n---\n\n# Goal\n");
+      return { ok: true, summary: "ok", report: "" };
+    });
+    const a = await executeStep(repo, brTask, [], baseDeps({ ...noCriteria.deps, runClaude: writesBad }));
+    expect(names(noCriteria.repoFs, BR_FOLDERS.failed)).toEqual([brFile(1).name]);
+    expect(noCriteria.repoFs.files(DRAFT)).toEqual([]);
+    if (a.kind !== "success") throw new Error(a.kind);
+    expect(a.message).toContain("Entwurf ohne Abnahmekriterien verworfen — liegt jetzt in failed/");
+
+    const broken = memoryRepo(inFolder(BR_FOLDERS.ready, [1, 2]));
+    const crashing = writingClaude(broken.repoFs, () => ({
+      ok: false,
+      summary: "Claude-Lauf: Zeitlimit überschritten",
+      report: "",
+    }));
+    const b = await executeStep(repo, brTask, [], baseDeps({ ...broken.deps, runClaude: crashing }));
+    expect(b.kind).toBe("error");
+    expect(names(broken.repoFs, BR_FOLDERS.failed)).toEqual([brFile(1).name]);
+    expect(names(broken.repoFs, BR_FOLDERS.ready)).toEqual([brFile(2).name]);
+    expect(broken.repoFs.files(BR_FOLDERS.inProgress)).toEqual([]);
+    if (b.kind !== "error") return;
+    expect(b.message).toContain("kein Entwurf für EVT-01: Claude-Lauf: Claude-Lauf: Zeitlimit überschritten — liegt jetzt in failed/");
+    expect(broken.repoFs.pushedCommits).toBeGreaterThan(0);
+  });
+
+  it("AC4: bricht ein Lauf mitten ab, liegt die Datei in in-progress/ — der nächste Lauf verarbeitet sie, ohne etwas doppelt zu machen", async () => {
+    const { repoFs, deps } = memoryRepo(inFolder(BR_FOLDERS.ready, range(1, 5)));
+    const limited = writingClaude(repoFs, (_p, call) =>
+      call === 3 ? { ok: false, summary: "Claude AI usage limit reached|1900000000", report: "" } : "draft",
+    );
+    const first = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude: limited }));
+    expect(first.kind).toBe("rate-limited");
+    expect(names(repoFs, BR_FOLDERS.done)).toEqual([brFile(1).name, brFile(2).name]);
+    expect(names(repoFs, BR_FOLDERS.inProgress)).toEqual([brFile(3).name]);
+    expect(names(repoFs, BR_FOLDERS.ready)).toEqual([brFile(4).name, brFile(5).name]);
+
+    const runClaude = writingClaude(repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    const keys = runClaude.mock.calls.map((c) => keyOf((c as unknown as [string, string])[1]));
+    expect(keys).toEqual(["EVT-03", "EVT-04", "EVT-05"]);
+    expect(draftOrigins(repoFs)).toEqual(["EVT-01", "EVT-02", "EVT-03", "EVT-04", "EVT-05"]);
+    expect(names(repoFs, BR_FOLDERS.done)).toHaveLength(5);
+    expect(repoFs.files(BR_FOLDERS.inProgress)).toEqual([]);
+  });
+
+  it("AC4: liegt zu einer Datei in in-progress/ schon ihr Entwurf, geht sie ohne neuen Claude-Lauf nach done/", async () => {
+    const f = brFile(1);
+    const draft = `---\nid: req-200\n${BR_DOC_FIELD}: "${f.name}"\n${BR_KEY_FIELD}: "EVT-01"\n---\n\n# Acceptance Criteria\n\n- [ ] x\n`;
+    const { repoFs, deps } = memoryRepo({
+      ...inFolder(BR_FOLDERS.inProgress, [1]),
+      [`${DRAFT}/req-200-x.md`]: draft,
+    });
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(names(repoFs, BR_FOLDERS.done)).toEqual([f.name]);
+    expect(repoFs.files(DRAFT)).toHaveLength(1);
+    expect(d.kind).toBe("success");
+  });
+
+  it("AC5: ein nachträglich gelöschter Entwurf öffnet sein Business Requirement NICHT wieder", async () => {
+    const { repoFs, deps } = memoryRepo(inFolder(BR_FOLDERS.ready, [1, 2]));
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude: writingClaude(repoFs) }));
+    for (const rel of repoFs.files(DRAFT)) repoFs.tree.delete(rel);
+
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(d.kind).toBe("skip");
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(names(repoFs, BR_FOLDERS.done)).toEqual([brFile(1).name, brFile(2).name]);
+  });
+
+  it("AC6: ein Sammeldokument direkt im Ordner wird weiter wie bisher verarbeitet — auch neben Dateien", async () => {
+    const { repoFs, deps } = memoryRepo({
+      [`${BR_DIR}/landhus.md`]: brDoc(2),
+      ...inFolder(BR_FOLDERS.ready, [1]),
+    });
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+
+    const keys = runClaude.mock.calls.map((c) => keyOf((c as unknown as [string, string])[1]));
+    expect(keys).toEqual(["EVT-01", "BR-001", "BR-002"]);
+    expect(repoFs.tree.get(`${BR_DIR}/landhus.md`)).toBe(brDoc(2));
+    const docs = repoFs.files(DRAFT).map((rel) => frontmatterValue(repoFs.tree.get(rel)!, BR_DOC_FIELD));
+    expect(docs).toEqual([brFile(1).name, "landhus.md", "landhus.md"]);
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("noch offen: 0 von 3");
   });
 });

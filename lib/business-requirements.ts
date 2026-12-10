@@ -53,8 +53,17 @@ export const REQUIREMENT_FOLDERS = ["draft", "ready", "in-progress", "done", "fa
 );
 
 export type BusinessRequirement = {
-  /** Dateiname des Dokuments in BUSINESS_REQUIREMENTS_DIR. */
+  /**
+   * Dateiname des Dokuments in BUSINESS_REQUIREMENTS_DIR — oder, bei einem
+   * Business Requirement als eigener Datei (req-070), deren Dateiname.
+   */
   doc: string;
+  /**
+   * Nur bei einem Business Requirement als eigener Datei (req-070): ihr
+   * Dateiname in den Postfächern. Fehlt bei einem Abschnitt eines
+   * Sammeldokuments.
+   */
+  file?: string;
   /** Die Kennung im Dokument — oder, ohne Kennung, die Überschrift. */
   key: string;
   /** Die Überschrift, wie sie im Dokument steht. */
@@ -72,6 +81,95 @@ export function businessRequirementDocs(files: string[]): string[] {
     .filter((f) => f.toLowerCase().endsWith(".md"))
     .filter((f) => f.toLowerCase() !== BUSINESS_REQUIREMENTS_README.toLowerCase())
     .sort();
+}
+
+// req-070: ein Business Requirement je Datei, in Postfächern wie die
+// Requirements. Der Ordner IST der Verarbeitungsstand — nicht eine Ableitung
+// aus den Entwürfen. Geht ein Entwurf verloren, bleibt die Datei, wo sie ist.
+
+/** Die Postfächer der Business Requirements als eigene Dateien (req-070). */
+export const BR_FOLDERS = {
+  /** noch nicht fertig geschrieben; der Worker rührt es nicht an */
+  draft: `${BUSINESS_REQUIREMENTS_DIR}/draft`,
+  /** fertig; daraus soll ein Entwurf werden */
+  ready: `${BUSINESS_REQUIREMENTS_DIR}/ready`,
+  /** wird gerade verarbeitet — oder ein Lauf brach dabei ab */
+  inProgress: `${BUSINESS_REQUIREMENTS_DIR}/in-progress`,
+  /** ein Entwurf ist daraus entstanden (oder es ist schon gebaut) */
+  done: `${BUSINESS_REQUIREMENTS_DIR}/done`,
+  /** die Verarbeitung ist gescheitert; der Grund steht im Verlauf */
+  failed: `${BUSINESS_REQUIREMENTS_DIR}/failed`,
+} as const;
+
+/** Die .md-Dateien eines Postfachs in fester Reihenfolge (nach Dateiname). */
+export function businessRequirementFiles(files: string[]): string[] {
+  return files
+    .filter((f) => f.toLowerCase().endsWith(".md"))
+    .filter((f) => f.toLowerCase() !== BUSINESS_REQUIREMENTS_README.toLowerCase())
+    .sort();
+}
+
+/** Der Teil einer .md nach dem Frontmatter. */
+function withoutFrontmatter(md: string): string {
+  return md.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, "");
+}
+
+/**
+ * Ein Business Requirement als eigene Datei lesen (req-070). Die Kennung steht
+ * im Frontmatter (`id`); fehlt sie, gilt die Kennung der ersten Überschrift,
+ * zuletzt der Dateiname. Der Text ist alles nach dem Frontmatter, unverändert.
+ */
+export function parseBusinessRequirementFile(file: string, md: string): BusinessRequirement {
+  const text = withoutFrontmatter(md).trim();
+  const first = headingsOf(text.split("\n"))[0];
+  const key = frontmatterValue(md, "id") ?? first?.id ?? file.replace(/\.md$/i, "");
+  const heading = frontmatterValue(md, "titel") ?? first?.text ?? key;
+  return { doc: file, file, key, heading, text };
+}
+
+/** Wo ein BR nach seiner Verarbeitung liegt — der Pfad, den der Entwurf nennt. */
+export function businessRequirementPath(br: BusinessRequirement): string {
+  return br.file ? `${BR_FOLDERS.done}/${br.file}` : `${BUSINESS_REQUIREMENTS_DIR}/${br.doc}`;
+}
+
+/** Ein Wort für den Dateinamen: klein, ohne Umlaute und Sonderzeichen. */
+export function slugOf(s: string, max = 60): string {
+  return (
+    s
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/ß/g, "ss")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, max) || "br"
+  );
+}
+
+/**
+ * Der Dateiname eines Business Requirements als eigener Datei (req-070): die
+ * Kennung unverändert vorn, dann der Titel als Slug — `EVT-09-drinks-hinzufuegen.md`.
+ */
+export function businessRequirementFileName(key: string, heading: string): string {
+  const id = key.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "BR";
+  const rest = heading.startsWith(key) ? heading.slice(key.length) : heading;
+  const title = slugOf(rest, 50).replace(/-+$/, "") || "br";
+  return title === "br" ? `${id}.md` : `${id}-${title}.md`;
+}
+
+/**
+ * Der Inhalt einer Business-Requirement-Datei: Frontmatter mit Kennung und
+ * Titel, darunter der Text unverändert. `herkunft` nennt das Sammeldokument,
+ * aus dem die Datei beim Aufteilen entstand.
+ */
+export function businessRequirementFileContent(
+  br: { key: string; heading: string; text: string },
+  herkunft?: string,
+): string {
+  const head = ["---", `id: ${JSON.stringify(br.key)}`, `titel: ${JSON.stringify(br.heading)}`];
+  if (herkunft) head.push(`herkunft: ${JSON.stringify(herkunft)}`);
+  head.push("---", "");
+  return `${head.join("\n")}\n${br.text}\n`;
 }
 
 /**
@@ -140,27 +238,35 @@ function brHeadings(all: Heading[]): Heading[] {
  * unterscheiden lassen, könnten nie beide als bearbeitet gelten.
  */
 export function parseBusinessRequirements(doc: string, md: string): BusinessRequirement[] {
+  const seen = new Set<string>();
+  return businessRequirementSections(doc, md).filter((br) => {
+    if (seen.has(br.key)) return false;
+    seen.add(br.key);
+    return true;
+  });
+}
+
+/**
+ * Alle BR-Abschnitte eines Dokuments, auch doppelte Schlüssel. Fürs Aufteilen
+ * (req-070): Dort darf keine Anforderung still verschwinden, also müssen
+ * Dubletten sichtbar sein, statt übergangen zu werden.
+ */
+export function businessRequirementSections(doc: string, md: string): BusinessRequirement[] {
   const lines = md.split("\n");
   const all = headingsOf(lines);
   const brs = brHeadings(all);
   const brLines = new Set(brs.map((h) => h.line));
-  const seen = new Set<string>();
-  const out: BusinessRequirement[] = [];
-  for (const h of brs) {
+  return brs.map((h) => {
     const end =
       all.find((o) => o.line > h.line && (brLines.has(o.line) || o.level <= h.level))?.line ??
       lines.length;
-    const key = h.id ?? h.text;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
+    return {
       doc,
-      key,
+      key: h.id ?? h.text,
       heading: h.text,
       text: lines.slice(h.line, end).join("\n").trim(),
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /** Ein Wert aus dem Frontmatter einer .md, ohne Anführungszeichen — oder null. */
@@ -227,7 +333,7 @@ export function draftHasCriteria(md: string): boolean {
  * ein Abschnitt "# Herkunft", falls Claude das BR im Text nirgends nennt.
  */
 export function withBusinessOrigin(md: string, br: BusinessRequirement): string {
-  const docPath = `${BUSINESS_REQUIREMENTS_DIR}/${br.doc}`;
+  const docPath = businessRequirementPath(br);
   let out = setFrontmatterValue(md, BR_DOC_FIELD, br.doc);
   out = setFrontmatterValue(out, BR_KEY_FIELD, br.key);
   const body = out.replace(/^---\r?\n[\s\S]*?\r?\n---/, "");
@@ -237,15 +343,7 @@ export function withBusinessOrigin(md: string, br: BusinessRequirement): string 
 
 /** Dateiname der Schon-gebaut-Notiz eines BR. */
 export function alreadyBuiltPath(br: BusinessRequirement): string {
-  const slug = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/ß/g, "ss")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "br";
+  const slug = (s: string) => slugOf(s);
   return `${ALREADY_BUILT_DIR}/${slug(br.doc.replace(/\.md$/i, ""))}--${slug(br.key)}.md`;
 }
 
