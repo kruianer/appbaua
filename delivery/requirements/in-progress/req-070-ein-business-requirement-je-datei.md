@@ -86,17 +86,17 @@ aufteilen.
       der Skill genau eine Datei in `ready/` ab, mit Kennung im
       Dateinamen und im Frontmatter.
 
-- [ ] Gegeben Ischenkas Sammeldokument mit 205 Anforderungen, wenn ich
+- [x] Gegeben Ischenkas Sammeldokument mit 205 Anforderungen, wenn ich
       den Skill zum Aufteilen auffordere, dann entsteht je Anforderung
       eine Datei; die bereits verarbeiteten liegen in `done/`, die
       offenen in `ready/`, und das Sammeldokument ist danach entfernt.
 
-- [ ] Gegeben dasselbe Aufteilen, wenn es fertig ist, dann ist die Zahl
+- [x] Gegeben dasselbe Aufteilen, wenn es fertig ist, dann ist die Zahl
       der Dateien in `done/` plus `ready/` gleich der Zahl der
       Anforderungen im früheren Dokument — keine ist verlorengegangen
       und keine doppelt.
 
-- [ ] Gegeben eine aufgeteilte Datei, wenn ich sie öffne, dann enthält
+- [x] Gegeben eine aufgeteilte Datei, wenn ich sie öffne, dann enthält
       sie den unveränderten Text der Anforderung aus dem Dokument —
       nicht eine Zusammenfassung und nichts Hinzuerfundenes.
 

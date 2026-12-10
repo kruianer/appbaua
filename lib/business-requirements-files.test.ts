@@ -76,6 +76,13 @@ describe("Skill capture-business-requirements legt Einzeldateien ab (req-070 AC7
     expect(checkBusinessRequirementFiles([{ folder: BR_FOLDERS.ready, name, content: block }])).toEqual([]);
   });
 
+  it("req-070 AC8: der Skill teilt ein Sammeldokument mit dem Werkzeug auf — erst ansehen, dann schreiben", () => {
+    expect(skill).toContain("### Ein Sammeldokument aufteilen (einmalig)");
+    expect(skill).toContain("npm run br -- aufteilen <pfad-zur-arbeitskopie-der-app> <dokument.md>\n");
+    expect(skill).toContain("--schreiben");
+    expect(skill).toContain("**Du schreibst dabei\nkeinen Text selbst**");
+  });
+
   it("der Skill prüft mit dem Werkzeug, das es wirklich gibt", () => {
     expect(skill).toContain("npm run br -- pruefen");
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));

@@ -51,6 +51,16 @@ bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
 `delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
 hat ein eigenes Wochenkontingent und ändert keinen Code.
 
+Seit req-070 ist jedes Business Requirement am besten eine eigene Datei
+in Postfächern wie bei den Requirements
+(`delivery/business-requirements/{draft,ready,in-progress,done,failed}/`).
+Dort ist der Ordner der Fortschritt: Der Worker verarbeitet `ready/`
+(und Liegengebliebenes in `in-progress/`), legt die Datei mit dem
+Entwurf nach `done/` oder bei Scheitern nach `failed/`; ein gelöschter
+Entwurf öffnet sie nicht wieder. Sammeldokumente direkt im Ordner
+funktionieren weiter wie oben. Anlegen und einmaliges Aufteilen eines
+Sammeldokuments: Skill `capture-business-requirements`.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in
