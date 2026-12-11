@@ -385,3 +385,100 @@ describe("Planer: Vorzugslimit (req-073)", () => {
     expect(second.decision.kind).toBe("skip");
   });
 });
+
+describe("Planer: Scheitern (req-073)", () => {
+  it("AC7: kein Functional Requirement entstanden → das Business Requirement liegt in failed/, der Verlauf nennt den Grund", async () => {
+    const { repoFs, decision } = await run(
+      {
+        [`${PLANNING}/A.md`]: brFile("A", "Alpha", []),
+        [`${PLANNING}/B.md`]: brFile("B", "Beta", []),
+      },
+      { fail: { A: "Ich konnte das nicht schreiben." } },
+    );
+    expect(repoFs.names(`${BR}/failed`)).toEqual(["A.md"]);
+    expect(repoFs.names(READY)).toEqual(["req-001-beta.md"]); // die Nummer wird nicht verschenkt
+    expect([...repoFs.pushed.keys()]).toContain(`${BR}/failed/A.md`);
+    expect(message(decision)).toContain("A nach failed/: kein Functional Requirement entstanden: Ich konnte das nicht schreiben.");
+  });
+
+  it("AC7: ein Functional Requirement ohne Abnahmekriterien zählt nicht", async () => {
+    const mem = memoryRepo({ [`${PLANNING}/A.md`]: brFile("A", "Alpha", []) });
+    const runClaude = vi.fn(async (_dir: string, prompt: string): Promise<ClaudeOutcome> => {
+      mem.repoFs.tree.set(prompt.match(/GENAU diese Datei: (\S+)/)![1], "---\nid: req-1\n---\n\n# Goal\n");
+      return { ok: true, summary: "ok", report: "ok" };
+    });
+    const decision = await executeStep(repo, plannerTask, [], baseDeps({ ...mem.deps, runClaude }));
+    expect(mem.repoFs.names(`${BR}/failed`)).toEqual(["A.md"]);
+    expect(mem.repoFs.files(READY)).toEqual([]);
+    expect(message(decision)).toContain("A nach failed/: Functional Requirement ohne Abnahmekriterien verworfen");
+  });
+
+  it("AC7: ein Claude-Lauf, der abbricht, legt es nach failed/ — mit Grund", async () => {
+    const mem = memoryRepo({ [`${PLANNING}/A.md`]: brFile("A", "Alpha", []) });
+    const runClaude = vi.fn(async (): Promise<ClaudeOutcome> => ({ ok: false, summary: "exit code 1", report: "" }));
+    const decision = await executeStep(repo, plannerTask, [], baseDeps({ ...mem.deps, runClaude }));
+    expect(mem.repoFs.names(`${BR}/failed`)).toEqual(["A.md"]);
+    expect(message(decision)).toContain("A nach failed/: Claude-Lauf: exit code 1");
+  });
+
+  it("AC7: widerspricht es der Vision, wird nichts übergeben — failed/, Grund im Verlauf", async () => {
+    const { repoFs, decision } = await run(
+      { [`${PLANNING}/A.md`]: brFile("A", "Alpha", []) },
+      { fail: { A: "WIDERSPRUCH ZUR VISION: verlangt Werbung" } },
+    );
+    expect(repoFs.names(`${BR}/failed`)).toEqual(["A.md"]);
+    expect(message(decision)).toContain("A nach failed/: widerspricht der Vision: verlangt Werbung");
+  });
+
+  it("scheitert eine Grundlage, bleibt was darauf aufbaut in planning/ — es bekommt keine Nummer ohne Grundlage davor", async () => {
+    const { repoFs, decision } = await run(
+      {
+        [`${PLANNING}/A.md`]: brFile("A", "Alpha", []),
+        [`${PLANNING}/B.md`]: brFile("B", "Beta", ["A"]),
+      },
+      { fail: { A: "nichts" } },
+    );
+    expect(repoFs.names(PLANNING)).toEqual(["B.md"]);
+    expect(repoFs.files(READY)).toEqual([]);
+    expect(message(decision)).toContain("B bleibt in planning/: Grundlage A wurde in diesem Lauf nicht übergeben");
+  });
+
+  it("schon gebaut → kein Functional Requirement, eine Notiz, das Business Requirement nach done/", async () => {
+    const { repoFs, decision } = await run(
+      { [`${PLANNING}/A.md`]: brFile("A", "Alpha", []) },
+      { fail: { A: "SCHON GEBAUT: steht in req-012" } },
+    );
+    expect(repoFs.names(`${BR}/done`)).toEqual(["A.md"]);
+    expect(repoFs.files(READY)).toEqual([]);
+    expect(repoFs.files(`${BR}/schon-gebaut`)).toHaveLength(1);
+    expect(message(decision)).toContain("A ist schon gebaut, kein Functional Requirement: steht in req-012");
+  });
+
+  it("ein Rate-Limit ist eine Pause: das Business Requirement bleibt in planning/, Übergebenes bleibt übergeben", async () => {
+    const mem = memoryRepo({
+      [`${PLANNING}/A.md`]: brFile("A", "Alpha", []),
+      [`${PLANNING}/B.md`]: brFile("B", "Beta", []),
+    });
+    const writer = writingClaude(() => mem.repoFs.tree);
+    let calls = 0;
+    const runClaude = vi.fn(async (dir: string, prompt: string): Promise<ClaudeOutcome> => {
+      calls += 1;
+      if (calls === 2) return { ok: false, summary: "You've hit your usage limit · resets 6pm", report: "" };
+      return writer(dir, prompt);
+    });
+    const decision = await executeStep(repo, plannerTask, [], baseDeps({ ...mem.deps, runClaude }));
+    expect(decision.kind).toBe("rate-limited");
+    expect(mem.repoFs.names(PLANNING)).toEqual(["B.md"]);
+    expect([...mem.repoFs.pushed.keys()]).toContain(`${READY}/req-001-alpha.md`);
+    expect(mem.repoFs.files(`${BR}/failed`)).toEqual([]);
+  });
+
+  it("ein fehlgeschlagener Push ist kein Erfolg — was nicht auf dem Server liegt, ist nicht übergeben", async () => {
+    const { decision } = await run(
+      { [`${PLANNING}/A.md`]: brFile("A", "Alpha", []) },
+      { over: { pushStages: vi.fn(async () => ({ pushed: 0, detail: "Push abgelehnt" })) } },
+    );
+    expect(decision.kind).toBe("error");
+    expect("message" in decision && decision.message).toContain("Push fehlgeschlagen: Push abgelehnt");
+  });
+});

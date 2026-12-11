@@ -74,7 +74,7 @@ die Kandidaten ganz.
       der Planer läuft, dann übergibt er es NICHT — die Grundlage ist
       noch nicht einmal geplant.
 
-- [ ] Gegeben ein Business Requirement, dessen Functional Requirement
+- [x] Gegeben ein Business Requirement, dessen Functional Requirement
       nicht erzeugt werden konnte, wenn der Lauf endet, dann liegt es in
       `failed/` und der Verlauf nennt den Grund.
 
