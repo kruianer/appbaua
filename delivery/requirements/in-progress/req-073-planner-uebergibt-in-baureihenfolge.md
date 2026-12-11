@@ -56,11 +56,11 @@ die Kandidaten ganz.
 - [ ] Gegeben dasselbe, wenn der Worker danach arbeitet, dann baut er
       „anlegen" vollständig, bevor er „exportieren" beginnt.
 
-- [ ] Gegeben `planning/` enthält zwanzig Business Requirements und das
+- [x] Gegeben `planning/` enthält zwanzig Business Requirements und das
       Vorzugslimit ist 5, wenn der Planer läuft, dann liegen danach
       höchstens 5 unbearbeitete Requirements in `ready/`.
 
-- [ ] Gegeben `ready/` der Requirements enthält schon 5 unbearbeitete
+- [x] Gegeben `ready/` der Requirements enthält schon 5 unbearbeitete
       Einträge und das Limit ist 5, wenn der Planer läuft, dann übergibt
       er NICHTS und der Verlauf sagt, dass er auf den Worker wartet.
 

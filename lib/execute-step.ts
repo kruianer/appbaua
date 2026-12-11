@@ -1,6 +1,5 @@
 import { runDependencies } from "./dependencies-step";
 import { runPlanner } from "./planner-step";
-import { DEFAULT_PLANNER_LIMIT } from "./planner-limit";
 import { runBusinessRequirements } from "./business-requirements-step";
 import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
@@ -135,7 +134,7 @@ import {
   hasSecurityFindings,
 } from "./security-report";
 import { setCurrentMd, setCurrentOutput, setCurrentModel } from "./worker-status";
-import { getRunTimeoutMs } from "./worker-state";
+import { getPlannerLimit, getRunTimeoutMs } from "./worker-state";
 import { isRateLimit, pauseUntilFrom } from "./rate-limit";
 import {
   AUTH_EXPIRED_MESSAGE,
@@ -508,7 +507,7 @@ const defaultDeps = (): ExecuteDeps => ({
   findStranded: (dir, branch, base) => strandedOnDefaultBranch(dir, branch, base),
   runClaude,
   getRunTimeoutMs,
-  getPlannerLimit: async () => DEFAULT_PLANNER_LIMIT,
+  getPlannerLimit,
   commitAndPush,
   commitLocal,
   moveMd,

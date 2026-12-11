@@ -20,6 +20,12 @@ import {
   normalizeBrDailyRuns,
   normalizeBrWeeklyRuns,
 } from "./business-requirements-pace";
+import {
+  checkPlannerLimit,
+  DEFAULT_PLANNER_LIMIT,
+  MAX_PLANNER_LIMIT,
+  normalizePlannerLimit,
+} from "./planner-limit";
 
 export {
   DEFAULT_MAX_PARALLEL,
@@ -48,6 +54,12 @@ export type WorkerState = {
    */
   brWeeklyRuns: number;
   brDailyRuns: number;
+  /**
+   * Vorzugslimit des Planers (req-073): ab so vielen unbearbeiteten
+   * Requirements in ready/ eines Repos übergibt er nichts mehr — für alle
+   * Repos gemeinsam. Startwert 5.
+   */
+  plannerLimit: number;
 };
 
 export const DEFAULT_WORKER_STATE: WorkerState = {
@@ -56,6 +68,7 @@ export const DEFAULT_WORKER_STATE: WorkerState = {
   runTimeoutMinutes: DEFAULT_RUN_TIMEOUT_MINUTES,
   brWeeklyRuns: DEFAULT_BR_WEEKLY_RUNS,
   brDailyRuns: DEFAULT_BR_DAILY_RUNS,
+  plannerLimit: DEFAULT_PLANNER_LIMIT,
 };
 
 export interface WorkerStateStore {
@@ -78,6 +91,7 @@ export function createFileWorkerStore(): WorkerStateStore {
           runTimeoutMinutes: normalizeRunTimeout(parsed.runTimeoutMinutes),
           brWeeklyRuns: normalizeBrWeeklyRuns(parsed.brWeeklyRuns),
           brDailyRuns: normalizeBrDailyRuns(parsed.brDailyRuns),
+          plannerLimit: normalizePlannerLimit(parsed.plannerLimit),
         };
       } catch {
         return { ...DEFAULT_WORKER_STATE }; // default: worker on
@@ -204,4 +218,30 @@ export async function setBusinessRequirementsPace(input: {
     };
   }
   return { state: await getWorkerStore().set(next) };
+}
+
+/**
+ * Setzt das Vorzugslimit des Planers (req-073). Ein unsinniger Wert wird
+ * abgelehnt: nichts wird gespeichert, `error` sagt warum samt dem Wert, der
+ * weiter gilt.
+ */
+export async function setPlannerLimit(
+  value: unknown,
+): Promise<{ state: WorkerState; error?: string }> {
+  const current = await getWorkerStore().get();
+  const check = checkPlannerLimit(value);
+  if (!check.ok) {
+    return { state: current, error: `${check.error} Es bleibt bei ${current.plannerLimit}.` };
+  }
+  return { state: await getWorkerStore().set({ ...current, plannerLimit: check.limit }) };
+}
+
+/** Das Vorzugslimit, das ein jetzt beginnender Planer-Lauf mitbekommt (req-073). */
+export async function getPlannerLimit(): Promise<number> {
+  try {
+    return Math.min(MAX_PLANNER_LIMIT, (await getWorkerStore().get()).plannerLimit);
+  } catch {
+    // Ein nicht lesbarer Store darf keinen Lauf verhindern.
+    return DEFAULT_PLANNER_LIMIT;
+  }
 }

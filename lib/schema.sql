@@ -75,6 +75,11 @@ ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS run_timeout_minutes INTEGER NO
 ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS br_weekly_runs INTEGER NOT NULL DEFAULT 20;
 ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS br_daily_runs INTEGER NOT NULL DEFAULT 4;
 
+-- Added with req-073: the Planer's Vorzugslimit — how many unprocessed
+-- Requirements may wait in a repo's ready/ before it hands over nothing more
+-- (1..20), for all repos together. A row from before gets the start value 5.
+ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS planner_limit INTEGER NOT NULL DEFAULT 5;
+
 -- Worker run log (req-004). One row per executed step or "nichts zu tun".
 -- status: 'success' | 'error' | 'idle'. repo/task_type null for idle rows.
 -- Retention (>1 year OR >1M rows, oldest first) is enforced on write.

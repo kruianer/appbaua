@@ -321,3 +321,67 @@ describe("Planer: Hilfen (req-073)", () => {
     expect(plannerTask.label).toBe(PLANNER_LABEL);
   });
 });
+
+describe("Planer: Vorzugslimit (req-073)", () => {
+  function twenty(): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (let i = 1; i <= 20; i++) {
+      const id = `BR-${String(i).padStart(2, "0")}`;
+      files[`${PLANNING}/${id}.md`] = brFile(id, `Titel ${id}`, i % 2 === 0 ? [`BR-${String(i - 1).padStart(2, "0")}`] : []);
+    }
+    return files;
+  }
+
+  it("AC3: zwanzig in planning/, Limit 5 → danach höchstens 5 unbearbeitete in ready/", async () => {
+    const { repoFs, runClaude, decision } = await run(twenty(), { limit: 5 });
+    expect(repoFs.files(READY)).toHaveLength(5);
+    expect(runClaude).toHaveBeenCalledTimes(5);
+    expect(repoFs.files(PLANNING)).toHaveLength(15);
+    expect(message(decision)).toContain("noch in planning/: 15");
+  });
+
+  it("AC3: was schon in ready/ liegt, zählt mit — es wird nur bis zum Limit aufgefüllt", async () => {
+    const { repoFs, decision } = await run(
+      { ...twenty(), [`${READY}/req-001-alt.md`]: frContent("ALT"), [`${READY}/req-002-alt.md`]: frContent("ALT2") },
+      { limit: 5 },
+    );
+    expect(repoFs.files(READY)).toHaveLength(5);
+    expect(message(decision)).toContain("3 Business Requirements übergeben (Vorzugslimit 5, 2 unbearbeitet in ready/ → 3 frei)");
+  });
+
+  it("AC3: das Limit kommt aus den Einstellungen", async () => {
+    const { repoFs } = await run(twenty(), { limit: 2 });
+    expect(repoFs.files(READY)).toHaveLength(2);
+  });
+
+  it("AC4: ready/ hat schon 5, Limit 5 → nichts übergeben, der Verlauf sagt, dass er auf den Worker wartet", async () => {
+    const ready: Record<string, string> = {};
+    for (let i = 1; i <= 5; i++) ready[`${READY}/req-00${i}-x.md`] = frContent(`X${i}`);
+    const { repoFs, runClaude, decision } = await run({ ...twenty(), ...ready }, { limit: 5 });
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(repoFs.files(READY)).toHaveLength(5);
+    expect(repoFs.files(PLANNING)).toHaveLength(20);
+    expect(repoFs.commits).toBe(0);
+    const msg = message(decision);
+    expect(msg.startsWith(PLANNER_WAIT_PREFIX)).toBe(true);
+    expect(msg).toContain("5 unbearbeitete Requirements in ready/, Vorzugslimit 5 — nichts übergeben");
+  });
+
+  it("AC4: dasselbe Warten steht nicht alle fünf Minuten neu im Verlauf", async () => {
+    const ready: Record<string, string> = {};
+    for (let i = 1; i <= 5; i++) ready[`${READY}/req-00${i}-x.md`] = frContent(`X${i}`);
+    const first = await run({ ...twenty(), ...ready }, { limit: 5 });
+    const said: RunLogEntry = {
+      id: 1,
+      startedAt: new Date(2026, 11, 11, 14, 55).toISOString(),
+      endedAt: new Date(2026, 11, 11, 14, 55).toISOString(),
+      repo: repo.name,
+      taskType: PLANNER_LABEL,
+      status: "success",
+      message: message(first.decision),
+      md: RECURRING_MD,
+    };
+    const second = await run({ ...twenty(), ...ready }, { limit: 5, log: [said] });
+    expect(second.decision.kind).toBe("skip");
+  });
+});
