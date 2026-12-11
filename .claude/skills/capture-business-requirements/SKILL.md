@@ -366,6 +366,49 @@ schreibst.
 Die Kennungen bleiben dabei unverändert — sie stehen in den schon
 erzeugten Entwürfen und sind die Brücke zum Bestehenden.
 
+### Schichten nachtragen (einmalig, req-071)
+
+Liegen schon Business Requirements als Dateien vor, die noch keine
+Schicht oder kein `baut_auf` haben (`npm run br -- pruefen` meldet sie),
+und bittet der Betreiber, das nachzutragen, trägst du **beides in jede
+wartende Datei** ein — `draft/`, `ready/`, `in-progress/`, `failed/`.
+**`done/` bleibt unberührt**: Dort ist schon ein Entwurf entstanden, die
+Schicht wirkt nur auf das, was noch wartet. `baut_auf` darf aber auf
+Kennungen in `done/` zeigen.
+
+**Du änderst dabei keinen Text** — nur das Frontmatter. Das Werkzeug
+fügt `schicht` und `baut_auf` unter `titel` ein und lässt alles andere
+Zeichen für Zeichen stehen:
+
+```bash
+# im appbaua-Repo; erst ansehen (zeigt die Verteilung je Schicht):
+npm run br -- nachtragen <pfad-zur-arbeitskopie-der-app> --schichten <schichten.json>
+# dann wirklich schreiben:
+npm run br -- nachtragen <pfad-zur-arbeitskopie-der-app> --schichten <schichten.json> --schreiben
+```
+
+1. **Vorher `git pull`** in der Arbeitskopie der App.
+2. **Jede Datei lesen** und Schicht und `baut_auf` nach dem Abschnitt
+   „Schicht und baut_auf" entscheiden. Bei vielen Dateien (Ischenka hat
+   über 250) kapitelweise — je Präfix einen Durchgang —, damit `baut_auf`
+   innerhalb eines Kapitels stimmt. Die Schichten-Datei (JSON, wie beim
+   Aufteilen) braucht einen Eintrag für **jede** wartende Datei; das
+   Werkzeug schreibt nichts, solange eine fehlt.
+3. **Die nicht eindeutigen** sammelst du und klärst sie mit dem
+   Betreiber — höchstens fünf auf einmal, je mit Vorschlag und
+   Begründung.
+4. **Die Verteilung ansehen.** Das Werkzeug zeigt, wie viele Dateien je
+   Schicht entstünden, und **lehnt ab, wenn eine Schicht leer bliebe**.
+   Eine App ohne `fundament` oder ohne `funktion` gibt es praktisch
+   nicht — fast immer heißt eine leere Schicht, dass zu grob entschieden
+   wurde. Geh die größte Schicht noch einmal durch. Ist eine leere
+   Schicht wirklich richtig, sag es dem Betreiber; nur mit seiner
+   ausdrücklichen Bestätigung `--leere-schicht-ok` anhängen.
+5. Zeig dem Betreiber die Verteilung und drei Beispieldateien (je eine
+   aus `fundament`, `grundobjekt`, `funktion`). Nach seiner Bestätigung
+   mit `--schreiben` aufrufen; danach `npm run br -- pruefen <pfad>` —
+   erst bei `OK` committen und pushen.
+
 ### Phase 6 — Den nächsten Schritt nennen
 
 > Der Worker macht aus diesem Dokument Requirement-Entwürfe und legt sie

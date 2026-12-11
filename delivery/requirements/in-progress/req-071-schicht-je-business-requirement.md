@@ -108,12 +108,12 @@ Dateinamen.
 - [x] Gegeben ein Sammeldokument wird aufgeteilt, wenn die Dateien
       entstehen, dann hat jede eine Schicht — keine bleibt leer.
 
-- [ ] Gegeben Ischenkas 262 vorhandene Business Requirements, wenn ich
+- [x] Gegeben Ischenkas 262 vorhandene Business Requirements, wenn ich
       den Skill zum Nachtragen auffordere, dann erhält jede Datei eine
       Schicht und ein `baut_auf`, und ihr Text bleibt im Übrigen
       unverändert.
 
-- [ ] Gegeben die Schichten sind nachgetragen, wenn ich die Verteilung
+- [x] Gegeben die Schichten sind nachgetragen, wenn ich die Verteilung
       ansehe, dann steht in jeder der vier Schichten mindestens ein
       Business Requirement — nicht alles in einer.
 

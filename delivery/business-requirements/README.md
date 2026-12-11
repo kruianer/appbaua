@@ -26,6 +26,8 @@ Frontmatter als `id`:
 ---
 id: "GAS-01"
 titel: "GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe"
+schicht: grundobjekt
+baut_auf: ["ALL-01"]
 ---
 
 ## GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe
@@ -33,8 +35,25 @@ titel: "GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe"
 Es gibt eine Gästeliste. Pro Gast ist nur der Nickname Pflicht.
 ```
 
+`schicht` sagt, was zuerst gebaut werden muss (req-071):
+
+| Schicht | Was dort hineingehört |
+|---|---|
+| `fundament` | Anmeldung, Mandanten, Datenhaltung, Betriebsfähigkeit — was vor allem anderen stehen muss |
+| `stammdaten` | Was gepflegt wird, bevor der Betrieb läuft |
+| `grundobjekt` | Die Kernobjekte der App und ihr Lebenszyklus: anlegen, ändern, löschen |
+| `funktion` | Was eine bestehende Fähigkeit ergänzt: auswerten, filtern, exportieren, empfehlen |
+
+`baut_auf` nennt die Kennungen der Business Requirements, ohne die
+dieses nicht gebaut werden kann — `baut_auf: []`, wenn es auf nichts
+aufbaut. Der Worker sortiert noch nicht danach; es ist für später
+erfasst.
+
 - Der Worker nimmt zuerst, was in `in-progress/` liegengeblieben ist
-  (ein abgebrochener Lauf), dann `ready/` — jeweils nach Dateiname.
+  (ein abgebrochener Lauf), dann `ready/` — jeweils nach Schicht
+  (`fundament`, `stammdaten`, `grundobjekt`, `funktion`) und innerhalb
+  einer Schicht nach Dateiname. Eine Datei ohne oder mit unbekannter
+  Schicht kommt trotzdem dran — zuletzt; der Verlauf nennt sie.
 - Er schiebt die Datei nach `in-progress/`, lässt den Entwurf schreiben
   und legt sie mit dem Entwurf nach `done/`. Entsteht kein Entwurf, geht
   sie nach `failed/`; der Grund steht im Verlauf.
@@ -46,12 +65,14 @@ Es gibt eine Gästeliste. Pro Gast ist nur der Nickname Pflicht.
   direkt in diesen Ordner, sonst liest der Worker es als Dokument.
 - Angelegt werden die Dateien am besten mit dem Skill
   `capture-business-requirements`. Er teilt auch ein vorhandenes
-  Dokument (die zweite Form) einmalig in Dateien auf.
+  Dokument (die zweite Form) einmalig in Dateien auf und trägt Schicht
+  und `baut_auf` in vorhandene Dateien nach.
 
 ## So legst du ein Dokument ab
 
 Die frühere Form, die weiter funktioniert: ein Sammeldokument mit vielen
-Business Requirements.
+Business Requirements. Es hat keine Schichten und wird in
+Dokumentreihenfolge verarbeitet.
 
 1. Speichere das Dokument als Markdown-Datei (`.md`) direkt in diesem
    Ordner, z.B. `delivery/business-requirements/ischenka.md`, und
