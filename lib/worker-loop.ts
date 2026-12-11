@@ -2,11 +2,16 @@ import type { Repo } from "./repos";
 import {
   BUSINESS_REQUIREMENTS_TASK_ID,
   DEPENDENCIES_TASK_ID,
+  PLANNER_TASK_ID,
   SELF_ASSIGN_TASK_ID,
   type TaskType,
 } from "./task-types";
 import { brRunAllowed, startOfDay } from "./business-requirements-pace";
-import { businessRequirementsMayWait, dependenciesMayWait } from "./business-requirements-presence";
+import {
+  businessRequirementsMayWait,
+  dependenciesMayWait,
+  plannerMayWait,
+} from "./business-requirements-presence";
 import type { RunLogEntry } from "./run-log";
 import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
@@ -180,6 +185,11 @@ export type LoopDeps = {
    * BEVOR ein Lauf "Abhängigkeiten" beginnt — wie bug-048. Optional.
    */
   dependenciesMayWait?: (repo: Repo) => Promise<boolean>;
+  /**
+   * req-073: Liegt in diesem Repo ein Business Requirement in planning/?
+   * Gefragt, BEVOR ein Lauf "Planer" beginnt — wie bug-048. Optional.
+   */
+  plannerMayWait?: (repo: Repo) => Promise<boolean>;
 };
 
 const defaultDeps: LoopDeps = {
@@ -207,6 +217,7 @@ const defaultDeps: LoopDeps = {
     }),
   businessRequirementsMayWait: (repo) => businessRequirementsMayWait(repo.url),
   dependenciesMayWait: (repo) => dependenciesMayWait(repo.url),
+  plannerMayWait: (repo) => plannerMayWait(repo.url),
 };
 
 /**
@@ -376,6 +387,17 @@ export async function runOnce(
           step.taskType.id === DEPENDENCIES_TASK_ID &&
           deps.dependenciesMayWait &&
           !(await deps.dependenciesMayWait(step.repo).catch(() => true))
+        ) {
+          continue;
+        }
+
+        // req-073: ohne Business Requirement in planning/ beginnt kein Lauf
+        // "Planer" — er läuft sonst bei jedem Durchgang, gebremst nur vom
+        // Vorzugslimit, und holte jedes Mal das Repo, um nichts zu finden.
+        if (
+          step.taskType.id === PLANNER_TASK_ID &&
+          deps.plannerMayWait &&
+          !(await deps.plannerMayWait(step.repo).catch(() => true))
         ) {
           continue;
         }

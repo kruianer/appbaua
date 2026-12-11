@@ -1121,6 +1121,56 @@ describe("worker loop — Abhängigkeiten ohne Business Requirement in ready/ (r
   });
 });
 
+describe("worker loop — Planer (req-073)", () => {
+  it("planning/ leer → kein Lauf; mit Arbeit läuft er", async () => {
+    setTaskStore(
+      createMemoryTaskStore(
+        defaultTaskTypes()
+          .filter((t) => ["bug", "planer"].includes(t.id))
+          .map((t) => ({ ...t, active: true })),
+      ),
+    );
+    setStore(createMemoryStore(repos));
+    const ran: string[] = [];
+    await runOnce(
+      { n: 0 },
+      deps({
+        plannerMayWait: async (repo) => repo.name === "appbaua",
+        runStep: async (repo, taskType) => {
+          ran.push(`${repo.name}:${taskType.label}`);
+          return { kind: "skip" };
+        },
+      }),
+    );
+    expect(ran).toContain("appbaua:Planer");
+    expect(ran).toContain("worker:Bugs");
+    expect(ran).not.toContain("worker:Planer");
+  });
+
+  it("AC12: ausgeschaltet läuft er nie — Business Requirements schreibt Entwürfe wie bisher", async () => {
+    setTaskStore(
+      createMemoryTaskStore(
+        defaultTaskTypes().filter((t) => ["business-requirements", "abhaengigkeiten", "planer"].includes(t.id)),
+      ),
+    );
+    setStore(createMemoryStore([repos[0]]));
+    const ran: string[] = [];
+    await runOnce(
+      { n: 0 },
+      deps({
+        businessRequirementsMayWait: async () => true,
+        dependenciesMayWait: async () => true,
+        plannerMayWait: async () => true,
+        runStep: async (repo, taskType) => {
+          ran.push(`${repo.name}:${taskType.label}`);
+          return { kind: "skip" };
+        },
+      }),
+    );
+    expect(ran).toEqual(["appbaua:Business Requirements"]);
+  });
+});
+
 describe("worker loop — Tempo der Business Requirements (req-065)", () => {
   const BR = "Business Requirements";
   const today = (h: number, m = 0) => new Date(2026, 6, 22, h, m); // WED_18's day

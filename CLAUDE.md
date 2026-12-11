@@ -69,6 +69,15 @@ deren Grundlagen in `planning/` oder `done/` liegen, nach `planning/` —
 dem Eingang des Planers (req-073). Er ergänzt `baut_auf`, entfernt nie
 etwas und schreibt nur Business-Requirement-Dateien.
 
+Der Task-Typ "Planer" (req-073, kommt ausgeschaltet an) übergibt die
+Business Requirements aus `planning/` ohne Rückfrage: je eines ein
+Requirement direkt in `delivery/requirements/ready/`, die Datei nach
+`done/` (bei Scheitern `failed/`). Eine Grundlage bekommt immer die
+kleinere Nummer als das, was darauf aufbaut — so baut der Worker sie
+zuerst. Liegen schon so viele unbearbeitete Requirements in `ready/`,
+wie das Vorzugslimit in den Einstellungen erlaubt (Startwert 5), wartet
+er. Er ändert keinen Code.
+
 ## Health
 
 Woran man erkennt, dass diese App funktioniert, steht in
@@ -184,7 +193,8 @@ ergänzt.
   von Repos × Task-Typen, Protokollierung der Schritte und deren Anzeige.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
-  req-058, req-059, req-060, req-061, req-062, req-070, req-072)
+  req-058, req-059, req-060, req-061, req-062, req-070, req-072,
+  req-073)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

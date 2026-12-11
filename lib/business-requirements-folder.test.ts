@@ -81,3 +81,14 @@ describe("Ordner für Business-Requirements-Dokumente (req-060 AC14)", () => {
     }
   });
 });
+
+describe("README: der Planer (req-073)", () => {
+  it("beschreibt, wie der Planer aus planning/ übergibt, das Vorzugslimit und dass er ausgeschaltet ankommt", () => {
+    const text = readFileSync(readme, "utf8");
+    expect(text).toContain("### Übergeben: `planning/` → `done/` (Planer)");
+    expect(text).toContain("delivery/requirements/ready/");
+    expect(text).toContain("Vorzugslimit");
+    expect(text).toContain("Startwert 5");
+    expect(text).toMatch(/Er kommt\s+\*\*ausgeschaltet\*\* an/);
+  });
+});

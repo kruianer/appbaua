@@ -90,11 +90,11 @@ die Kandidaten ganz.
       Bestand), wenn der Planer läuft, dann behandelt er es als „hängt
       von nichts ab" und nennt die Datei im Verlauf.
 
-- [ ] Gegeben der Planer ist als Task-Typ eingetragen, wenn ich die
+- [x] Gegeben der Planer ist als Task-Typ eingetragen, wenn ich die
       Tasks-Liste in der App öffne, dann kann ich ihn ein- und
       ausschalten wie die anderen.
 
-- [ ] Gegeben der Planer ist ausgeschaltet, wenn der Worker läuft, dann
+- [x] Gegeben der Planer ist ausgeschaltet, wenn der Worker läuft, dann
       entstehen Entwürfe weiter wie bisher über den Task „Business
       Requirements" — der alte Weg bleibt benutzbar.
 

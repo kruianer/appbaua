@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { businessRequirementsMayWait, dependenciesMayWait } from "./business-requirements-presence";
+import { businessRequirementsMayWait, dependenciesMayWait, plannerMayWait } from "./business-requirements-presence";
 import { BUSINESS_REQUIREMENTS_DIR } from "./business-requirements";
 import { repoDir } from "./workspace";
 
@@ -88,5 +88,24 @@ describe("Abhängigkeiten: liegt etwas in ready/? (req-072)", () => {
 
   it("noch keine Arbeitskopie → im Zweifel ja", async () => {
     expect(await dependenciesMayWait(URL, root)).toBe(true);
+  });
+});
+
+describe("Planer: liegt etwas in planning/? (req-073)", () => {
+  it("nur in ready/ oder done/ → kein Lauf", async () => {
+    await workingCopy({
+      [`${BUSINESS_REQUIREMENTS_DIR}/ready/KAR-01.md`]: "x",
+      [`${BUSINESS_REQUIREMENTS_DIR}/done/KAR-02.md`]: "x",
+    });
+    expect(await plannerMayWait(URL, root)).toBe(false);
+  });
+
+  it("eine Datei in planning/ → Lauf", async () => {
+    await workingCopy({ [`${BUSINESS_REQUIREMENTS_DIR}/planning/KAR-01.md`]: "x" });
+    expect(await plannerMayWait(URL, root)).toBe(true);
+  });
+
+  it("noch keine Arbeitskopie → im Zweifel ja", async () => {
+    expect(await plannerMayWait(URL, root)).toBe(true);
   });
 });

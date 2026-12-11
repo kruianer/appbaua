@@ -68,3 +68,19 @@ export async function hasBusinessRequirementsReady(dir: string): Promise<boolean
 export function dependenciesMayWait(repoUrl: string, root?: string): Promise<boolean> {
   return businessRequirementsMayWait(repoUrl, root, hasBusinessRequirementsReady);
 }
+
+/**
+ * req-073: Liegt in `dir` ein Business Requirement in planning/ — der Eingang
+ * des Planers?
+ */
+export async function hasBusinessRequirementsPlanning(dir: string): Promise<boolean> {
+  return businessRequirementFiles(await listReady(dir, BR_FOLDERS.planning)).length > 0;
+}
+
+/**
+ * req-073: Soll für dieses Repo ein Lauf "Planer" beginnen? Nein nur, wenn die
+ * Arbeitskopie existiert und planning/ leer ist — wie bei bug-048.
+ */
+export function plannerMayWait(repoUrl: string, root?: string): Promise<boolean> {
+  return businessRequirementsMayWait(repoUrl, root, hasBusinessRequirementsPlanning);
+}
