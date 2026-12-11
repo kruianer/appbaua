@@ -70,9 +70,10 @@ describe("buildDashboard tiles", () => {
 
   // bug-007: the expectation is derived, not a literal that has to be bumped
   // every time a recurring type joins the list (Security req-014, Doku req-016).
-  it("counts due task types (all always-on -> every predefined type)", () => {
+  it("counts due task types (all always-on -> every predefined type that starts active)", () => {
     const d = buildDashboard({ ...base, enabled: true });
-    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length);
+    // req-072: "Abhängigkeiten" kommt ausgeschaltet an.
+    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length - 1);
   });
 
   it("leaves out types that are inactive or outside their window", () => {
@@ -88,7 +89,7 @@ describe("buildDashboard tiles", () => {
         ...rest,
       ],
     });
-    expect(d.dueTypes).toBe(rest.length);
+    expect(d.dueTypes).toBe(rest.filter((t) => t.active).length);
   });
 
   it("passes today's metrics through", () => {

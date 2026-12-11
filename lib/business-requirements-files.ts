@@ -21,6 +21,7 @@ import {
 export const BR_FOLDER_ORDER = [
   BR_FOLDERS.draft,
   BR_FOLDERS.ready,
+  BR_FOLDERS.planning,
   BR_FOLDERS.inProgress,
   BR_FOLDERS.done,
   BR_FOLDERS.failed,
