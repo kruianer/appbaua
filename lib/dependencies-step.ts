@@ -122,9 +122,8 @@ export function dependenciesPrompt(entries: BrEntry[]): string {
   ].join("\n");
 }
 
-const ID = String.raw`([^\s—–]+?)`;
-const ADDITION_LINE = new RegExp(String.raw`^${ID}\s+baut\s+auf\s+${ID}\s*(?:[—–:-]+\s*(.*))?$`, "i");
-const DOUBT_LINE = new RegExp(String.raw`^${ID}\s*(?:[—–:-]+\s*(.*))?$`);
+const ADDITION_LINE = /^(\S+)\s+baut\s+auf\s+(\S+)(?:\s+[—–:-]+\s*(.*))?$/i;
+const DOUBT_LINE = /^(\S+?):?(?:\s+[—–:-]*\s*(.*))?$/;
 
 /** Die Zeilen aus Claudes Antwort, die mit einer Kennzeile beginnen. */
 function markedLines(answer: string, marker: string): string[] {
@@ -141,14 +140,16 @@ function markedLines(answer: string, marker: string): string[] {
 
 /** Ergänzungen und Zweifel aus Claudes Antwort. */
 export function parseDependencyAnswer(answer: string): { additions: Addition[]; doubts: Doubt[] } {
-  const clean = (s: string) => s.replace(/^["'`]+|["'`,.;]+$/g, "");
+  const clean = (s: string) => s.replace(/^["'`]+|["'`,.;:]+$/g, "");
   const additions: Addition[] = [];
-  for (const rest of markedLines(answer, ADDITION_MARKER)) {
+  // Bericht und Zusammenfassung können dieselbe Zeile tragen — jede zählt einmal.
+  const unique = (lines: string[]) => [...new Set(lines)];
+  for (const rest of unique(markedLines(answer, ADDITION_MARKER))) {
     const m = rest.match(ADDITION_LINE);
     if (m) additions.push({ id: clean(m[1]), dep: clean(m[2]), grund: (m[3] ?? "").trim() || "ohne Begründung" });
   }
   const doubts: Doubt[] = [];
-  for (const rest of markedLines(answer, DOUBT_MARKER)) {
+  for (const rest of unique(markedLines(answer, DOUBT_MARKER))) {
     const m = rest.match(DOUBT_LINE);
     if (m) doubts.push({ id: clean(m[1]), text: (m[2] ?? "").trim() || "ohne Begründung" });
   }

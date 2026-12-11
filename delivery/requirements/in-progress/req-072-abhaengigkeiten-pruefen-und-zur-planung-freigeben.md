@@ -57,15 +57,15 @@ Dateien.
       läuft, dann bleibt es in `ready/`, der Verlauf nennt die unbekannte
       Kennung, und der Lauf bricht NICHT ab.
 
-- [ ] Gegeben eine Anforderung, die auf etwas inzwischen Dazugekommenes
+- [x] Gegeben eine Anforderung, die auf etwas inzwischen Dazugekommenes
       aufbaut, wenn der Task es erkennt, dann steht die Kennung danach
       in ihrem `baut_auf` und der Verlauf nennt die Ergänzung mit Grund.
 
-- [ ] Gegeben ich habe in `baut_auf` eine Kennung eingetragen, wenn der
+- [x] Gegeben ich habe in `baut_auf` eine Kennung eingetragen, wenn der
       Task läuft, dann bleibt sie erhalten — er entfernt NIE einen
       Eintrag.
 
-- [ ] Gegeben ein Business Requirement ohne `baut_auf`-Feld (alter
+- [x] Gegeben ein Business Requirement ohne `baut_auf`-Feld (alter
       Bestand), wenn der Task läuft, dann prüft er es, trägt das Feld
       nach und nennt die Datei im Verlauf.
 

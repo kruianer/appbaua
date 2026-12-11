@@ -3,7 +3,8 @@ import { executeStep, type ExecuteDeps } from "./execute-step";
 import { defaultTaskTypes, DEPENDENCIES_TASK_ID } from "./task-types";
 import type { Repo } from "./repos";
 import type { ClaudeOutcome } from "./claude-runner";
-import { bautAufOf, frontmatterValue } from "./business-requirements";
+import { bautAufOf, frontmatterValue, withBautAuf } from "./business-requirements";
+import { parseDependencyAnswer } from "./dependencies-step";
 
 // req-072 durch den echten executeStep: git, Claude und das Dateisystem sind
 // gefälscht — als ein Repo im Speicher, das schreibt, verschiebt und pusht.
@@ -193,5 +194,137 @@ describe("Abhängigkeiten: ready/ → planning/ (req-072)", () => {
     expect(repoFs.tree.get(`${PLANNING}/KAR-01-a.md`)).toBe(content);
     expect(frontmatterValue(content, "schicht")).toBe("funktion");
     expect(bautAufOf(content)).toEqual([]);
+  });
+});
+
+describe("Abhängigkeiten: baut_auf ergänzen, nie entfernen (req-072)", () => {
+  it("AC5: baut eine Anforderung auf etwas Dazugekommenes auf, steht die Kennung danach in baut_auf — mit Grund im Verlauf", async () => {
+    const { repoFs, decision } = await run(
+      {
+        [`${BR}/done/KAR-01-a.md`]: brFile("KAR-01", []),
+        [`${READY}/KAR-07-export.md`]: brFile("KAR-07", ["KAR-01"]),
+        [`${BR}/planning/KAR-09-varianten.md`]: brFile("KAR-09", ["KAR-01"]),
+      },
+      answering("ERGÄNZUNG: KAR-07 baut auf KAR-09 — der Export muss die Varianten mit ausgeben"),
+    );
+    const md = repoFs.tree.get(`${PLANNING}/KAR-07-export.md`)!;
+    expect(bautAufOf(md)).toEqual(["KAR-01", "KAR-09"]);
+    expect(md).toContain("Volltext von KAR-07."); // der Text bleibt
+    expect(frontmatterValue(md, "schicht")).toBe("funktion"); // die Schicht auch
+    expect(message(decision)).toContain(
+      "baut_auf ergänzt: KAR-07 baut auf KAR-09 — der Export muss die Varianten mit ausgeben",
+    );
+  });
+
+  it("AC5: eine Ergänzung auf etwas noch nicht Geplantes hält die Anforderung in ready/", async () => {
+    const { repoFs, decision } = await run(
+      {
+        [`${READY}/KAR-07-export.md`]: brFile("KAR-07", []),
+        [`${BR}/draft/KAR-09-varianten.md`]: brFile("KAR-09", []),
+      },
+      answering("- **ERGÄNZUNG:** KAR-07 baut auf KAR-09 — Varianten"),
+    );
+    expect(bautAufOf(repoFs.tree.get(`${READY}/KAR-07-export.md`)!)).toEqual(["KAR-09"]);
+    expect(repoFs.pushes).toBe(1); // die Ergänzung ist gesichert, auch ohne Verschieben
+    expect(message(decision)).toContain("bleibt in ready/: KAR-07 wartet auf KAR-09 (draft/)");
+  });
+
+  it("eine Ergänzung mit unbekannter oder eigener Kennung wird verworfen und genannt", async () => {
+    const { repoFs, decision } = await run(
+      { [`${READY}/KAR-07-export.md`]: brFile("KAR-07", []) },
+      answering("ERGÄNZUNG: KAR-07 baut auf KAR-99 — gibt es nicht\nERGÄNZUNG: KAR-07 baut auf KAR-07 — sich selbst"),
+    );
+    expect(bautAufOf(repoFs.tree.get(`${PLANNING}/KAR-07-export.md`)!)).toEqual([]);
+    const msg = message(decision);
+    expect(msg).toContain("Ergänzung KAR-99 für KAR-07 verworfen: diese Kennung gibt es nicht");
+    expect(msg).toContain("Ergänzung für KAR-07 verworfen: nennt die eigene Kennung");
+  });
+
+  it("AC6: eine eingetragene Kennung bleibt — auch wenn Claude an ihr zweifelt; der Zweifel steht im Verlauf", async () => {
+    const { repoFs, decision } = await run(
+      {
+        [`${BR}/done/KAR-01-a.md`]: brFile("KAR-01", []),
+        [`${BR}/done/KAR-02-b.md`]: brFile("KAR-02", []),
+        [`${READY}/KAR-07-export.md`]: brFile("KAR-07", ["KAR-01", "KAR-02"]),
+      },
+      answering("ZWEIFEL: KAR-07 — KAR-02 scheint nicht nötig, der Export braucht nur die Karte"),
+    );
+    expect(bautAufOf(repoFs.tree.get(`${PLANNING}/KAR-07-export.md`)!)).toEqual(["KAR-01", "KAR-02"]);
+    expect(message(decision)).toContain(
+      "Zweifel an baut_auf von KAR-07: KAR-02 scheint nicht nötig, der Export braucht nur die Karte — bleibt, wie es ist",
+    );
+  });
+
+  it("AC6: auch eine unbekannte Kennung, die ich gesetzt habe, bleibt stehen", async () => {
+    const { repoFs } = await run(
+      { [`${READY}/KAR-07-export.md`]: brFile("KAR-07", ["GIBTSNICHT-99"]) },
+      answering("ZWEIFEL: KAR-07 — GIBTSNICHT-99 gibt es nicht"),
+    );
+    expect(bautAufOf(repoFs.tree.get(`${READY}/KAR-07-export.md`)!)).toEqual(["GIBTSNICHT-99"]);
+  });
+
+  it("AC7: ohne baut_auf-Feld wird geprüft, das Feld nachgetragen und die Datei im Verlauf genannt", async () => {
+    const { repoFs, decision, runClaude } = await run(
+      {
+        [`${BR}/done/KAR-01-a.md`]: brFile("KAR-01", []),
+        [`${READY}/KAR-03-alt.md`]: brFile("KAR-03", null),
+        [`${READY}/KAR-04-alt.md`]: brFile("KAR-04", null),
+      },
+      answering("ERGÄNZUNG: KAR-04 baut auf KAR-01 — braucht die Karte"),
+    );
+    expect(bautAufOf(repoFs.tree.get(`${PLANNING}/KAR-03-alt.md`)!)).toEqual([]);
+    expect(bautAufOf(repoFs.tree.get(`${PLANNING}/KAR-04-alt.md`)!)).toEqual(["KAR-01"]);
+    const msg = message(decision);
+    expect(msg).toContain("baut_auf nachgetragen in KAR-03-alt.md");
+    expect(msg).toContain("baut_auf nachgetragen in KAR-04-alt.md");
+    const prompt = (runClaude.mock.calls[0] as unknown as [string, string])[1];
+    expect(prompt).toContain(`${READY}/KAR-03-alt.md (baut_auf: fehlt)`);
+  });
+
+  it("AC7: scheitert die Prüfung, bleibt eine Datei ohne baut_auf in ready/ — die übrigen gehen trotzdem weiter", async () => {
+    const failing = vi.fn(async (): Promise<ClaudeOutcome> => ({ ok: false, summary: "Zeitlimit erreicht", report: "" }));
+    const { repoFs, decision } = await run(
+      {
+        [`${READY}/KAR-03-alt.md`]: brFile("KAR-03", null),
+        [`${READY}/KAR-05-neu.md`]: brFile("KAR-05", []),
+      },
+      failing,
+    );
+    expect(repoFs.files(READY)).toEqual([`${READY}/KAR-03-alt.md`]);
+    expect(bautAufOf(repoFs.tree.get(`${READY}/KAR-03-alt.md`)!)).toBeNull();
+    expect(repoFs.files(PLANNING)).toEqual([`${PLANNING}/KAR-05-neu.md`]);
+    const msg = message(decision);
+    expect(msg).toContain("Prüfung durch Claude nicht abgeschlossen (Zeitlimit erreicht)");
+    expect(msg).toContain("bleibt in ready/: KAR-03-alt.md hat kein baut_auf und wurde nicht geprüft");
+  });
+
+  it("ein Rate-Limit ist eine Pause: nichts wird verschoben", async () => {
+    const limited = vi.fn(async (): Promise<ClaudeOutcome> => ({
+      ok: false,
+      summary: "Claude AI usage limit reached|1765465200",
+      report: "",
+    }));
+    const { repoFs, decision } = await run({ [`${READY}/KAR-05-neu.md`]: brFile("KAR-05", []) }, limited);
+    expect(decision.kind).toBe("rate-limited");
+    expect(repoFs.files(READY)).toEqual([`${READY}/KAR-05-neu.md`]);
+  });
+});
+
+describe("parseDependencyAnswer / withBautAuf (req-072)", () => {
+  it("liest Ergänzungen auch als ERGAENZUNG und mit Anführungszeichen", () => {
+    const a = parseDependencyAnswer('ERGAENZUNG: "KAR-07" baut auf "KAR-09" — Grund');
+    expect(a.additions).toEqual([{ id: "KAR-07", dep: "KAR-09", grund: "Grund" }]);
+  });
+
+  it("withBautAuf ersetzt eine YAML-Liste und lässt alles andere stehen", () => {
+    const md = '---\nid: "A-1"\ntitel: "A"\nschicht: funktion\nbaut_auf:\n  - B-1\nherkunft: "x.md"\n---\n\nText\n';
+    expect(withBautAuf(md, ["B-1", "C-1"])).toBe(
+      '---\nid: "A-1"\ntitel: "A"\nschicht: funktion\nbaut_auf: ["B-1", "C-1"]\nherkunft: "x.md"\n---\n\nText\n',
+    );
+  });
+
+  it("withBautAuf fügt das fehlende Feld nach der Schicht ein", () => {
+    const md = '---\nid: "A-1"\ntitel: "A"\nschicht: funktion\nherkunft: "x.md"\n---\n\nText\n';
+    expect(withBautAuf(md, [])).toBe('---\nid: "A-1"\ntitel: "A"\nschicht: funktion\nbaut_auf: []\nherkunft: "x.md"\n---\n\nText\n');
   });
 });
