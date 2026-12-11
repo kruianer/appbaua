@@ -1,3 +1,4 @@
+import { runDependencies } from "./dependencies-step";
 import { runBusinessRequirements } from "./business-requirements-step";
 import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
@@ -836,12 +837,12 @@ async function runStep(
   // req-063: die Grenze gilt ab hier für den ganzen Schritt, auch für eine
   // Reparatur — eine Änderung in den Einstellungen erreicht erst den nächsten.
   const timeoutMs = await d.getRunTimeoutMs();
-  const claude = async (text: string) => {
+  const claude = async (text: string, limitMs = timeoutMs) => {
     const res = await d.runClaude(dir, text, {
       // The repo's own choice of model (req-028) — falls back to the project
       // default inside runClaude when a repo has none set.
       model: repo.model,
-      timeoutMs,
+      timeoutMs: Math.min(timeoutMs, limitMs),
       onOutput: (tail) => {
         outputWrites = outputWrites
           .then(() => d.setCurrentOutput(tail))
@@ -863,7 +864,12 @@ async function runStep(
   // The Business Requirements task (req-060) runs Claude once per Business
   // Requirement and decides itself which ones are due — its own loop, below.
   if (src.kind === "business-requirements") {
-    return runBusinessRequirements({ d, dir, branch, token, claude });
+    return runBusinessRequirements({ d, dir, branch, token, claude: (text) => claude(text) });
+  }
+  // The Abhängigkeiten task (req-072) checks baut_auf and moves files on to
+  // planning/ itself; Claude only proposes additions, within a time limit.
+  if (src.kind === "dependencies") {
+    return runDependencies({ d, dir, branch, token, claude });
   }
 
   // bug-051: Was der Lauf committet, zählt nur auf dem Arbeits-Branch — der

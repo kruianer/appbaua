@@ -44,6 +44,12 @@ import type { RunLogEntry } from "./run-log";
 // is read off the drafts themselves. It never touches app code, and it has a
 // pace of its own (see business-requirements-pace.ts and worker-loop.ts).
 
+// req-072 adds the tenth shape, "dependencies": once per repo and calendar day,
+// it checks `baut_auf` of the Business Requirements in ready/ and moves those
+// whose foundations are at least planned on to planning/ — the Planer's inbox
+// (req-073). It may add to `baut_auf`, never removes, and touches only
+// Business-Requirement files. See dependencies-step.ts.
+
 export type TaskKind =
   | "file"
   | "recurring"
@@ -53,7 +59,8 @@ export type TaskKind =
   | "feedback"
   | "self-assign"
   | "idea-release"
-  | "business-requirements";
+  | "business-requirements"
+  | "dependencies";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -126,6 +133,11 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   "business-requirements": {
     base: "delivery/business-requirements",
     kind: "business-requirements",
+  },
+  // Reads and moves Business-Requirement files only (req-072).
+  abhaengigkeiten: {
+    base: "delivery/business-requirements",
+    kind: "dependencies",
   },
 };
 

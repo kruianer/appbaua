@@ -60,6 +60,21 @@ export type TaskType = {
 export const SELF_ASSIGN_TASK_ID = "selbstauftrag";
 export const IDEA_RELEASE_TASK_ID = "idee-freigabe";
 export const BUSINESS_REQUIREMENTS_TASK_ID = "business-requirements";
+/**
+ * req-072: prüft `baut_auf` der Business Requirements in ready/ und legt die,
+ * deren Grundlagen mindestens geplant sind, nach planning/. Steht direkt nach
+ * "Business Requirements", weil er aus demselben Postfach liest.
+ */
+export const DEPENDENCIES_TASK_ID = "abhaengigkeiten";
+
+/**
+ * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen. "Abhängigkeiten"
+ * (req-072) nimmt Business Requirements aus ready/ — dort, wo "Business
+ * Requirements" seine Entwürfe herholt. Eingeschaltet, ohne dass der Betreiber
+ * es wollte, versiegte der alte Weg still, solange es noch keinen Planer gibt,
+ * der planning/ abarbeitet (req-073). Sicher vor schnell: er schaltet ihn ein.
+ */
+const STARTS_INACTIVE = new Set<string>([DEPENDENCIES_TASK_ID]);
 
 export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "bug", label: "Bugs" },
@@ -71,6 +86,7 @@ export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "ideen", label: "Ideen" },
   { id: IDEA_RELEASE_TASK_ID, label: "Freigegebene Ideen" },
   { id: BUSINESS_REQUIREMENTS_TASK_ID, label: "Business Requirements" },
+  { id: DEPENDENCIES_TASK_ID, label: "Abhängigkeiten" },
   { id: SELF_ASSIGN_TASK_ID, label: "Selbstauftrag" },
 ];
 
@@ -85,7 +101,7 @@ function freshTaskType(t: { id: string; label: string }): TaskType {
   return {
     id: t.id,
     label: t.label,
-    active: true,
+    active: !STARTS_INACTIVE.has(t.id),
     always: true, // default: runs anytime until the user restricts it
     schedule: emptySchedule(),
   };

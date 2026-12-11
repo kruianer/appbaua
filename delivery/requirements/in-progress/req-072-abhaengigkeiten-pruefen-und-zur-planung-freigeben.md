@@ -42,18 +42,18 @@ Dateien.
 
 # Abnahmekriterien
 
-- [ ] Gegeben ein Business Requirement in `ready/` mit `baut_auf: []`,
+- [x] Gegeben ein Business Requirement in `ready/` mit `baut_auf: []`,
       wenn der Task läuft, dann liegt es danach in `planning/`.
 
-- [ ] Gegeben eines mit `baut_auf: ["KAR-01"]`, wobei KAR-01 in `done/`
+- [x] Gegeben eines mit `baut_auf: ["KAR-01"]`, wobei KAR-01 in `done/`
       oder `planning/` liegt, wenn der Task läuft, dann liegt es danach
       in `planning/`.
 
-- [ ] Gegeben eines mit `baut_auf: ["KAR-01"]`, wobei KAR-01 noch in
+- [x] Gegeben eines mit `baut_auf: ["KAR-01"]`, wobei KAR-01 noch in
       `ready/` oder `draft/` liegt, wenn der Task läuft, dann bleibt es
       in `ready/` und der Verlauf nennt, worauf es wartet.
 
-- [ ] Gegeben eines mit `baut_auf: ["GIBTSNICHT-99"]`, wenn der Task
+- [x] Gegeben eines mit `baut_auf: ["GIBTSNICHT-99"]`, wenn der Task
       läuft, dann bleibt es in `ready/`, der Verlauf nennt die unbekannte
       Kennung, und der Lauf bricht NICHT ab.
 
@@ -75,7 +75,7 @@ Dateien.
 - [ ] Gegeben 262 Business Requirements in `ready/`, wenn der Task
       läuft, dann bleibt der Lauf unter dreißig Minuten.
 
-- [ ] Gegeben `planning/` existiert im Ziel-Repo nicht, wenn der Task
+- [x] Gegeben `planning/` existiert im Ziel-Repo nicht, wenn der Task
       läuft, dann legt er den Ordner an, statt zu scheitern.
 
 - [ ] Gegeben der Task ist eingetragen, wenn ich die Tasks-Liste in der

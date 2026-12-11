@@ -139,6 +139,11 @@ export const BR_FOLDERS = {
   draft: `${BUSINESS_REQUIREMENTS_DIR}/draft`,
   /** fertig; daraus soll ein Entwurf werden */
   ready: `${BUSINESS_REQUIREMENTS_DIR}/ready`,
+  /**
+   * req-072: `baut_auf` ist geprüft — jede Grundlage ist mindestens geplant.
+   * Gefüllt vom Task "Abhängigkeiten"; hier nimmt der Planer (req-073) sie.
+   */
+  planning: `${BUSINESS_REQUIREMENTS_DIR}/planning`,
   /** wird gerade verarbeitet — oder ein Lauf brach dabei ab */
   inProgress: `${BUSINESS_REQUIREMENTS_DIR}/in-progress`,
   /** ein Entwurf ist daraus entstanden (oder es ist schon gebaut) */
@@ -272,6 +277,35 @@ export function bautAufOf(md: string): string[] | null {
     if (unquote(item[1])) out.push(unquote(item[1]));
   }
   return out;
+}
+
+/**
+ * req-072: nur `baut_auf` setzen (ersetzen oder nach Schicht, Titel bzw.
+ * Kennung einfügen). Die Schicht und alles andere bleiben, wie sie waren.
+ */
+export function withBautAuf(md: string, ids: string[]): string {
+  const m = md.match(/^---(\r?\n)([\s\S]*?)\r?\n---/);
+  if (!m) return `---\n${bautAufLine(ids)}\n---\n\n${md}`;
+  const nl = m[1];
+  const lines = m[2].split(/\r?\n/);
+  const kept: string[] = [];
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^baut_auf\s*:/.test(lines[i])) {
+      while (i + 1 < lines.length && /^\s+-/.test(lines[i + 1])) i++;
+      at = kept.length;
+      continue;
+    }
+    kept.push(lines[i]);
+  }
+  if (at < 0) {
+    const anchor = ["schicht", "titel", "id"]
+      .map((f) => kept.findIndex((l) => new RegExp(`^${f}\\s*:`).test(l)))
+      .find((i) => i >= 0);
+    at = anchor === undefined ? kept.length : anchor + 1;
+  }
+  kept.splice(at, 0, bautAufLine(ids));
+  return `---${nl}${kept.join(nl)}${nl}---${md.slice(m[0].length)}`;
 }
 
 /**
