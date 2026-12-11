@@ -545,3 +545,19 @@ describe("Planer: Größe und Dauer (req-073)", () => {
     expect((runClaude.mock.calls[0][2] as unknown as { timeoutMs: number }).timeoutMs).toBe(5 * 60 * 1000);
   });
 });
+
+describe("Planer: der Worker baut in Übergabe-Reihenfolge (req-073)", () => {
+  it("AC2: was der Planer übergibt, nimmt die Warteschlange des Workers in derselben Reihenfolge", async () => {
+    const { oldestMd } = await import("./task-source");
+    const { repoFs } = await run({
+      [`${PLANNING}/A-exportieren.md`]: brFile("DRK-02", "Drink exportieren", ["DRK-01"]),
+      [`${PLANNING}/B-anlegen.md`]: brFile("DRK-01", "Drink anlegen", []),
+      [`${REQ}/done/req-099-alt.md`]: "---\nid: req-099\n---\n",
+    });
+    const queue = repoFs.names(READY);
+    // Der Worker nimmt immer die älteste Datei aus ready/ (dieselbe Funktion wie
+    // im Requirement-Schritt) — erst wenn "anlegen" fertig ist, ist "exportieren" dran.
+    expect(oldestMd(queue)).toBe("req-100-drink-anlegen.md");
+    expect(oldestMd(queue.filter((n) => n !== "req-100-drink-anlegen.md"))).toBe("req-101-drink-exportieren.md");
+  });
+});

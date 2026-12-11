@@ -53,7 +53,7 @@ die Kandidaten ganz.
       „anlegen" in `ready/` mit einer niedrigeren Nummer als das zu
       „exportieren".
 
-- [ ] Gegeben dasselbe, wenn der Worker danach arbeitet, dann baut er
+- [x] Gegeben dasselbe, wenn der Worker danach arbeitet, dann baut er
       „anlegen" vollständig, bevor er „exportieren" beginnt.
 
 - [x] Gegeben `planning/` enthält zwanzig Business Requirements und das
