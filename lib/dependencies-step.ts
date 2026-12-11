@@ -281,7 +281,7 @@ export type DependenciesContext = {
 };
 
 /** Alle Business-Requirement-Dateien des Repos, über alle Postfächer. */
-async function readEntries(d: ExecuteDeps, dir: string): Promise<BrEntry[]> {
+export async function readEntries(d: ExecuteDeps, dir: string): Promise<BrEntry[]> {
   const out: BrEntry[] = [];
   for (const folder of BR_FOLDER_ORDER) {
     for (const file of businessRequirementFiles(await d.listReady(dir, folder))) {

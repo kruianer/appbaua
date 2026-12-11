@@ -60,7 +60,8 @@ export type TaskKind =
   | "self-assign"
   | "idea-release"
   | "business-requirements"
-  | "dependencies";
+  | "dependencies"
+  | "planner";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -139,6 +140,12 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
     base: "delivery/business-requirements",
     kind: "dependencies",
   },
+  // req-073: reads planning/, writes Functional Requirements into
+  // delivery/requirements/ready/ and moves the Business Requirement on.
+  planer: {
+    base: "delivery/business-requirements",
+    kind: "planner",
+  },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {
@@ -159,6 +166,9 @@ export function runsOncePerDay(src: TaskTypeSource): boolean {
   // keeps it: Doku, Security, Ideen, Code-Review check a state that does not
   // change several times a day.
   if (src.kind === "business-requirements") return false;
+  // req-073: the Planer is braked by the Vorzugslimit, not by the calendar —
+  // once the worker has caught up, it hands over the next ones in the same day.
+  if (src.kind === "planner") return false;
   return !isQueueDriven(src.kind);
 }
 

@@ -613,6 +613,40 @@ describe("executeStep — in-progress folder (req-008)", () => {
     );
   });
 
+  // req-073 AC2: Der Planer übergibt die Grundlage mit der kleineren Nummer.
+  // Der Worker nimmt sie zuerst — und kommt, wenn ihr Lauf abbricht, zuerst
+  // zu ihr zurück, bevor er das beginnt, was darauf aufbaut.
+  it("req-073 AC2: die kleinere Nummer (die Grundlage) zuerst — auch nach einem abgebrochenen Lauf", async () => {
+    const state = {
+      ready: ["req-074-drink-exportieren.md"],
+      inProgress: ["req-073-drink-anlegen.md"],
+    };
+    const listReady = vi.fn(async (_dir: string, rel: string) =>
+      rel.endsWith("/in-progress") ? [...state.inProgress] : rel.endsWith("/ready") ? [...state.ready] : [],
+    );
+    const moveMd = vi.fn(async (_dir: string, from: string, to: string) => {
+      const name = from.split("/").pop()!;
+      if (from.includes("/in-progress/")) state.inProgress = state.inProgress.filter((n) => n !== name);
+      if (from.includes("/ready/")) state.ready = state.ready.filter((n) => n !== name);
+      if (to.includes("/in-progress/")) state.inProgress.push(name);
+      if (to.includes("/ready/")) state.ready.push(name);
+    });
+    let seenPrompt = "";
+    const runClaude = vi.fn(async (_dir: string, prompt: string) => {
+      seenPrompt = prompt;
+      return { ok: true, summary: "done", report: "" };
+    });
+    await executeStep(repo, requirement, [], deps({ listReady, moveMd, runClaude }));
+    expect(moveMd).toHaveBeenNthCalledWith(
+      2,
+      "/work/appbaua",
+      "delivery/requirements/ready/req-073-drink-anlegen.md",
+      "delivery/requirements/in-progress/req-073-drink-anlegen.md",
+    );
+    expect(seenPrompt).toContain("req-073-drink-anlegen.md");
+    expect(seenPrompt).not.toContain("req-074-drink-exportieren.md");
+  });
+
   it("requeues leftovers but ignores non-md files", async () => {
     const moveMd = vi.fn(async () => {});
     await executeStep(

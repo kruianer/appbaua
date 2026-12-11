@@ -66,6 +66,12 @@ export const BUSINESS_REQUIREMENTS_TASK_ID = "business-requirements";
  * "Business Requirements", weil er aus demselben Postfach liest.
  */
 export const DEPENDENCIES_TASK_ID = "abhaengigkeiten";
+/**
+ * req-073: nimmt die Business Requirements aus planning/ und übergibt sie in
+ * Baureihenfolge als Functional Requirements nach delivery/requirements/ready/.
+ * Steht direkt nach "Abhängigkeiten", das planning/ füllt.
+ */
+export const PLANNER_TASK_ID = "planer";
 
 /**
  * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen. "Abhängigkeiten"
@@ -74,7 +80,11 @@ export const DEPENDENCIES_TASK_ID = "abhaengigkeiten";
  * es wollte, versiegte der alte Weg still, solange es noch keinen Planer gibt,
  * der planning/ abarbeitet (req-073). Sicher vor schnell: er schaltet ihn ein.
  */
-const STARTS_INACTIVE = new Set<string>([DEPENDENCIES_TASK_ID]);
+//
+// "Planer" (req-073) kommt aus demselben Grund ausgeschaltet an — und weil er
+// ohne Rückfrage an die Umsetzung übergibt: Eingeschaltet wird er erst, wenn
+// der Betreiber das will (die offene Frage zur Qualität der Entwürfe).
+const STARTS_INACTIVE = new Set<string>([DEPENDENCIES_TASK_ID, PLANNER_TASK_ID]);
 
 export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "bug", label: "Bugs" },
@@ -87,6 +97,7 @@ export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: IDEA_RELEASE_TASK_ID, label: "Freigegebene Ideen" },
   { id: BUSINESS_REQUIREMENTS_TASK_ID, label: "Business Requirements" },
   { id: DEPENDENCIES_TASK_ID, label: "Abhängigkeiten" },
+  { id: PLANNER_TASK_ID, label: "Planer" },
   { id: SELF_ASSIGN_TASK_ID, label: "Selbstauftrag" },
 ];
 

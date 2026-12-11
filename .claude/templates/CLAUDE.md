@@ -67,6 +67,15 @@ deren Grundlagen in `planning/` oder `done/` liegen, nach `planning/` —
 dem Eingang des Planers (req-073). Er ergänzt `baut_auf`, entfernt nie
 etwas und schreibt nur Business-Requirement-Dateien.
 
+Der Task-Typ "Planer" (req-073, kommt ausgeschaltet an) übergibt die
+Business Requirements aus `planning/` ohne Rückfrage: je eines ein
+Requirement direkt in `delivery/requirements/ready/`, die Datei nach
+`done/` (bei Scheitern `failed/`). Eine Grundlage bekommt immer die
+kleinere Nummer als das, was darauf aufbaut — so baut der Worker sie
+zuerst. Liegen schon so viele unbearbeitete Requirements in `ready/`,
+wie das Vorzugslimit in den Einstellungen erlaubt (Startwert 5), wartet
+er. Er ändert keinen Code.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in

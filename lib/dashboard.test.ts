@@ -72,8 +72,8 @@ describe("buildDashboard tiles", () => {
   // every time a recurring type joins the list (Security req-014, Doku req-016).
   it("counts due task types (all always-on -> every predefined type that starts active)", () => {
     const d = buildDashboard({ ...base, enabled: true });
-    // req-072: "Abhängigkeiten" kommt ausgeschaltet an.
-    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length - 1);
+    // req-072/req-073: "Abhängigkeiten" und "Planer" kommen ausgeschaltet an.
+    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length - 2);
   });
 
   it("leaves out types that are inactive or outside their window", () => {

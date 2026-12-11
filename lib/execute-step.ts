@@ -1,4 +1,5 @@
 import { runDependencies } from "./dependencies-step";
+import { runPlanner } from "./planner-step";
 import { runBusinessRequirements } from "./business-requirements-step";
 import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
@@ -133,7 +134,7 @@ import {
   hasSecurityFindings,
 } from "./security-report";
 import { setCurrentMd, setCurrentOutput, setCurrentModel } from "./worker-status";
-import { getRunTimeoutMs } from "./worker-state";
+import { getPlannerLimit, getRunTimeoutMs } from "./worker-state";
 import { isRateLimit, pauseUntilFrom } from "./rate-limit";
 import {
   AUTH_EXPIRED_MESSAGE,
@@ -350,6 +351,11 @@ export type ExecuteDeps = {
    * trifft erst den nächsten Lauf.
    */
   getRunTimeoutMs: () => Promise<number>;
+  /**
+   * Das Vorzugslimit des Planers aus den Einstellungen (req-073): ab so vielen
+   * unbearbeiteten Requirements in ready/ übergibt er nichts mehr.
+   */
+  getPlannerLimit: () => Promise<number>;
   commitAndPush: typeof commitAndPush;
   /** Commit without pushing — one per finished draft (req-060). */
   commitLocal: typeof commitLocal;
@@ -501,6 +507,7 @@ const defaultDeps = (): ExecuteDeps => ({
   findStranded: (dir, branch, base) => strandedOnDefaultBranch(dir, branch, base),
   runClaude,
   getRunTimeoutMs,
+  getPlannerLimit,
   commitAndPush,
   commitLocal,
   moveMd,
@@ -870,6 +877,11 @@ async function runStep(
   // planning/ itself; Claude only proposes additions, within a time limit.
   if (src.kind === "dependencies") {
     return runDependencies({ d, dir, branch, token, claude });
+  }
+  // The Planer (req-073) hands Business Requirements over from planning/ to
+  // delivery/requirements/ready/ in build order; it numbers them itself.
+  if (src.kind === "planner") {
+    return runPlanner({ d, dir, branch, token, repoName: repo.name, recentLog, claude });
   }
 
   // bug-051: Was der Lauf committet, zählt nur auf dem Arbeits-Branch — der

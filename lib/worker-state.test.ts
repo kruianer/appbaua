@@ -15,7 +15,10 @@ import {
   setRunTimeout,
   getRunTimeoutMs,
   setBusinessRequirementsPace,
+  setPlannerLimit,
+  getPlannerLimit,
 } from "./worker-state";
+import { DEFAULT_PLANNER_LIMIT, normalizePlannerLimit } from "./planner-limit";
 import {
   checkBrDailyRuns,
   checkBrWeeklyRuns,
@@ -73,9 +76,9 @@ describe("req-061 Obergrenze gleichzeitiger Läufe", () => {
   it("die Obergrenze lässt den Hauptschalter in Ruhe — und umgekehrt", async () => {
     await setWorkerEnabled(false);
     await setMaxParallel(3);
-    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 240, brWeeklyRuns: 20, brDailyRuns: 4 });
+    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 240, brWeeklyRuns: 20, brDailyRuns: 4, plannerLimit: 5 });
     await setWorkerEnabled(true);
-    expect(await getWorkerState()).toEqual({ enabled: true, maxParallel: 3, runTimeoutMinutes: 240, brWeeklyRuns: 20, brDailyRuns: 4 });
+    expect(await getWorkerState()).toEqual({ enabled: true, maxParallel: 3, runTimeoutMinutes: 240, brWeeklyRuns: 20, brDailyRuns: 4, plannerLimit: 5 });
   });
 
   it("unsinnige Werte werden auf den erlaubten Bereich gebracht", () => {
@@ -142,7 +145,7 @@ describe("req-063 Zeitlimit eines Laufs", () => {
     await setWorkerEnabled(false);
     await setMaxParallel(3);
     await setRunTimeout(90);
-    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 90, brWeeklyRuns: 20, brDailyRuns: 4 });
+    expect(await getWorkerState()).toEqual({ enabled: false, maxParallel: 3, runTimeoutMinutes: 90, brWeeklyRuns: 20, brDailyRuns: 4, plannerLimit: 5 });
   });
 
   it("formatiert die Grenze lesbar", () => {
@@ -219,6 +222,7 @@ describe("req-065 Tempo der Business Requirements", () => {
       runTimeoutMinutes: 90,
       brWeeklyRuns: MAX_BR_WEEKLY_RUNS,
       brDailyRuns: MAX_BR_DAILY_RUNS,
+      plannerLimit: 5,
     });
     await setBusinessRequirementsPace({ weeklyRuns: 1, dailyRuns: 1 });
     expect((await getWorkerState()).brWeeklyRuns).toBe(1);
@@ -330,5 +334,60 @@ describe("req-065 Tempo übersteht einen Neustart", () => {
     const sql = await fs.readFile(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS br_weekly_runs INTEGER NOT NULL DEFAULT 20;/);
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS br_daily_runs INTEGER NOT NULL DEFAULT 4;/);
+  });
+});
+
+describe("req-073 Vorzugslimit des Planers", () => {
+  it("Startwert ist 5", async () => {
+    expect(DEFAULT_PLANNER_LIMIT).toBe(5);
+    expect((await getWorkerState()).plannerLimit).toBe(5);
+    expect(await getPlannerLimit()).toBe(5);
+  });
+
+  it("lässt sich setzen und gilt für den nächsten Lauf", async () => {
+    const res = await setPlannerLimit("12");
+    expect(res.error).toBeUndefined();
+    expect(await getPlannerLimit()).toBe(12);
+  });
+
+  it("ein unsinniger Wert wird abgelehnt, der alte bleibt", async () => {
+    await setPlannerLimit(3);
+    const res = await setPlannerLimit(0);
+    expect(res.error).toBe("Vorzugslimit: erlaubt sind 1 bis 20. Es bleibt bei 3.");
+    expect(await getPlannerLimit()).toBe(3);
+  });
+
+  it("ein gespeicherter Unsinn gilt als Startwert", () => {
+    expect(normalizePlannerLimit(undefined)).toBe(5);
+    expect(normalizePlannerLimit(99)).toBe(5);
+    expect(normalizePlannerLimit("4")).toBe(4);
+  });
+
+  it("ein nicht lesbarer Store verhindert keinen Lauf", async () => {
+    setWorkerStore({
+      get: async () => {
+        throw new Error("kaputt");
+      },
+      set: async (s) => s,
+    });
+    expect(await getPlannerLimit()).toBe(5);
+  });
+
+  it("übersteht einen Neustart (Datei-Store)", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "req073-"));
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    try {
+      vi.resetModules();
+      const first = await import("./worker-state");
+      first.setWorkerStore(first.createFileWorkerStore());
+      await first.setPlannerLimit(9);
+      vi.resetModules();
+      const second = await import("./worker-state");
+      second.setWorkerStore(second.createFileWorkerStore());
+      expect(await second.getPlannerLimit()).toBe(9);
+    } finally {
+      vi.restoreAllMocks();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

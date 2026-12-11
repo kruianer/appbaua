@@ -15,8 +15,8 @@ sagt, wie weit sie ist. Es gibt sechs Ordner:
 | `ready/` | fertig geschrieben; wartet auf die Prüfung von `baut_auf` bzw. auf den Entwurf | du (oder der Skill) |
 | `planning/` | `baut_auf` ist geprüft, jede Grundlage ist mindestens geplant; hier holt der Planer sie ab (req-073) | der Task "Abhängigkeiten" (req-072) |
 | `in-progress/` | wird gerade zu einem Entwurf verarbeitet | der Task "Business Requirements" |
-| `done/` | ein Requirement-Entwurf ist daraus entstanden (oder es ist schon gebaut) | der Task "Business Requirements" |
-| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf | der Task "Business Requirements" |
+| `done/` | ein Requirement-Entwurf ist daraus entstanden, der Planer hat es übergeben (oder es ist schon gebaut) | der Task "Business Requirements" oder der Planer (req-073) |
+| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf | der Task "Business Requirements" oder der Planer |
 
 Der Dateiname beginnt mit der Kennung, z.B.
 `ready/GAS-01-gaesteliste-mit-nickname.md`; dieselbe Kennung steht im
@@ -80,6 +80,41 @@ Ist er ausgeschaltet, bleibt alles wie bisher: Aus `ready/` entstehen
 wandert, was er freigibt, nach `planning/` — der Task "Business
 Requirements" nimmt Dateien nur aus `ready/` und `in-progress/`, nie aus
 `planning/`.
+
+### Übergeben: `planning/` → `done/` (Planer)
+
+Der Task "Planer" (req-073) nimmt die Business Requirements aus
+`planning/` und gibt sie **ohne Rückfrage** an die Umsetzung: Aus jedem
+entsteht ein Requirement direkt in `delivery/requirements/ready/`, das
+Business Requirement selbst geht nach `done/`. Er kommt
+**ausgeschaltet** an: In appbaua unter Tasks schaltest du ihn ein.
+
+- **Reihenfolge:** Eine Grundlage bekommt immer die kleinere
+  Requirement-Nummer als das, was darauf aufbaut. Weil der Worker die
+  Requirements eines Repos der Reihe nach baut, ist die Grundlage
+  fertig, bevor das Abhängige beginnt. Unter Gleichrangigen geht es nach
+  Schicht, dann nach Dateiname.
+- **Vorzugslimit:** Liegen schon so viele unbearbeitete Requirements in
+  `delivery/requirements/ready/`, wie das Vorzugslimit erlaubt, übergibt
+  er nichts und wartet auf den Worker; sonst füllt er bis zum Limit auf.
+  Einstellbar unter Einstellungen, für alle Repos gemeinsam; Startwert 5.
+- Eine Grundlage in `done/` gilt als übergeben. Liegt sie noch in
+  `draft/`, `ready/`, `in-progress/` oder `failed/` (oder gibt es sie
+  nicht), bleibt die Datei in `planning/`; der Verlauf sagt warum.
+  Zeigen Abhängigkeiten im Kreis, übergibt er keines davon und nennt den
+  Kreis — die übrigen gehen weiter. Fehlt `baut_auf`, gilt die Datei als
+  "hängt von nichts ab"; der Verlauf nennt sie.
+- Entsteht kein Requirement (oder widerspricht es der Vision), geht die
+  Datei nach `failed/`; der Grund steht im Verlauf. Ist es schon gebaut,
+  geht sie mit einer Notiz in `schon-gebaut/` nach `done/`.
+- Er liest eine Übersicht (Kennung, Titel, Schicht, `baut_auf`) und
+  öffnet je Lauf höchstens zwanzig Dateien ganz; ein Lauf bleibt unter
+  zwanzig Minuten. Der Verlauf nennt, was übergeben wurde, in welcher
+  Reihenfolge und warum.
+
+Ist der Planer ausgeschaltet, bleibt `planning/` liegen; aus `ready/`
+entstehen über den Task "Business Requirements" weiter Entwürfe, die auf
+deine Freigabe warten.
 
 ### Entwürfe: `ready/` → `done/`
 

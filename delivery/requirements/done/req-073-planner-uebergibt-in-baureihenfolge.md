@@ -47,54 +47,54 @@ die Kandidaten ganz.
 
 # Abnahmekriterien
 
-- [ ] Gegeben `planning/` enthält „Drink anlegen" und „Drink
+- [x] Gegeben `planning/` enthält „Drink anlegen" und „Drink
       exportieren", wobei exportieren per `baut_auf` auf anlegen zeigt,
       wenn der Planer läuft, dann liegt das Functional Requirement zu
       „anlegen" in `ready/` mit einer niedrigeren Nummer als das zu
       „exportieren".
 
-- [ ] Gegeben dasselbe, wenn der Worker danach arbeitet, dann baut er
+- [x] Gegeben dasselbe, wenn der Worker danach arbeitet, dann baut er
       „anlegen" vollständig, bevor er „exportieren" beginnt.
 
-- [ ] Gegeben `planning/` enthält zwanzig Business Requirements und das
+- [x] Gegeben `planning/` enthält zwanzig Business Requirements und das
       Vorzugslimit ist 5, wenn der Planer läuft, dann liegen danach
       höchstens 5 unbearbeitete Requirements in `ready/`.
 
-- [ ] Gegeben `ready/` der Requirements enthält schon 5 unbearbeitete
+- [x] Gegeben `ready/` der Requirements enthält schon 5 unbearbeitete
       Einträge und das Limit ist 5, wenn der Planer läuft, dann übergibt
       er NICHTS und der Verlauf sagt, dass er auf den Worker wartet.
 
-- [ ] Gegeben die Abhängigkeiten zeigen im Kreis (A baut auf B, B auf
+- [x] Gegeben die Abhängigkeiten zeigen im Kreis (A baut auf B, B auf
       A), wenn der Planer läuft, dann übergibt er keines von beiden,
       nennt den Kreis im Verlauf und arbeitet mit den übrigen weiter —
       der Lauf bricht NICHT ab.
 
-- [ ] Gegeben ein Business Requirement in `planning/`, dessen `baut_auf`
+- [x] Gegeben ein Business Requirement in `planning/`, dessen `baut_auf`
       auf eines zeigt, das noch in `ready/` oder `draft/` liegt, wenn
       der Planer läuft, dann übergibt er es NICHT — die Grundlage ist
       noch nicht einmal geplant.
 
-- [ ] Gegeben ein Business Requirement, dessen Functional Requirement
+- [x] Gegeben ein Business Requirement, dessen Functional Requirement
       nicht erzeugt werden konnte, wenn der Lauf endet, dann liegt es in
       `failed/` und der Verlauf nennt den Grund.
 
-- [ ] Gegeben 262 Business Requirements in `planning/`, wenn der Planer
+- [x] Gegeben 262 Business Requirements in `planning/`, wenn der Planer
       läuft, dann liest er den Volltext von höchstens zwanzig Dateien —
       nachprüfbar daran, dass der Lauf unter zwanzig Minuten bleibt.
 
-- [ ] Gegeben der Planer hat übergeben, wenn ich den Verlauf lese, dann
+- [x] Gegeben der Planer hat übergeben, wenn ich den Verlauf lese, dann
       steht dort, welche Business Requirements übergeben wurden, in
       welcher Reihenfolge und warum diese.
 
-- [ ] Gegeben ein Business Requirement ohne `baut_auf`-Feld (alter
+- [x] Gegeben ein Business Requirement ohne `baut_auf`-Feld (alter
       Bestand), wenn der Planer läuft, dann behandelt er es als „hängt
       von nichts ab" und nennt die Datei im Verlauf.
 
-- [ ] Gegeben der Planer ist als Task-Typ eingetragen, wenn ich die
+- [x] Gegeben der Planer ist als Task-Typ eingetragen, wenn ich die
       Tasks-Liste in der App öffne, dann kann ich ihn ein- und
       ausschalten wie die anderen.
 
-- [ ] Gegeben der Planer ist ausgeschaltet, wenn der Worker läuft, dann
+- [x] Gegeben der Planer ist ausgeschaltet, wenn der Worker läuft, dann
       entstehen Entwürfe weiter wie bisher über den Task „Business
       Requirements" — der alte Weg bleibt benutzbar.
 
