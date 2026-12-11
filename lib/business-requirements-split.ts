@@ -9,9 +9,17 @@ import {
   businessRequirementFileContent,
   businessRequirementFileName,
   businessRequirementSections,
+  frontmatterValue,
   originOf,
   parseBusinessRequirementFile,
 } from "./business-requirements";
+import { countByLayer, readBusinessRequirementFiles } from "./business-requirements-files";
+import {
+  type LayeringMap,
+  checkDistribution,
+  checkLayeringMap,
+  distributionLines,
+} from "./business-requirements-layering";
 
 // req-070: ein Sammeldokument einmalig in eine Datei je Business Requirement
 // aufteilen. Bereits verarbeitete Anforderungen (es gibt einen Entwurf oder
@@ -38,6 +46,20 @@ export type SplitPlan = {
   overview: string | null;
   /** Was das Aufteilen verhindert. Leer = es darf geschrieben werden. */
   problems: string[];
+  /**
+   * req-071: ob jede Datei Schicht und `baut_auf` trägt. Ohne Schichten-Datei
+   * lässt sich der Plan ansehen, aber nicht schreiben.
+   */
+  layered: boolean;
+};
+
+/** req-071: Schichten fürs Aufteilen — aus der Schichten-Datei des Skills. */
+export type SplitLayering = {
+  layering?: LayeringMap;
+  /** Kennungen, die es außerhalb des Dokuments schon gibt (für `baut_auf`). */
+  knownIds?: Set<string>;
+  /** Der Betreiber hat bestätigt, dass eine Schicht leer bleiben darf. */
+  leereSchichtOk?: boolean;
 };
 
 /** Der Text außerhalb aller Anforderungen, in Reihenfolge. */
@@ -62,7 +84,12 @@ function outsideSections(md: string, texts: string[]): string | null {
  * Was beim Aufteilen von `doc` entstünde. `processed` sind die Herkünfte
  * (brId) der schon verarbeiteten Anforderungen. Schreibt nichts.
  */
-export function planSplit(doc: string, md: string, processed: Set<string>): SplitPlan {
+export function planSplit(
+  doc: string,
+  md: string,
+  processed: Set<string>,
+  opts: SplitLayering = {},
+): SplitPlan {
   const sections = businessRequirementSections(doc, md);
   const problems: string[] = [];
 
@@ -78,9 +105,18 @@ export function planSplit(doc: string, md: string, processed: Set<string>): Spli
     return {
       folder,
       name: businessRequirementFileName(s.key, s.heading),
-      content: businessRequirementFileContent(s, doc),
+      content: businessRequirementFileContent(s, doc, opts.layering?.get(s.key)),
     };
   });
+
+  // req-071 AC10: Beim Aufteilen hat jede Datei eine Schicht — keine bleibt leer.
+  if (opts.layering) {
+    const keys = sections.map((s) => s.key);
+    const known = new Set([...(opts.knownIds ?? []), ...keys]);
+    problems.push(...checkLayeringMap(keys, opts.layering, known));
+    const counts = countByLayer(files);
+    problems.push(...checkDistribution(counts, opts.leereSchichtOk));
+  }
 
   // Nachzählen und Zurücklesen: genau so viele Dateien wie Anforderungen, jeder
   // Name einmal, und jede Datei liest der Worker mit derselben Kennung und
@@ -100,6 +136,7 @@ export function planSplit(doc: string, md: string, processed: Set<string>): Spli
     files,
     overview: outsideSections(md, sections.map((s) => s.text)),
     problems,
+    layered: !!opts.layering,
   };
 }
 
@@ -118,9 +155,17 @@ export async function processedInRepo(repoDir: string): Promise<Set<string>> {
 }
 
 /** Den Plan für ein Dokument im Repo aufstellen. */
-export async function planSplitInRepo(repoDir: string, doc: string): Promise<SplitPlan> {
+export async function planSplitInRepo(
+  repoDir: string,
+  doc: string,
+  opts: SplitLayering = {},
+): Promise<SplitPlan> {
   const md = await fs.readFile(path.join(repoDir, BUSINESS_REQUIREMENTS_DIR, doc), "utf8");
-  const plan = planSplit(doc, md, await processedInRepo(repoDir));
+  const existing = await readBusinessRequirementFiles(repoDir);
+  const knownIds = new Set(
+    existing.map((f) => frontmatterValue(f.content, "id")).filter((x): x is string => !!x),
+  );
+  const plan = planSplit(doc, md, await processedInRepo(repoDir), { ...opts, knownIds });
   for (const f of plan.files) {
     for (const folder of Object.values(BR_FOLDERS)) {
       const exists = await fs
@@ -139,6 +184,7 @@ export async function planSplitInRepo(repoDir: string, doc: string): Promise<Spl
  */
 export async function applySplit(repoDir: string, plan: SplitPlan): Promise<void> {
   if (plan.problems.length > 0) throw new Error(plan.problems.join("; "));
+  if (!plan.layered) throw new Error("ohne Schichten wird nicht aufgeteilt (req-071) — --schichten <datei.json>");
   for (const f of plan.files) {
     await fs.mkdir(path.join(repoDir, f.folder), { recursive: true });
     await fs.writeFile(path.join(repoDir, f.folder, f.name), f.content);
@@ -160,5 +206,8 @@ export function splitSummary(plan: SplitPlan): string[] {
     `nach ${BR_FOLDERS.ready}/: ${ready}`,
     `Summe: ${done + ready}${done + ready === plan.total ? " (stimmt)" : " (STIMMT NICHT)"}`,
     plan.overview ? `Überblick nach ${OVERVIEW_DIR}/${plan.doc}` : "kein Überblick (nur Anforderungen)",
+    ...(plan.layered
+      ? distributionLines(countByLayer(plan.files))
+      : [`Kennungen: ${plan.files.map((f) => frontmatterValue(f.content, "id")).join(", ")}`]),
   ];
 }

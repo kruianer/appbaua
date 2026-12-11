@@ -84,28 +84,28 @@ Dateinamen.
       behandelt er es wie eines ohne Schicht und nennt den Wert im
       Verlauf — der Lauf bricht NICHT ab.
 
-- [ ] Gegeben ich beschreibe im Skill eine Anforderung zum Anmelden,
+- [x] Gegeben ich beschreibe im Skill eine Anforderung zum Anmelden,
       wenn der Skill sie ablegt, dann steht `schicht: fundament` im
       Frontmatter.
 
-- [ ] Gegeben ich beschreibe eine Anforderung, deren Schicht nicht
+- [x] Gegeben ich beschreibe eine Anforderung, deren Schicht nicht
       eindeutig ist, wenn der Skill sie ablegen will, dann fragt er mich
       vorher und schlägt eine Schicht mit Begründung vor.
 
-- [ ] Gegeben ich beschreibe eine Anforderung, die auf einer anderen
+- [x] Gegeben ich beschreibe eine Anforderung, die auf einer anderen
       aufbaut, wenn der Skill sie ablegt, dann steht deren Kennung in
       `baut_auf` — und zwar die Kennung, nicht eine Umschreibung.
 
-- [ ] Gegeben eine Anforderung baut auf nichts auf (etwa die erste des
+- [x] Gegeben eine Anforderung baut auf nichts auf (etwa die erste des
       Fundaments), wenn der Skill sie ablegt, dann steht `baut_auf: []`
       — das Feld fehlt NICHT, damit "noch nicht gefragt" und "hängt von
       nichts ab" unterscheidbar bleiben.
 
-- [ ] Gegeben ich nenne in `baut_auf` eine Kennung, die es nicht gibt,
+- [x] Gegeben ich nenne in `baut_auf` eine Kennung, die es nicht gibt,
       wenn der Skill ablegt, dann sagt er mir das und legt erst ab,
       wenn die Kennung stimmt oder ich sie entferne.
 
-- [ ] Gegeben ein Sammeldokument wird aufgeteilt, wenn die Dateien
+- [x] Gegeben ein Sammeldokument wird aufgeteilt, wenn die Dateien
       entstehen, dann hat jede eine Schicht — keine bleibt leer.
 
 - [ ] Gegeben Ischenkas 262 vorhandene Business Requirements, wenn ich

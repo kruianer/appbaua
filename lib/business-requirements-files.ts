@@ -2,7 +2,10 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   BR_FOLDERS,
+  BR_LAYERS,
+  bautAufOf,
   businessRequirementFileName,
+  isBrLayer,
   businessRequirementFiles,
   frontmatterValue,
   parseBusinessRequirementFile,
@@ -63,7 +66,48 @@ export function checkBusinessRequirementFiles(files: BrFile[]): string[] {
     if (before) problems.push(`${where}: Kennung ${id} gibt es schon in ${before}`);
     else seen.set(id, where);
   }
+  return [...problems, ...checkLayering(files)];
+}
+
+/**
+ * req-071: Jede Datei, die noch wartet, nennt ihre Schicht und worauf sie
+ * aufbaut — `baut_auf: []` ausdrücklich, wenn auf nichts, damit "noch nicht
+ * gefragt" und "hängt von nichts ab" unterscheidbar bleiben. Jede Kennung in
+ * `baut_auf` muss es geben (in irgendeinem Postfach). Dateien in done/ sind
+ * verarbeitet und werden nicht mehr angefasst; sie prüft das nicht.
+ */
+export function checkLayering(files: BrFile[]): string[] {
+  const problems: string[] = [];
+  const ids = new Set(files.map((f) => frontmatterValue(f.content, "id")).filter(Boolean));
+  const allowed = BR_LAYERS.join(", ");
+  for (const f of files) {
+    if (f.folder === BR_FOLDERS.done) continue;
+    const where = `${f.folder}/${f.name}`;
+    const id = frontmatterValue(f.content, "id");
+    const schicht = frontmatterValue(f.content, "schicht");
+    if (!schicht) problems.push(`${where}: keine Schicht (schicht: ${allowed})`);
+    else if (!isBrLayer(schicht)) problems.push(`${where}: unbekannte Schicht "${schicht}" — erlaubt: ${allowed}`);
+    const bautAuf = bautAufOf(f.content);
+    if (bautAuf === null) {
+      problems.push(`${where}: kein baut_auf (baut auf nichts auf: baut_auf: [])`);
+      continue;
+    }
+    for (const dep of bautAuf) {
+      if (dep === id) problems.push(`${where}: baut_auf nennt die eigene Kennung ${dep}`);
+      else if (!ids.has(dep)) problems.push(`${where}: baut_auf nennt ${dep} — diese Kennung gibt es nicht`);
+    }
+  }
   return problems;
+}
+
+/** req-071: wie viele Dateien je Schicht — für die Verteilung. "ohne" zählt fehlende und unbekannte. */
+export function countByLayer(files: BrFile[]): Record<string, number> {
+  const out: Record<string, number> = Object.fromEntries([...BR_LAYERS, "ohne"].map((l) => [l, 0]));
+  for (const f of files) {
+    const s = frontmatterValue(f.content, "schicht");
+    out[isBrLayer(s) ? s : "ohne"] += 1;
+  }
+  return out;
 }
 
 /** Wie viele Dateien je Postfach liegen — für den Bericht an den Betreiber. */

@@ -9,6 +9,8 @@ import {
   BR_KEY_FIELD,
   BUSINESS_REQUIREMENTS_DIR,
   businessRequirementDocs,
+  bautAufOf,
+  frontmatterValue,
   parseBusinessRequirementFile,
   parseBusinessRequirements,
 } from "./business-requirements";
@@ -44,6 +46,23 @@ function ischenka(): { md: string; keys: string[] } {
   });
   parts.push("# 19. Entscheidungsprotokoll", "", "| Datum | Entscheidung |", "|---|---|", "| 2026-12-01 | alles fix |", "");
   return { md: parts.join("\n"), keys };
+}
+
+/** req-071: eine Schichten-Datei für diese Kennungen — je Kapitel eine Schicht. */
+const LAYER_OF: Record<string, string> = {
+  ALL: "fundament",
+  GAS: "stammdaten",
+  EVT: "grundobjekt",
+  DRK: "grundobjekt",
+  CHAT: "funktion",
+};
+function layeringFor(keys: string[]): Record<string, { schicht: string; baut_auf: string[] }> {
+  return Object.fromEntries(
+    keys.map((key) => {
+      const prefix = key.split("-")[0];
+      return [key, { schicht: LAYER_OF[prefix], baut_auf: key.endsWith("-01") ? [] : [`${prefix}-01`] }];
+    }),
+  );
 }
 
 const draft = (n: number, key: string) =>
@@ -129,8 +148,25 @@ describe("npm run br -- aufteilen (req-070 AC8, AC9)", () => {
     expect(await list(BR_FOLDERS.ready)).toEqual([]);
     expect(await list(BUSINESS_REQUIREMENTS_DIR)).toContain("ischenka.md");
 
+    // req-071: ohne Schichten wird nicht geschrieben
+    const bare: string[] = [];
+    expect(await runBusinessRequirementsCli(["aufteilen", dir, "ischenka.md", "--schreiben"], (l) => bare.push(l))).toBe(1);
+    expect(bare.some((l) => l.startsWith("FEHLER ohne Schichten"))).toBe(true);
+    expect(await list(BR_FOLDERS.ready)).toEqual([]);
+
+    const layers = path.join(dir, "..", `${path.basename(dir)}-schichten.json`);
+    await fs.writeFile(layers, JSON.stringify(layeringFor(keys)));
     const out: string[] = [];
-    expect(await runBusinessRequirementsCli(["aufteilen", dir, "ischenka.md", "--schreiben"], (l) => out.push(l))).toBe(0);
+    try {
+      expect(
+        await runBusinessRequirementsCli(["aufteilen", dir, "ischenka.md", "--schichten", layers, "--schreiben"], (l) => out.push(l)),
+      ).toBe(0);
+    } finally {
+      await fs.rm(layers, { force: true });
+    }
+    expect(out).toContain("Schicht fundament: 41");
+    expect(out).toContain("Schicht grundobjekt: 82");
+    expect(out).toContain("Schicht ohne: 0");
 
     const done = await list(BR_FOLDERS.done);
     const ready = await list(BR_FOLDERS.ready);
@@ -149,6 +185,16 @@ describe("npm run br -- aufteilen (req-070 AC8, AC9)", () => {
 
     // Dateiname und Frontmatter tragen die Kennung
     expect(ready[0]).toMatch(/^[A-Z]+-\d+-/);
+
+    // req-071 AC10: jede Datei hat eine Schicht und ein baut_auf — keine bleibt leer
+    for (const [folder, names] of [[BR_FOLDERS.done, done], [BR_FOLDERS.ready, ready]] as const) {
+      for (const n of names) {
+        const content = await fs.readFile(path.join(dir, folder, n), "utf8");
+        const key = frontmatterValue(content, "id")!;
+        expect(frontmatterValue(content, "schicht")).toBe(LAYER_OF[key.split("-")[0]]);
+        expect(bautAufOf(content)).toEqual(layeringFor([key])[key].baut_auf);
+      }
+    }
 
     // das Sammeldokument ist weg — für den Worker gibt es kein Dokument mehr
     const rest = await fs.readdir(path.join(dir, BUSINESS_REQUIREMENTS_DIR));
@@ -169,5 +215,50 @@ describe("npm run br -- aufteilen (req-070 AC8, AC9)", () => {
     expect(out.some((l) => l.startsWith("FEHLER"))).toBe(true);
     expect(await list(BUSINESS_REQUIREMENTS_DIR)).toEqual(["doppelt.md"]);
     expect(await list(BR_FOLDERS.ready)).toEqual([]);
+  });
+
+  it("req-071 AC10: fehlt einer Anforderung die Schicht, wird nichts geschrieben", async () => {
+    const md = "## A-01 Anmelden\n\nText\n\n## A-02 Drink anlegen\n\nText\n\n## A-03 Zutaten\n\nText\n\n## A-04 Export\n\nText\n";
+    await put(`${BUSINESS_REQUIREMENTS_DIR}/klein.md`, md);
+    const layers = path.join(dir, "..", `${path.basename(dir)}-l.json`);
+    const run = async (map: unknown, ...extra: string[]) => {
+      await fs.writeFile(layers, JSON.stringify(map));
+      const out: string[] = [];
+      const code = await runBusinessRequirementsCli(
+        ["aufteilen", dir, "klein.md", "--schichten", layers, ...extra],
+        (l) => out.push(l),
+      );
+      return { code, out };
+    };
+    try {
+      const full = {
+        "A-01": { schicht: "fundament", baut_auf: [] },
+        "A-02": { schicht: "grundobjekt", baut_auf: ["A-01"] },
+        "A-03": { schicht: "stammdaten", baut_auf: ["A-01"] },
+        "A-04": { schicht: "funktion", baut_auf: ["A-02"] },
+      };
+      const { "A-04": _dropped, ...partial } = full;
+      const a = await run(partial, "--schreiben");
+      expect(a.code).toBe(1);
+      expect(a.out).toContain("FEHLER A-04: keine Schicht in der Schichten-Datei — keine darf leer bleiben");
+
+      const b = await run({ ...full, "A-04": { schicht: "irgendwas", baut_auf: ["A-99"] } }, "--schreiben");
+      expect(b.code).toBe(1);
+      expect(b.out.join("\n")).toContain('A-04: unbekannte Schicht "irgendwas"');
+      expect(b.out.join("\n")).toContain("A-04: baut_auf nennt A-99 — diese Kennung gibt es nicht");
+
+      // alles in eine Schicht → abgelehnt, außer ausdrücklich bestätigt
+      const allOne = Object.fromEntries(Object.keys(full).map((k) => [k, { schicht: "funktion", baut_auf: [] }]));
+      const c = await run(allOne);
+      expect(c.code).toBe(1);
+      expect(c.out.join("\n")).toContain("Schicht fundament bliebe leer");
+      expect(await list(BR_FOLDERS.ready)).toEqual([]);
+
+      const d = await run(full, "--schreiben");
+      expect(d.code).toBe(0);
+      expect(await list(BR_FOLDERS.ready)).toHaveLength(4);
+    } finally {
+      await fs.rm(layers, { force: true });
+    }
   });
 });

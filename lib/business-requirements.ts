@@ -203,19 +203,102 @@ export function businessRequirementFileName(key: string, heading: string): strin
   return title === "br" ? `${id}.md` : `${id}-${title}.md`;
 }
 
+/** req-071: Schicht und Abhängigkeiten eines Business Requirements. */
+export type BrLayering = { schicht: string; baut_auf: string[] };
+
+/** Die Frontmatter-Zeile `baut_auf: [...]` — eine Liste, auch wenn sie leer ist. */
+export function bautAufLine(ids: string[]): string {
+  return `baut_auf: [${ids.map((id) => JSON.stringify(id)).join(", ")}]`;
+}
+
 /**
  * Der Inhalt einer Business-Requirement-Datei: Frontmatter mit Kennung und
  * Titel, darunter der Text unverändert. `herkunft` nennt das Sammeldokument,
- * aus dem die Datei beim Aufteilen entstand.
+ * aus dem die Datei beim Aufteilen entstand; `layering` Schicht und
+ * `baut_auf` (req-071).
  */
 export function businessRequirementFileContent(
   br: { key: string; heading: string; text: string },
   herkunft?: string,
+  layering?: BrLayering,
 ): string {
   const head = ["---", `id: ${JSON.stringify(br.key)}`, `titel: ${JSON.stringify(br.heading)}`];
+  if (layering) head.push(`schicht: ${layering.schicht}`, bautAufLine(layering.baut_auf));
   if (herkunft) head.push(`herkunft: ${JSON.stringify(herkunft)}`);
   head.push("---", "");
   return `${head.join("\n")}\n${br.text}\n`;
+}
+
+/** Die Zeilen des Frontmatters, oder null ohne Frontmatter. */
+function frontmatterLines(md: string): string[] | null {
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  return m ? m[1].split(/\r?\n/) : null;
+}
+
+/** Ein Listeneintrag ohne Anführungszeichen. */
+function unquote(s: string): string {
+  const t = s.trim();
+  if (/^".*"$/.test(t)) {
+    try {
+      return JSON.parse(t);
+    } catch {
+      return t.slice(1, -1);
+    }
+  }
+  if (/^'.*'$/.test(t)) return t.slice(1, -1).replace(/''/g, "'");
+  return t;
+}
+
+/**
+ * req-071: worauf ein Business Requirement aufbaut — die Kennungen aus
+ * `baut_auf`. `[]`, wenn es auf nichts aufbaut; null, wenn das Feld fehlt
+ * ("noch nicht gefragt"). Liest `[A, "B"]` ebenso wie eine YAML-Liste mit `- A`.
+ */
+export function bautAufOf(md: string): string[] | null {
+  const lines = frontmatterLines(md);
+  if (!lines) return null;
+  const at = lines.findIndex((l) => /^baut_auf\s*:/.test(l));
+  if (at < 0) return null;
+  const raw = lines[at].replace(/^baut_auf\s*:/, "").trim();
+  if (raw.startsWith("[")) {
+    const inner = raw.replace(/^\[/, "").replace(/\]\s*$/, "");
+    return inner.split(",").map(unquote).filter(Boolean);
+  }
+  if (raw) return [unquote(raw)];
+  const out: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    const item = l.match(/^\s+-\s*(.*)$/);
+    if (!item) break;
+    if (unquote(item[1])) out.push(unquote(item[1]));
+  }
+  return out;
+}
+
+/**
+ * req-071: Schicht und `baut_auf` ins Frontmatter einer Datei schreiben
+ * (ersetzen oder nach dem Titel einfügen). Alles andere — übrige Felder und der
+ * ganze Text darunter — bleibt Zeichen für Zeichen, wie es war.
+ */
+export function withLayering(md: string, layering: BrLayering): string {
+  const m = md.match(/^---(\r?\n)([\s\S]*?)\r?\n---/);
+  if (!m) {
+    return `---\nschicht: ${layering.schicht}\n${bautAufLine(layering.baut_auf)}\n---\n\n${md}`;
+  }
+  const nl = m[1];
+  const lines = m[2].split(/\r?\n/);
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (/^schicht\s*:/.test(lines[i])) continue;
+    if (/^baut_auf\s*:/.test(lines[i])) {
+      while (i + 1 < lines.length && /^\s+-/.test(lines[i + 1])) i++;
+      continue;
+    }
+    kept.push(lines[i]);
+  }
+  const after = kept.findIndex((l) => /^titel\s*:/.test(l));
+  const anchor = after >= 0 ? after : kept.findIndex((l) => /^id\s*:/.test(l));
+  kept.splice(anchor + 1, 0, `schicht: ${layering.schicht}`, bautAufLine(layering.baut_auf));
+  return `---${nl}${kept.join(nl)}${nl}---${md.slice(m[0].length)}`;
 }
 
 /**
