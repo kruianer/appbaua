@@ -122,7 +122,7 @@ function memoryRepo(initial: Record<string, string>) {
  * nicht mitgehen darf. `fail` nennt Kennungen, bei denen es nichts schreibt.
  */
 function writingClaude(tree: () => Map<string, string>, fail: Record<string, string> = {}) {
-  return vi.fn(async (_dir: string, prompt: string): Promise<ClaudeOutcome> => {
+  return vi.fn(async (_dir: string, prompt: string, _opts?: unknown): Promise<ClaudeOutcome> => {
     const key = prompt.match(/Business Requirement "([^"]+)"/)![1];
     const target = prompt.match(/GENAU diese Datei: (\S+)/)![1];
     tree().set("app/MUELL.ts", "von Claude angelegt");
@@ -480,5 +480,68 @@ describe("Planer: Scheitern (req-073)", () => {
     );
     expect(decision.kind).toBe("error");
     expect("message" in decision && decision.message).toContain("Push fehlgeschlagen: Push abgelehnt");
+  });
+});
+
+describe("Planer: Größe und Dauer (req-073)", () => {
+  function many(n: number): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (let i = 1; i <= n; i++) {
+      const id = `KAR-${String(i).padStart(3, "0")}`;
+      files[`${PLANNING}/${id}-x.md`] = brFile(id, `Titel ${id}`, i === 1 ? [] : [`KAR-${String(i - 1).padStart(3, "0")}`]);
+    }
+    return files;
+  }
+
+  it("AC8: 262 in planning/ → höchstens zwanzig Dateien im Volltext, Claude zusammen unter zwanzig Minuten", async () => {
+    const started = Date.now();
+    // Selbst ein zu hoch gesetztes Limit öffnet nicht mehr als zwanzig.
+    const { runClaude, repoFs, decision } = await run(many(262), { limit: 50 });
+    const workerMs = Date.now() - started;
+
+    expect(PLANNER_MAX_PER_RUN).toBeLessThanOrEqual(20);
+    expect(runClaude.mock.calls.length).toBeLessThanOrEqual(20);
+    for (const call of runClaude.mock.calls) {
+      const prompt = call[1] as string;
+      // Je Lauf genau eine Business-Requirement-Datei zum Öffnen — kein Volltext im Prompt.
+      expect(prompt.match(new RegExp(`${PLANNING}/`, "g"))).toHaveLength(1);
+      expect(prompt).not.toContain("Volltext von");
+      const opts = call[2] as unknown as { timeoutMs: number };
+      expect(opts.timeoutMs).toBeLessThanOrEqual(PLANNER_CLAUDE_LIMIT_MS);
+    }
+    expect(PLANNER_CLAUDE_LIMIT_MS).toBeLessThan(20 * 60 * 1000);
+    // Was der Worker selbst tut (Übersicht, Reihenfolge), kostet Sekunden.
+    expect(workerMs).toBeLessThan(10_000);
+    expect(repoFs.names(READY)[0]).toBe("req-001-titel-kar-001.md");
+    expect(message(decision)).toContain("noch in planning/: 242");
+  });
+
+  it("AC8: die Zeit gilt für alle Claude-Läufe zusammen — ist sie um, bleibt der Rest in planning/", async () => {
+    let clock = now.getTime();
+    const mem = memoryRepo(many(10));
+    const writer = writingClaude(() => mem.repoFs.tree);
+    const limits: number[] = [];
+    const runClaude = vi.fn(async (dir: string, prompt: string, opts?: { timeoutMs?: number }): Promise<ClaudeOutcome> => {
+      limits.push(opts?.timeoutMs ?? 0);
+      clock += 7 * 60 * 1000; // jeder Lauf dauert sieben Minuten
+      return writer(dir, prompt);
+    });
+    const decision = await executeStep(
+      repo,
+      plannerTask,
+      [],
+      baseDeps({ ...mem.deps, runClaude, now: () => new Date(clock), getPlannerLimit: vi.fn(async () => 10) }),
+    );
+    // 18 Minuten: nach drei Läufen (21 Minuten) ist Schluss.
+    expect(runClaude).toHaveBeenCalledTimes(3);
+    expect(limits).toEqual([PLANNER_CLAUDE_LIMIT_MS, PLANNER_CLAUDE_LIMIT_MS - 7 * 60_000, PLANNER_CLAUDE_LIMIT_MS - 14 * 60_000]);
+    expect(mem.repoFs.files(READY)).toHaveLength(3);
+    expect(mem.repoFs.files(PLANNING)).toHaveLength(7);
+    expect(message(decision)).toContain("KAR-004 bleibt in planning/: Zeit des Laufs um — kommt im nächsten Lauf dran");
+  });
+
+  it("AC8: ein kürzeres eingestelltes Zeitlimit gilt weiter", async () => {
+    const { runClaude } = await run(many(1), { over: { getRunTimeoutMs: vi.fn(async () => 5 * 60 * 1000) } });
+    expect((runClaude.mock.calls[0][2] as unknown as { timeoutMs: number }).timeoutMs).toBe(5 * 60 * 1000);
   });
 });

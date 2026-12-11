@@ -78,7 +78,7 @@ die Kandidaten ganz.
       nicht erzeugt werden konnte, wenn der Lauf endet, dann liegt es in
       `failed/` und der Verlauf nennt den Grund.
 
-- [ ] Gegeben 262 Business Requirements in `planning/`, wenn der Planer
+- [x] Gegeben 262 Business Requirements in `planning/`, wenn der Planer
       läuft, dann liest er den Volltext von höchstens zwanzig Dateien —
       nachprüfbar daran, dass der Lauf unter zwanzig Minuten bleibt.
 
