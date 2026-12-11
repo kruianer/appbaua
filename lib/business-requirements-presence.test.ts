@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { businessRequirementsMayWait } from "./business-requirements-presence";
+import { businessRequirementsMayWait, dependenciesMayWait } from "./business-requirements-presence";
 import { BUSINESS_REQUIREMENTS_DIR } from "./business-requirements";
 import { repoDir } from "./workspace";
 
@@ -69,5 +69,24 @@ describe("Business Requirements als eigene Dateien (req-070)", () => {
       [`${BUSINESS_REQUIREMENTS_DIR}/ready/.gitkeep`]: "",
     });
     expect(await businessRequirementsMayWait(URL, root)).toBe(false);
+  });
+});
+
+describe("Abhängigkeiten: liegt etwas in ready/? (req-072)", () => {
+  it("nur in done/ oder planning/ → kein Lauf", async () => {
+    await workingCopy({
+      [`${BUSINESS_REQUIREMENTS_DIR}/done/KAR-01.md`]: "x",
+      [`${BUSINESS_REQUIREMENTS_DIR}/planning/KAR-02.md`]: "x",
+    });
+    expect(await dependenciesMayWait(URL, root)).toBe(false);
+  });
+
+  it("eine Datei in ready/ → Lauf", async () => {
+    await workingCopy({ [`${BUSINESS_REQUIREMENTS_DIR}/ready/KAR-01.md`]: "x" });
+    expect(await dependenciesMayWait(URL, root)).toBe(true);
+  });
+
+  it("noch keine Arbeitskopie → im Zweifel ja", async () => {
+    expect(await dependenciesMayWait(URL, root)).toBe(true);
   });
 });

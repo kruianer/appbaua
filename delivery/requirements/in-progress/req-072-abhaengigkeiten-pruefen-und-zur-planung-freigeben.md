@@ -69,10 +69,10 @@ Dateien.
       Bestand), wenn der Task läuft, dann prüft er es, trägt das Feld
       nach und nennt die Datei im Verlauf.
 
-- [ ] Gegeben der Task lief heute schon für ein Repo, wenn der Worker
+- [x] Gegeben der Task lief heute schon für ein Repo, wenn der Worker
       erneut durchgeht, dann läuft er für dieses Repo nicht wieder.
 
-- [ ] Gegeben 262 Business Requirements in `ready/`, wenn der Task
+- [x] Gegeben 262 Business Requirements in `ready/`, wenn der Task
       läuft, dann bleibt der Lauf unter dreißig Minuten.
 
 - [x] Gegeben `planning/` existiert im Ziel-Repo nicht, wenn der Task

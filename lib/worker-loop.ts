@@ -1,11 +1,12 @@
 import type { Repo } from "./repos";
 import {
   BUSINESS_REQUIREMENTS_TASK_ID,
+  DEPENDENCIES_TASK_ID,
   SELF_ASSIGN_TASK_ID,
   type TaskType,
 } from "./task-types";
 import { brRunAllowed, startOfDay } from "./business-requirements-pace";
-import { businessRequirementsMayWait } from "./business-requirements-presence";
+import { businessRequirementsMayWait, dependenciesMayWait } from "./business-requirements-presence";
 import type { RunLogEntry } from "./run-log";
 import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
@@ -174,6 +175,11 @@ export type LoopDeps = {
    * entsteht keiner. Optional: ohne sie beginnt der Lauf wie vor bug-048.
    */
   businessRequirementsMayWait?: (repo: Repo) => Promise<boolean>;
+  /**
+   * req-072: Liegt in diesem Repo ein Business Requirement in ready/? Gefragt,
+   * BEVOR ein Lauf "Abhängigkeiten" beginnt — wie bug-048. Optional.
+   */
+  dependenciesMayWait?: (repo: Repo) => Promise<boolean>;
 };
 
 const defaultDeps: LoopDeps = {
@@ -200,6 +206,7 @@ const defaultDeps: LoopDeps = {
       setTimeout(r, REFILL_POLL_MS).unref?.();
     }),
   businessRequirementsMayWait: (repo) => businessRequirementsMayWait(repo.url),
+  dependenciesMayWait: (repo) => dependenciesMayWait(repo.url),
 };
 
 /**
@@ -361,6 +368,16 @@ export async function runOnce(
           ) {
             continue;
           }
+        }
+
+        // req-072: ohne Business Requirement in ready/ beginnt kein Lauf
+        // "Abhängigkeiten" — gleiche Vorabprüfung wie bug-048.
+        if (
+          step.taskType.id === DEPENDENCIES_TASK_ID &&
+          deps.dependenciesMayWait &&
+          !(await deps.dependenciesMayWait(step.repo).catch(() => true))
+        ) {
+          continue;
         }
 
         const startedAt = deps.now().toISOString();

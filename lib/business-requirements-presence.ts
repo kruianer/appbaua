@@ -41,6 +41,7 @@ export async function hasBusinessRequirementDocs(dir: string): Promise<boolean> 
 export async function businessRequirementsMayWait(
   repoUrl: string,
   root?: string,
+  hasWork: (dir: string) => Promise<boolean> = hasBusinessRequirementDocs,
 ): Promise<boolean> {
   const dir = root === undefined ? repoDir(repoUrl) : repoDir(repoUrl, root);
   const known = await fs
@@ -48,5 +49,22 @@ export async function businessRequirementsMayWait(
     .then(() => true)
     .catch(() => false);
   if (!known) return true;
-  return hasBusinessRequirementDocs(dir);
+  return hasWork(dir);
+}
+
+/**
+ * req-072: Liegt in `dir` ein Business Requirement in ready/ — das einzige, was
+ * der Task "Abhängigkeiten" prüft?
+ */
+export async function hasBusinessRequirementsReady(dir: string): Promise<boolean> {
+  return businessRequirementFiles(await listReady(dir, BR_FOLDERS.ready)).length > 0;
+}
+
+/**
+ * req-072: Soll für dieses Repo ein Lauf "Abhängigkeiten" beginnen? Nein nur,
+ * wenn die Arbeitskopie existiert und ready/ leer ist — wie bei bug-048 kostet
+ * ein Repo ohne Arbeit dann weder einen Platz noch ein Holen des Repos.
+ */
+export function dependenciesMayWait(repoUrl: string, root?: string): Promise<boolean> {
+  return businessRequirementsMayWait(repoUrl, root, hasBusinessRequirementsReady);
 }

@@ -4,7 +4,9 @@ import { defaultTaskTypes, DEPENDENCIES_TASK_ID } from "./task-types";
 import type { Repo } from "./repos";
 import type { ClaudeOutcome } from "./claude-runner";
 import { bautAufOf, frontmatterValue, withBautAuf } from "./business-requirements";
-import { parseDependencyAnswer } from "./dependencies-step";
+import { DEPENDENCIES_CLAUDE_LIMIT_MS, parseDependencyAnswer } from "./dependencies-step";
+import { RECURRING_MD, type RunLogEntry } from "./run-log";
+import { runsOncePerDay, sourceFor } from "./task-source";
 
 // req-072 durch den echten executeStep: git, Claude und das Dateisystem sind
 // gefälscht — als ein Repo im Speicher, das schreibt, verschiebt und pusht.
@@ -326,5 +328,79 @@ describe("parseDependencyAnswer / withBautAuf (req-072)", () => {
   it("withBautAuf fügt das fehlende Feld nach der Schicht ein", () => {
     const md = '---\nid: "A-1"\ntitel: "A"\nschicht: funktion\nherkunft: "x.md"\n---\n\nText\n';
     expect(withBautAuf(md, [])).toBe('---\nid: "A-1"\ntitel: "A"\nschicht: funktion\nbaut_auf: []\nherkunft: "x.md"\n---\n\nText\n');
+  });
+});
+
+describe("Abhängigkeiten: Takt und Dauer (req-072)", () => {
+  const entry = (startedAt: Date): RunLogEntry => ({
+    id: 1,
+    startedAt: startedAt.toISOString(),
+    endedAt: startedAt.toISOString(),
+    repo: repo.name,
+    taskType: depTask.label,
+    status: "success",
+    message: "1 von 1 Business Requirements nach planning/: KAR-01",
+    md: RECURRING_MD,
+  });
+
+  it("AC8: lief heute schon für dieses Repo → läuft nicht wieder, holt nicht einmal das Repo", async () => {
+    const { deps } = memoryRepo({ [`${READY}/KAR-01-a.md`]: brFile("KAR-01", []) });
+    const runClaude = answering();
+    const prepareRepo = vi.fn(async () => ({ dir: "/work/ischenka", branch: "dev" }));
+    const morning = new Date(2026, 11, 11, 6, 0, 0);
+    const d = await executeStep(repo, depTask, [entry(morning)], baseDeps({ ...deps, runClaude, prepareRepo }));
+    expect(d.kind).toBe("skip");
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(prepareRepo).not.toHaveBeenCalled();
+  });
+
+  it("AC8: lief gestern oder für ein anderes Repo → läuft heute", async () => {
+    const { deps } = memoryRepo({ [`${READY}/KAR-01-a.md`]: brFile("KAR-01", []) });
+    const yesterday = entry(new Date(2026, 11, 10, 23, 0, 0));
+    const other = { ...entry(new Date(2026, 11, 11, 6, 0, 0)), repo: "anderes" };
+    const d = await executeStep(repo, depTask, [yesterday, other], baseDeps({ ...deps, runClaude: answering() }));
+    expect(d.kind).toBe("success");
+  });
+
+  it("AC8: der Task gehört zu den Typen, die einmal am Tag laufen", () => {
+    expect(runsOncePerDay(sourceFor(DEPENDENCIES_TASK_ID))).toBe(true);
+  });
+
+  it("AC9: 262 Business Requirements in ready/ → ein Claude-Lauf mit Übersicht, höchstens 20 Minuten, Rest in Sekunden", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 1; i <= 262; i++) {
+      const id = `KAR-${String(i).padStart(3, "0")}`;
+      files[`${READY}/${id}-x.md`] = brFile(id, i === 1 ? [] : [`KAR-${String(i - 1).padStart(3, "0")}`]);
+    }
+    const started = Date.now();
+    const { repoFs, decision, runClaude } = await run(files);
+    const workerMs = Date.now() - started;
+
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    const [, prompt, opts] = runClaude.mock.calls[0] as unknown as [string, string, { timeoutMs: number }];
+    // Die Grenze liegt unter dem eingestellten Zeitlimit (hier vier Stunden) …
+    expect(opts.timeoutMs).toBe(DEPENDENCIES_CLAUDE_LIMIT_MS);
+    // … und mit Luft unter dreißig Minuten.
+    expect(DEPENDENCIES_CLAUDE_LIMIT_MS).toBeLessThanOrEqual(20 * 60 * 1000);
+    // Übersicht statt Volltext: keine Datei steht ganz im Prompt.
+    expect(prompt).toContain("KAR-262 | KAR-262 Titel | funktion | ready/");
+    expect(prompt).not.toContain("Volltext von");
+    // Was der Worker selbst tut, kostet Sekunden — hier die ganze Kette nach planning/.
+    expect(workerMs).toBeLessThan(10_000);
+    expect(repoFs.files(PLANNING)).toHaveLength(262);
+    expect(decision.kind).toBe("success");
+  });
+
+  it("AC9: ein kürzeres eingestelltes Zeitlimit gilt weiter", async () => {
+    const { deps } = memoryRepo({ [`${READY}/KAR-01-a.md`]: brFile("KAR-01", []) });
+    const runClaude = answering();
+    await executeStep(
+      repo,
+      depTask,
+      [],
+      baseDeps({ ...deps, runClaude, getRunTimeoutMs: vi.fn(async () => 5 * 60 * 1000) }),
+    );
+    const [, , opts] = runClaude.mock.calls[0] as unknown as [string, string, { timeoutMs: number }];
+    expect(opts.timeoutMs).toBe(5 * 60 * 1000);
   });
 });
