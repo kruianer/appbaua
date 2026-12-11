@@ -567,6 +567,20 @@ describe("Business Requirements als eigene Dateien (req-070)", () => {
     expect(d.message).toContain("noch offen: 0 von 8");
   });
 
+  it("req-072 AC12: der alte Weg bleibt — ready/ wird zum Entwurf, planning/ (der Eingang des Planers) bleibt unberührt", async () => {
+    const { repoFs, deps } = memoryRepo({
+      ...inFolder(BR_FOLDERS.ready, [1]),
+      ...inFolder(BR_FOLDERS.planning, [2]),
+    });
+    const runClaude = writingClaude(repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(draftOrigins(repoFs)).toEqual(["EVT-01"]);
+    expect(names(repoFs, BR_FOLDERS.done)).toEqual([brFile(1).name]);
+    expect(names(repoFs, BR_FOLDERS.planning)).toEqual([brFile(2).name]);
+  });
+
   it("AC1 + Tempo: auch aus Dateien höchstens zehn je Lauf", async () => {
     const { repoFs, deps } = memoryRepo(inFolder(BR_FOLDERS.ready, range(1, 14)));
     const runClaude = writingClaude(repoFs);

@@ -78,10 +78,10 @@ Dateien.
 - [x] Gegeben `planning/` existiert im Ziel-Repo nicht, wenn der Task
       läuft, dann legt er den Ordner an, statt zu scheitern.
 
-- [ ] Gegeben der Task ist eingetragen, wenn ich die Tasks-Liste in der
+- [x] Gegeben der Task ist eingetragen, wenn ich die Tasks-Liste in der
       App öffne, dann kann ich ihn ein- und ausschalten wie die anderen.
 
-- [ ] Gegeben der Task ist ausgeschaltet, wenn der Worker läuft, dann
+- [x] Gegeben der Task ist ausgeschaltet, wenn der Worker läuft, dann
       entstehen Entwürfe weiter wie bisher über „Business Requirements"
       aus `ready/` — der alte Weg bleibt benutzbar.
 
