@@ -1,6 +1,11 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { BUSINESS_REQUIREMENTS_DIR, businessRequirementDocs } from "./business-requirements";
+import {
+  BR_FOLDERS,
+  BUSINESS_REQUIREMENTS_DIR,
+  businessRequirementDocs,
+  businessRequirementFiles,
+} from "./business-requirements";
 import { listReady, repoDir } from "./workspace";
 
 // bug-048: Ob ein Repo überhaupt ein Business-Requirements-Dokument hat, lässt
@@ -15,10 +20,18 @@ import { listReady, repoDir } from "./workspace";
 // weiß der Worker es nicht — dann beginnt der Lauf wie bisher, holt das Repo
 // und überspringt still, falls wirklich nichts da ist.
 
-/** Liegt in `dir` mindestens ein Business-Requirements-Dokument (README zählt nicht)? */
+/**
+ * Liegt in `dir` Arbeit für den Task: ein Business-Requirements-Dokument
+ * (README zählt nicht) oder — seit req-070 — eine Business-Requirement-Datei
+ * in ready/ oder in-progress/? Dateien in draft/, done/ und failed/ sind keine.
+ */
 export async function hasBusinessRequirementDocs(dir: string): Promise<boolean> {
   const files = await listReady(dir, BUSINESS_REQUIREMENTS_DIR);
-  return businessRequirementDocs(files).length > 0;
+  if (businessRequirementDocs(files).length > 0) return true;
+  for (const folder of [BR_FOLDERS.ready, BR_FOLDERS.inProgress]) {
+    if (businessRequirementFiles(await listReady(dir, folder)).length > 0) return true;
+  }
+  return false;
 }
 
 /**

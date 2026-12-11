@@ -51,3 +51,23 @@ describe("Business Requirements: liegt ein Dokument im Repo? (bug-048)", () => {
     expect(await businessRequirementsMayWait(URL, root)).toBe(true);
   });
 });
+
+describe("Business Requirements als eigene Dateien (req-070)", () => {
+  it("eine Datei in ready/ oder in-progress/ → der Lauf beginnt", async () => {
+    for (const folder of ["ready", "in-progress"]) {
+      await fs.rm(root, { recursive: true, force: true });
+      await workingCopy({ [`${BUSINESS_REQUIREMENTS_DIR}/${folder}/EVT-09-drinks.md`]: "---\nid: EVT-09\n---\n" });
+      expect(await businessRequirementsMayWait(URL, root)).toBe(true);
+    }
+  });
+
+  it("nur Dateien in draft/, done/, failed/ (und Platzhalter) → kein Lauf", async () => {
+    await workingCopy({
+      [`${BUSINESS_REQUIREMENTS_DIR}/draft/EVT-10-x.md`]: "x",
+      [`${BUSINESS_REQUIREMENTS_DIR}/done/EVT-09-x.md`]: "x",
+      [`${BUSINESS_REQUIREMENTS_DIR}/failed/EVT-11-x.md`]: "x",
+      [`${BUSINESS_REQUIREMENTS_DIR}/ready/.gitkeep`]: "",
+    });
+    expect(await businessRequirementsMayWait(URL, root)).toBe(false);
+  });
+});

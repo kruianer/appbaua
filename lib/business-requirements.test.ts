@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  BR_LAYERS,
+  byLayer,
+  layerRank,
+  parseBusinessRequirementFile as parseBrFile,
   BR_DOC_FIELD,
   BR_KEY_FIELD,
   alreadyBuiltContent,
@@ -166,5 +170,24 @@ describe("Schon-gebaut-Notiz (req-060 AC9)", () => {
     const md = alreadyBuiltContent(br, "req-012 deckt das ab", "2026-12-04");
     expect(originOf(md)).toBe(brId("Ischenka BRs.md", "BR-001"));
     expect(md).toContain("req-012 deckt das ab");
+  });
+});
+
+describe("Schicht (req-071)", () => {
+  it("liest die Schicht aus dem Frontmatter und ordnet fundament → funktion, Rest zuletzt, sonst stabil", () => {
+    const br = parseBrFile("X-01-a.md", '---\nid: "X-01"\nschicht: stammdaten\n---\n\n## X-01 a\n\nText.\n');
+    expect(br.schicht).toBe("stammdaten");
+    expect(parseBrFile("Y.md", "---\nid: Y\n---\n\nText\n").schicht).toBeNull();
+    expect(BR_LAYERS.map(layerRank)).toEqual([0, 1, 2, 3]);
+    expect(layerRank("irgendwas")).toBe(4);
+    const items = [
+      { n: 1, schicht: "funktion" },
+      { n: 2, schicht: null },
+      { n: 3, schicht: "fundament" },
+      { n: 4, schicht: "irgendwas" },
+      { n: 5, schicht: "funktion" },
+      { n: 6, schicht: "grundobjekt" },
+    ];
+    expect(byLayer(items).map((i) => i.n)).toEqual([3, 6, 1, 5, 2, 4]);
   });
 });

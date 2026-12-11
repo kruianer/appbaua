@@ -1,6 +1,6 @@
 ---
 name: capture-business-requirements
-description: Erarbeitet im Gespräch ein vollständiges Business-Requirements-Dokument für eine App — ausgehend von ihrer Vision, kapitelweise, mit detaillierten Rückfragen, bis jede Anforderung entschieden ist. Legt es in delivery/business-requirements/ ab, wo der Worker daraus Requirement-Entwürfe macht (req-060). Nutze diesen Skill, wenn der Betreiber beschreiben will, was eine App können soll ("lass uns die Business Requirements für X machen", "ich will alles aufschreiben, was die App tun soll", "BR-Dokument für das neue Projekt"). NICHT für ein einzelnes Requirement (capture-requirement) und nicht zum Umwandeln eines bestehenden Dokuments (format-business-requirements).
+description: Erarbeitet im Gespräch die vollständigen Business Requirements einer App — ausgehend von ihrer Vision, kapitelweise, mit detaillierten Rückfragen, bis jede Anforderung entschieden ist. Legt jedes Business Requirement als eigene Datei in delivery/business-requirements/ready/ ab, wo der Worker daraus Requirement-Entwürfe macht (req-060, req-070), und kann ein vorhandenes Sammeldokument einmalig in solche Dateien aufteilen. Nutze diesen Skill, wenn der Betreiber beschreiben will, was eine App können soll ("lass uns die Business Requirements für X machen", "ich will alles aufschreiben, was die App tun soll", "BR-Dokument für das neue Projekt") oder ein Sammeldokument aufteilen will ("teil das BR-Dokument auf", "eine Datei je Anforderung"). NICHT für ein einzelnes Requirement (capture-requirement) und nicht zum Umwandeln eines bestehenden Dokuments (format-business-requirements).
 ---
 
 # Ein Business-Requirements-Dokument erarbeiten
@@ -53,9 +53,15 @@ Spaltenköpfe der Tabellen bleiben, wie sie sind — der Worker liest sie.
    `delivery/idea/` (was schon gedacht wurde), die CLAUDE.md des Repos
    (Glossar, Areas, Technik-Vorgaben), und den Code, soweit er zeigt,
    was es schon gibt.
-5. **Liegt schon ein Dokument** in `delivery/business-requirements/`?
-   Dann schreibst du es fort, nicht neu. Lies es ganz, nimm sein
-   Kennungs-Schema und sein Entscheidungsprotokoll auf.
+5. **Liegen schon Business Requirements** in
+   `delivery/business-requirements/`? Als Dateien in den Postfächern
+   (`draft/`, `ready/`, `in-progress/`, `done/`, `failed/`): Dann
+   schreibst du fort, nicht neu — lies sie und den Überblick in
+   `ueberblick/`, nimm Kennungs-Schema und Entscheidungsprotokoll auf.
+   **Als Sammeldokument** direkt im Ordner: Biete an, es zuerst
+   aufzuteilen (Abschnitt „Ein Sammeldokument aufteilen" unten). Will
+   der Betreiber das nicht, schreibst du das Dokument fort wie bisher —
+   der Worker liest es weiterhin.
 
 Sag dem Betreiber in drei Sätzen, was du vorgefunden hast: was die
 Vision will, was schon gebaut ist, und wo du den größten
@@ -120,7 +126,14 @@ sortiert".
 
 **3. Die Anforderungen schreiben** und dem Betreiber zeigen — als
 Tabelle, wie unten in der Vorlage. Eine Anforderung je Zeile, in
-seinen Worten, mit Kennung.
+seinen Worten, mit Kennung, **Schicht und `baut_auf`** (Abschnitt
+„Schicht und baut_auf" unten).
+
+**3a. Schicht und `baut_auf` klären — jetzt, nicht später.** In diesem
+Moment weißt du am besten, worauf eine Anforderung aufbaut, weil ihr
+gerade darüber redet. Schlage für jede Anforderung die Schicht vor; ist
+sie nicht eindeutig, frag nach (Schicht-Vorschlag mit Begründung).
+Frag, worauf sie aufbaut, und trag die **Kennungen** ein.
 
 **4. Gegenlesen als der Worker.** Lies jede Anforderung, als müsstest
 du sie heute Nacht ohne Rückfrage bauen. Wo du eine Annahme treffen
@@ -129,6 +142,55 @@ müsstest, ist die Anforderung nicht fertig — frage nach.
 Sag ausdrücklich, wenn ein Kapitel aus deiner Sicht vollständig ist,
 und geh erst dann weiter. Zwischendurch speichern: nach jedem Kapitel
 schreiben, damit nichts verlorengeht.
+
+### Schicht und baut_auf (req-071)
+
+Der Worker macht aus den Business Requirements Entwürfe in der
+Reihenfolge der **Schichten** — zuerst `fundament`, zuletzt `funktion`.
+Sonst entsteht ein Export, bevor es das Ding gibt, das exportiert wird.
+Jedes Business Requirement nennt deshalb im Frontmatter seine Schicht
+und worauf es aufbaut.
+
+| Schicht | Was dort hineingehört | Beispiele |
+|---|---|---|
+| `fundament` | Anmeldung, Mandanten, Datenhaltung, Betriebsfähigkeit — was vor allem anderen stehen muss | Anmelden, Abmelden, Einladen, Rollen und Rechte, Sicherung |
+| `stammdaten` | Was gepflegt wird, bevor der Betrieb läuft | Zutaten, Kategorien, Orte, Einstellungen |
+| `grundobjekt` | Die Kernobjekte der App und ihr Lebenszyklus: anlegen, ändern, löschen | Drink anlegen, Event ändern, Gast löschen |
+| `funktion` | Was eine bestehende Fähigkeit ergänzt: auswerten, filtern, exportieren, empfehlen | Drinks exportieren, Bestellungen auswerten, Empfehlung |
+
+**Die Schicht** ist eine Eigenschaft der Anforderung **allein** — du
+entscheidest sie ohne die anderen anzusehen. Andere Werte als diese vier
+gibt es nicht.
+
+- **Eindeutige Fälle setzt du selbst** und nennst sie in der Tabelle.
+  Alles rund ums **Anmelden** (Anmelden, Abmelden, Sitzung, Passkey,
+  Einladung, Gastzugang, Konto wiederherstellen) ist **immer
+  `fundament`**.
+- **Ist sie nicht eindeutig** — die Anforderung passt in zwei Schichten,
+  oder sie mischt Pflege und Betrieb —, **fragst du, bevor du ablegst**,
+  und schlägst eine Schicht mit Begründung vor:
+
+  > `KAR-04` „Die Karte zeigt nur verfügbare Drinks": `grundobjekt` oder
+  > `funktion`? **Empfehlung: `funktion`** — sie filtert die Karte, die
+  > es mit `KAR-01` schon gibt, und legt nichts Neues an.
+
+**`baut_auf`** nennt die Anforderungen, ohne die diese nicht gebaut
+werden kann — **immer als Kennungen**, nie als Umschreibung:
+
+- richtig: `baut_auf: ["KAR-01", "EVT-03"]`
+- falsch: `baut_auf: ["die Karte", "Events anlegen"]` — sag stattdessen
+  „Meinst du `KAR-01`?" und trag die Kennung ein.
+- **Baut sie auf nichts auf** (etwa die erste des Fundaments), steht
+  **`baut_auf: []`**. Das Feld fehlt nie: Ein fehlendes Feld heißt „noch
+  nicht gefragt", eine leere Liste „hängt von nichts ab".
+- **Nennt der Betreiber eine Kennung, die es nicht gibt**, sag ihm das
+  sofort („`KAR-09` gibt es nicht — meinst du `KAR-08`, oder fällt sie
+  weg?") und **lege die Datei erst ab, wenn die Kennung stimmt oder er
+  sie entfernt**. `npm run br -- pruefen` meldet jede solche Kennung als
+  FEHLER; solange es das tut, wird nichts committet.
+
+Die Schicht ordnet grob, `baut_auf` genau: Dass „Drink exportieren"
+das Anlegen eines Drinks braucht, sagt erst `baut_auf`.
 
 ### Phase 3 — Die Vision prüfen
 
@@ -173,19 +235,179 @@ Bevor du abschließt, geh den Bestand gegen das Dokument:
    das Kapitel „Offene Punkte" — benannt, nicht verschwiegen. Ein
    leeres Kapitel mit „Keine. Alle Punkte sind geklärt." ist das Ziel.
 
-### Phase 5 — Ablegen
+### Phase 5 — Ablegen: eine Datei je Business Requirement
 
-1. Dateiname: `delivery/business-requirements/<app>.md` — kurz und
-   stabil. **Nie** eine Version oder ein Datum im Namen: Der
-   Fortschritt des Workers hängt am Paar (Dateiname, Kennung), und ein
-   neuer Name macht alle Anforderungen wieder offen.
-2. Zeig das Dokument vollständig oder, wenn es zu lang ist, seine
-   Gliederung mit Anzahl je Kapitel plus zwei Beispielkapitel.
-3. **Nach seiner Bestätigung:** `format-business-requirements` aufrufen.
-   Das wandelt die Tabellen ins Worker-Format um und prüft gegen den
-   echten Parser. Erst danach committen und pushen.
-4. Sag ihm die Zahlen: wie viele Business Requirements, wie viele davon
+Jedes Business Requirement wird **eine eigene Datei** (req-070). Ihr
+Ordner sagt, wie weit der Worker damit ist — dieselben Postfächer wie bei
+den Requirements:
+
+| Ordner | Bedeutung |
+|---|---|
+| `draft/` | noch nicht fertig geschrieben; der Worker rührt es nicht an |
+| `ready/` | fertig; der Worker macht daraus einen Requirement-Entwurf |
+| `in-progress/` | wird gerade verarbeitet |
+| `done/` | ein Requirement-Entwurf ist daraus entstanden |
+| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf |
+
+1. **Je entschiedenes Business Requirement genau eine Datei** in
+   `delivery/business-requirements/ready/`. Dateiname: die Kennung
+   unverändert vorn, dann der Titel als Slug —
+   `GAS-01-gaesteliste-mit-nickname.md`. Im Frontmatter steht dieselbe
+   Kennung als `id`, der Titel als `titel`, die **Schicht** als
+   `schicht` und **`baut_auf`** als Liste von Kennungen (auch leer:
+   `baut_auf: []`); darunter die Anforderung als Abschnitt mit Kennung
+   in der Überschrift:
+
+   ```markdown
+   ---
+   id: "GAS-01"
+   titel: "GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe"
+   schicht: grundobjekt
+   baut_auf: []
+   ---
+
+   ## GAS-01 Gästeliste mit Nickname als einziger Pflichtangabe
+
+   Es gibt eine Gästeliste. Pro Gast ist nur der Nickname Pflicht;
+   Vorname, Nachname, E-Mail und Telefonnummer sind optional.
+
+   Status: fix
+   ```
+
+   Was noch nicht entschieden ist, kommt nach `draft/` statt `ready/`.
+   Gestrichene bekommen keine Datei — nenne sie dem Betreiber.
+2. **Der Überblick** (Einleitung, Rollen und Begriffe, „Ausdrücklich
+   nicht enthalten", „Nötige Änderungen an der Vision", „Offene
+   Punkte", Entscheidungsprotokoll) kommt nach
+   `delivery/business-requirements/ueberblick/<app>.md` — **nie direkt**
+   nach `delivery/business-requirements/`: Jede `.md` dort liest der
+   Worker als Sammeldokument und machte aus Kapiteln Requirements.
+3. **Gegen den echten Parser prüfen**, bevor du committest — im
+   appbaua-Repo:
+
+   ```bash
+   npm run br -- pruefen <pfad-zur-arbeitskopie-der-app>
+   ```
+
+   Das zählt die Dateien je Postfach und je Schicht und meldet jede
+   Datei ohne Kennung, mit falschem Namen, ohne Text oder mit einer
+   Kennung, die es schon gibt — und jede wartende Datei ohne Schicht,
+   mit unbekannter Schicht, ohne `baut_auf` oder mit einer Kennung in
+   `baut_auf`, die es nicht gibt. **Erst bei `OK` weiter.** Meldet es
+   eine unbekannte Kennung in `baut_auf`, frag den Betreiber, welche er
+   meint — rate nicht.
+4. Zeig dem Betreiber die Zahl der Dateien je Postfach und zwei
+   Beispieldateien. **Nach seiner Bestätigung** committen und pushen.
+5. Sag ihm die Zahlen: wie viele Business Requirements, wie viele davon
    gestrichen, und wie lange der Worker im eingestellten Tempo braucht.
+
+Ein Business Requirement später zu ändern heißt dann: genau diese eine
+Datei ändern. Eine Datei in `done/` noch einmal verarbeiten lassen: sie
+zurück nach `ready/` schieben.
+
+### Ein Sammeldokument aufteilen (einmalig)
+
+Liegt ein Sammeldokument direkt in `delivery/business-requirements/`
+(das Format von früher), teilst du es auf Wunsch einmalig in Dateien
+auf. Bereits verarbeitete Anforderungen landen in `done/`, offene in
+`ready/`, und das Sammeldokument verschwindet. **Du schreibst dabei
+keinen Text selbst** — das Werkzeug übernimmt jeden Abschnitt wörtlich:
+
+```bash
+# im appbaua-Repo; zuerst nur ansehen, was entstehen würde:
+npm run br -- aufteilen <pfad-zur-arbeitskopie-der-app> <dokument.md>
+# dann wirklich schreiben — nur mit Schichten (req-071):
+npm run br -- aufteilen <pfad-zur-arbeitskopie-der-app> <dokument.md> --schichten <schichten.json> --schreiben
+```
+
+**Jede entstehende Datei bekommt eine Schicht und ein `baut_auf` —
+keine bleibt leer.** Das Werkzeug schreibt ohne `--schichten` nicht.
+Die Schichten-Datei legst du (außerhalb der Arbeitskopie der App, z.B.
+unter `/tmp/`) als JSON an, eine Zeile je Kennung:
+
+```json
+{
+  "ALL-01": { "schicht": "fundament", "baut_auf": [] },
+  "KAR-01": { "schicht": "grundobjekt", "baut_auf": ["ALL-01"] },
+  "KAR-07": { "schicht": "funktion", "baut_auf": ["KAR-01", "EVT-03"] }
+}
+```
+
+Die Kennungen listet der erste Aufruf (ohne `--schreiben`) auf. Lies
+jede Anforderung und entscheide Schicht und `baut_auf` nach dem
+Abschnitt „Schicht und baut_auf" — die nicht eindeutigen sammelst du
+und klärst sie mit dem Betreiber (höchstens fünf auf einmal), bevor du
+schreibst.
+
+1. **Vorher `git pull`** in der Arbeitskopie der App — der Fortschritt
+   wird an den Entwürfen dort abgelesen (Frontmatter
+   `business_requirements_dokument` und `business_requirement`) und an
+   den Notizen in `schon-gebaut/`.
+2. Erst **ohne** `--schreiben` aufrufen. Das Werkzeug nennt: Zahl der
+   Anforderungen im Dokument, wie viele nach `done/` und wie viele nach
+   `ready/` gingen, und die Summe. Meldet es doppelte Kennungen, bricht
+   es ab — kläre sie mit dem Betreiber im Dokument, dann noch einmal.
+   Findet es keine oder viel zu wenige Anforderungen (z.B. weil sie in
+   Tabellenzeilen stehen), bring das Dokument zuerst mit
+   `format-business-requirements` ins Worker-Format.
+3. Schichten-Datei anlegen und mit `--schichten <datei>` (noch ohne
+   `--schreiben`) prüfen: Das Werkzeug meldet jede Kennung ohne Schicht,
+   jede unbekannte Schicht, jede unbekannte Kennung in `baut_auf` — und
+   eine Schicht, die leer bliebe — und zeigt die Verteilung je Schicht.
+4. Zeig dem Betreiber die Zahlen und die Verteilung. Nach seiner
+   Bestätigung mit `--schichten <datei> --schreiben` aufrufen; danach
+   `npm run br -- pruefen <pfad>`.
+5. Was im Sammeldokument keine Anforderung war (Einleitung, Glossar,
+   Entscheidungsprotokoll …), legt das Werkzeug unverändert nach
+   `ueberblick/<dokument>.md`. Das Sammeldokument selbst ist entfernt;
+   Git behält es in der Historie.
+6. Committen und pushen erst nach `OK` der Prüfung.
+
+Die Kennungen bleiben dabei unverändert — sie stehen in den schon
+erzeugten Entwürfen und sind die Brücke zum Bestehenden.
+
+### Schichten nachtragen (einmalig, req-071)
+
+Liegen schon Business Requirements als Dateien vor, die noch keine
+Schicht oder kein `baut_auf` haben (`npm run br -- pruefen` meldet sie),
+und bittet der Betreiber, das nachzutragen, trägst du **beides in jede
+wartende Datei** ein — `draft/`, `ready/`, `in-progress/`, `failed/`.
+**`done/` bleibt unberührt**: Dort ist schon ein Entwurf entstanden, die
+Schicht wirkt nur auf das, was noch wartet. `baut_auf` darf aber auf
+Kennungen in `done/` zeigen.
+
+**Du änderst dabei keinen Text** — nur das Frontmatter. Das Werkzeug
+fügt `schicht` und `baut_auf` unter `titel` ein und lässt alles andere
+Zeichen für Zeichen stehen:
+
+```bash
+# im appbaua-Repo; erst ansehen (zeigt die Verteilung je Schicht):
+npm run br -- nachtragen <pfad-zur-arbeitskopie-der-app> --schichten <schichten.json>
+# dann wirklich schreiben:
+npm run br -- nachtragen <pfad-zur-arbeitskopie-der-app> --schichten <schichten.json> --schreiben
+```
+
+1. **Vorher `git pull`** in der Arbeitskopie der App.
+2. **Jede Datei lesen** und Schicht und `baut_auf` nach dem Abschnitt
+   „Schicht und baut_auf" entscheiden. Bei vielen Dateien (Ischenka hat
+   über 250) kapitelweise — je Präfix einen Durchgang —, damit `baut_auf`
+   innerhalb eines Kapitels stimmt. Die Schichten-Datei (JSON, wie beim
+   Aufteilen) braucht einen Eintrag für **jede** wartende Datei; das
+   Werkzeug schreibt nichts, solange eine fehlt.
+3. **Die nicht eindeutigen** sammelst du und klärst sie mit dem
+   Betreiber — höchstens fünf auf einmal, je mit Vorschlag und
+   Begründung.
+4. **Die Verteilung ansehen.** Das Werkzeug zeigt, wie viele Dateien je
+   Schicht entstünden, und **lehnt ab, wenn eine Schicht leer bliebe**.
+   Eine App ohne `fundament` oder ohne `funktion` gibt es praktisch
+   nicht — fast immer heißt eine leere Schicht, dass zu grob entschieden
+   wurde. Geh die größte Schicht noch einmal durch. Ist eine leere
+   Schicht wirklich richtig, sag es dem Betreiber; nur mit seiner
+   ausdrücklichen Bestätigung `--leere-schicht-ok` anhängen.
+5. Zeig dem Betreiber die Verteilung und drei Beispieldateien (je eine
+   aus `fundament`, `grundobjekt`, `funktion`). Nach seiner Bestätigung
+   mit `--schreiben` aufrufen; danach `npm run br -- pruefen <pfad>` —
+   erst bei `OK` committen und pushen.
 
 ### Phase 6 — Den nächsten Schritt nennen
 
@@ -198,6 +420,10 @@ Worker-Container). Und sag, wo das Tempo steht: Entwürfe je Lauf, Läufe
 je Tag und Woche.
 
 ## Vorlage
+
+Im Gespräch zeigst du die Anforderungen als Tabelle (eine je Zeile).
+Abgelegt wird jede Zeile als eigene Datei (Phase 5); der Rest dieser
+Vorlage ist der Überblick in `ueberblick/<app>.md`.
 
 ```markdown
 # <App> – Business Requirements
@@ -214,16 +440,16 @@ stützt (Vision, Stand des Codes).>
 
 # 2. Übergreifende Regeln
 
-| ID | Anforderung | Status |
-|---|---|---|
-| ALL-01 | <gilt für die ganze App> | fix |
+| ID | Anforderung | Schicht | baut_auf | Status |
+|---|---|---|---|---|
+| ALL-01 | <gilt für die ganze App> | fundament | – | fix |
 
 # 3. <Erster Bereich>
 
-| ID | Anforderung | Status |
-|---|---|---|
-| <PRE>-01 | <eine Anforderung, ein Satz über das Verhalten> | fix |
-| <PRE>-02 | ~~<alte Fassung>~~ Ersetzt durch <ID>. | gestrichen |
+| ID | Anforderung | Schicht | baut_auf | Status |
+|---|---|---|---|---|
+| <PRE>-01 | <eine Anforderung, ein Satz über das Verhalten> | grundobjekt | ALL-01 | fix |
+| <PRE>-02 | ~~<alte Fassung>~~ Ersetzt durch <ID>. | – | – | gestrichen |
 
 # <n>. Ausdrücklich nicht enthalten
 
@@ -289,4 +515,13 @@ Fortsetzen:
 - **Eine Kennung neu vergeben**, die es schon einmal gab.
 - **Das Dokument ablegen, ohne es gezeigt zu haben.**
 - **Pushen, ohne gegen den Parser geprüft zu haben**
-  (`format-business-requirements`, Phase 4 dort).
+  (`npm run br -- pruefen`, Phase 5).
+- **Mehrere Business Requirements in eine Datei legen** oder ein neues
+  Sammeldokument anlegen. Eine Anforderung, eine Datei.
+- **Beim Aufteilen Text umschreiben.** Das Werkzeug übernimmt ihn
+  wörtlich; du änderst danach nichts daran.
+- **Eine Datei ohne Schicht oder ohne `baut_auf` ablegen** — auch nicht
+  „vorläufig". Baut sie auf nichts auf: `baut_auf: []`.
+- **In `baut_auf` etwas anderes als Kennungen schreiben**, oder eine
+  Kennung, die es nicht gibt.
+- **Alles in eine Schicht legen**, um schneller fertig zu sein.

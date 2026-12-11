@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  BR_FOLDERS,
   BUSINESS_REQUIREMENTS_DIR,
+  parseBusinessRequirementFile,
   businessRequirementDocs,
   parseBusinessRequirements,
 } from "./business-requirements";
@@ -30,11 +32,33 @@ describe("Ordner für Business-Requirements-Dokumente (req-060 AC14)", () => {
 
   it("das Beispiel der README wird so gelesen, wie sie es verspricht", () => {
     const text = readFileSync(readme, "utf8");
-    const example = text.match(/```markdown\n([\s\S]*?)```/)![1];
+    const example = [...text.matchAll(/```markdown\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((block) => block.includes("## BR-001"))!;
     expect(parseBusinessRequirements("beispiel.md", example).map((b) => b.key)).toEqual([
       "BR-001",
       "BR-002",
     ]);
+  });
+
+  it("req-070: die README beschreibt beide Formen — Dateien in Postfächern und das Sammeldokument", () => {
+    const text = readFileSync(readme, "utf8");
+    expect(text).toContain("## Eine Datei je Business Requirement");
+    for (const folder of ["draft/", "ready/", "in-progress/", "done/", "failed/"]) {
+      expect(text).toContain(`\`${folder}\``);
+    }
+    const example = [...text.matchAll(/```markdown\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((block) => block.startsWith("---"))!;
+    const br = parseBusinessRequirementFile("GAS-01-gaesteliste-mit-nickname.md", example);
+    expect(br.key).toBe("GAS-01");
+    expect(br.text).toMatch(/^## GAS-01 /);
+  });
+
+  it("req-070: die Postfächer gibt es als Ordner — der appbaua-Standard rollt sie aus", () => {
+    for (const folder of Object.values(BR_FOLDERS)) {
+      expect(existsSync(path.join(root, folder, ".gitkeep"))).toBe(true);
+    }
   });
 
   it("CLAUDE.md und die Vorlage für umgestellte Repos nennen den Ordner", () => {

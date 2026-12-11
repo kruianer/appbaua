@@ -209,6 +209,11 @@ weggelassen wurde.
 > schreibt Entwürfe nach `delivery/requirements/draft/`. Dort warten
 > sie auf deine Freigabe.
 
+Biete danach an, das Dokument mit `capture-business-requirements`
+einmalig in eine Datei je Anforderung aufzuteilen (req-070): Dann ist
+der Ordner der Fortschritt, und ein verlorener Entwurf wirft ihn nicht
+mehr zurück.
+
 Nenne dabei die Zahlen, die er braucht: **10 Entwürfe pro Lauf,
 höchstens 5 Läufe pro Woche und Repo** — bei 208 BR also rund vier bis
 fünf Wochen.

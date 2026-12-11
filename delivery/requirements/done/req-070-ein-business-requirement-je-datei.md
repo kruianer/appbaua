@@ -54,49 +54,49 @@ aufteilen.
 
 # Abnahmekriterien
 
-- [ ] Gegeben `delivery/business-requirements/ready/` enthält acht
+- [x] Gegeben `delivery/business-requirements/ready/` enthält acht
       Business-Requirement-Dateien, wenn der Worker den Task
       „Business Requirements" ausführt, dann entsteht je Datei ein
       Requirement-Entwurf in `delivery/requirements/draft/`, und jede
       verarbeitete Datei liegt danach in `done/`.
 
-- [ ] Gegeben eine Datei liegt in `draft/`, wenn der Worker läuft, dann
+- [x] Gegeben eine Datei liegt in `draft/`, wenn der Worker läuft, dann
       bleibt sie unberührt und es entsteht kein Entwurf daraus.
 
-- [ ] Gegeben eine Datei in `ready/`, deren Verarbeitung scheitert, wenn
+- [x] Gegeben eine Datei in `ready/`, deren Verarbeitung scheitert, wenn
       der Lauf endet, dann liegt sie in `failed/` und der Verlauf nennt
       den Grund.
 
-- [ ] Gegeben der Lauf wird mitten in der Verarbeitung abgebrochen, wenn
+- [x] Gegeben der Lauf wird mitten in der Verarbeitung abgebrochen, wenn
       der nächste Lauf beginnt, dann findet er die Datei in
       `in-progress/` oder `ready/` und verarbeitet sie — sie ist NICHT
       verloren und wird NICHT doppelt verarbeitet.
 
-- [ ] Gegeben ein Entwurf wird nachträglich gelöscht, wenn der Worker
+- [x] Gegeben ein Entwurf wird nachträglich gelöscht, wenn der Worker
       erneut läuft, dann bleibt das zugehörige Business Requirement in
       `done/` und wird NICHT erneut verarbeitet.
 
-- [ ] Gegeben ein Sammeldokument liegt wie bisher direkt in
+- [x] Gegeben ein Sammeldokument liegt wie bisher direkt in
       `delivery/business-requirements/`, wenn der Worker läuft, dann
       verarbeitet er es weiterhin wie bisher (req-060) — bestehende
       Projekte brechen nicht.
 
-- [ ] Gegeben ich rufe `capture-business-requirements` für eine neue App
+- [x] Gegeben ich rufe `capture-business-requirements` für eine neue App
       auf, wenn ich ein Business Requirement beschrieben habe, dann legt
       der Skill genau eine Datei in `ready/` ab, mit Kennung im
       Dateinamen und im Frontmatter.
 
-- [ ] Gegeben Ischenkas Sammeldokument mit 205 Anforderungen, wenn ich
+- [x] Gegeben Ischenkas Sammeldokument mit 205 Anforderungen, wenn ich
       den Skill zum Aufteilen auffordere, dann entsteht je Anforderung
       eine Datei; die bereits verarbeiteten liegen in `done/`, die
       offenen in `ready/`, und das Sammeldokument ist danach entfernt.
 
-- [ ] Gegeben dasselbe Aufteilen, wenn es fertig ist, dann ist die Zahl
+- [x] Gegeben dasselbe Aufteilen, wenn es fertig ist, dann ist die Zahl
       der Dateien in `done/` plus `ready/` gleich der Zahl der
       Anforderungen im früheren Dokument — keine ist verlorengegangen
       und keine doppelt.
 
-- [ ] Gegeben eine aufgeteilte Datei, wenn ich sie öffne, dann enthält
+- [x] Gegeben eine aufgeteilte Datei, wenn ich sie öffne, dann enthält
       sie den unveränderten Text der Anforderung aus dem Dokument —
       nicht eine Zusammenfassung und nichts Hinzuerfundenes.
 
