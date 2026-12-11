@@ -71,6 +71,20 @@ export const DELIVERY_DIR = "delivery";
  * a repo that gets the doc task needs the place that task writes to.
  */
 export const SITE_DIR = "site";
+/**
+ * The handbook (Handbuch-Ansatz): the operator's description of what the app
+ * does, one page per capability. Rolled out as structure like DELIVERY_DIR and
+ * SITE_DIR — plus the files under GUIDE_FILES, because an empty guide/ would
+ * not tell anyone what a page has to look like.
+ */
+export const GUIDE_DIR = "guide";
+/**
+ * The files under GUIDE_DIR that travel with the rollout and always replace the
+ * target's copy: the rules and the blank forms. Same reasoning as BR_GUIDE —
+ * the format is appbaua's, the chapters are the repo's. Read at runtime from
+ * the source, so a template added tomorrow rolls out the day after.
+ */
+export const GUIDE_TEMPLATE_PREFIXES = ["README.md", "map.md", "_vorlage/"];
 export const CLAUDE_MD = "CLAUDE.md";
 /**
  * The starter CLAUDE.md, read from the source repo so it can be edited without
@@ -92,7 +106,7 @@ export const GITKEEP = ".gitkeep";
 export const DEFAULT_SOURCE_REPO = "github.com/kruianer/appbaua";
 
 export const COMMIT_MESSAGE =
-  "appbaua: Standard ausgerollt (Skills + delivery- und site-Struktur)";
+  "appbaua: Standard ausgerollt (Skills + delivery-, site- und guide-Struktur)";
 
 /**
  * Safety net for a source repo without a CLAUDE.md template. Kept short on
@@ -131,6 +145,12 @@ export type ConvertSummary = {
   siteFolders: number;
   /** How many of those the target was still missing before this run. */
   siteFoldersCreated: number;
+  /** guide folders the target now has — same rules as `folders`. */
+  guideFolders: number;
+  /** How many of those the target was still missing before this run. */
+  guideFoldersCreated: number;
+  /** Guide rules and blank forms copied in (README.md, map.md, _vorlage/). */
+  guideFiles: number;
   claudeMd: ClaudeMdOutcome;
   /** Did the source offer the BR guide, so the target now has the current one? */
   brGuide: boolean;
@@ -229,6 +249,10 @@ export function summaryMessage(s: ConvertSummary): string {
   if (s.siteFolders > 0) {
     parts.push(folders(s.siteFolders, s.siteFoldersCreated, "site"));
   }
+  if (s.guideFolders > 0 || s.guideFiles > 0) {
+    parts.push(folders(s.guideFolders, s.guideFoldersCreated, "guide"));
+    if (s.guideFiles > 0) parts.push(`Handbuch-Vorlagen aktuell (${s.guideFiles})`);
+  }
   if (s.brGuide) parts.push("Anleitung für Business Requirements aktuell");
   parts.push(
     `CLAUDE.md ${s.claudeMd}`,
@@ -284,6 +308,7 @@ export async function applyAppbauaStandard(
   // changing here.
   const delivery = await readStructure(d, sourceDir, DELIVERY_DIR);
   const site = await readStructure(d, sourceDir, SITE_DIR);
+  const guide = await readStructure(d, sourceDir, GUIDE_DIR);
 
   // 2. The target, on the branch this rollout belongs on: its `dev` if it has
   // one, else its default branch (req-013). Nothing is created here — a repo
@@ -302,7 +327,7 @@ export async function applyAppbauaStandard(
   // is thrown away instead of pushed.
   let summary: Omit<ConvertSummary, "branch" | "pushDetail">;
   try {
-    summary = await rollOut(d, sourceDir, targetDir, skills, delivery, site);
+    summary = await rollOut(d, sourceDir, targetDir, skills, delivery, site, guide);
   } catch (err) {
     await d.discardChanges(targetDir).catch(() => {});
     return fail(`Umstellung abgebrochen, nichts gepusht: ${String(err)}`);
@@ -339,6 +364,7 @@ async function rollOut(
   skills: { dirs: string[]; files: string[] },
   delivery: Structure,
   site: Structure,
+  guide: Structure,
 ): Promise<Omit<ConvertSummary, "branch" | "pushDetail">> {
   // Skills: file by file, overwriting same-named ones. Files the target has and
   // the source does not — a skill of its own, an extra reference file — are not
@@ -355,8 +381,24 @@ async function rollOut(
   const brGuide = await d.pathExists(sourceDir, BR_GUIDE);
   if (brGuide) await d.copyFile(sourceDir, BR_GUIDE, targetDir, BR_GUIDE);
 
+  // The guide's rules and blank forms (README.md, map.md, _vorlage/) go in
+  // before the folders are filled, same as BR_GUIDE and for the same reason:
+  // the format is appbaua's, the chapters are the repo's. A target that has
+  // written its own map.md gets appbaua's back — that is deliberate for the
+  // form, and the chapters it links to are untouched either way. Everything
+  // else under guide/ is the repo's own and is never copied or deleted.
+  const guideFiles = guide.files.filter((rel) =>
+    GUIDE_TEMPLATE_PREFIXES.some(
+      (p) => rel === `${GUIDE_DIR}/${p}` || rel.startsWith(`${GUIDE_DIR}/${p}`),
+    ),
+  );
+  for (const rel of guideFiles) {
+    await d.copyFile(sourceDir, rel, targetDir, rel);
+  }
+
   const deliveryOut = await rollOutStructure(d, targetDir, delivery);
   const siteOut = await rollOutStructure(d, targetDir, site);
+  const guideOut = await rollOutStructure(d, targetDir, guide);
 
   // CLAUDE.md only when the target has none — an existing one is the repo's own
   // and is never overwritten.
@@ -374,16 +416,21 @@ async function rollOut(
     foldersCreated: deliveryOut.created,
     siteFolders: siteOut.folders,
     siteFoldersCreated: siteOut.created,
+    guideFolders: guideOut.folders,
+    guideFoldersCreated: guideOut.created,
+    guideFiles: guideFiles.length,
     claudeMd,
     brGuide,
   };
 }
 
-/** One rolled-out folder structure of the source: `delivery/` or `site/`. */
+/** One rolled-out folder structure of the source: `delivery/`, `site/`, `guide/`. */
 type Structure = {
   root: string;
   /** Every folder below the root, as repo-relative paths. */
   dirs: string[];
+  /** Every file below the root. Only `guide/` rolls files out; the rest ignore it. */
+  files: string[];
   /** Does the source have the root at all? A folder it lacks is not standard. */
   present: boolean;
 };
@@ -399,9 +446,11 @@ async function readStructure(
   sourceDir: string,
   root: string,
 ): Promise<Structure> {
+  const tree = await d.listTree(sourceDir, root);
   return {
     root,
-    dirs: (await d.listTree(sourceDir, root)).dirs,
+    dirs: tree.dirs,
+    files: tree.files,
     present: await d.pathExists(sourceDir, root),
   };
 }
