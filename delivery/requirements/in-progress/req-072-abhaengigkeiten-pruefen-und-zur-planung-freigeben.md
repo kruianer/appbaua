@@ -85,7 +85,7 @@ Dateien.
       entstehen Entwürfe weiter wie bisher über „Business Requirements"
       aus `ready/` — der alte Weg bleibt benutzbar.
 
-- [ ] Gegeben `delivery/business-requirements/README.md`, wenn ich sie
+- [x] Gegeben `delivery/business-requirements/README.md`, wenn ich sie
       nach der Umsetzung lese, dann beschreibt sie alle sechs Ordner
       einschließlich `planning/` und wer sie jeweils füllt.
 

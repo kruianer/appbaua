@@ -55,6 +55,18 @@ describe("Ordner für Business-Requirements-Dokumente (req-060 AC14)", () => {
     expect(br.text).toMatch(/^## GAS-01 /);
   });
 
+  it("req-072 AC13: die README beschreibt alle sechs Ordner einschließlich planning/ und wer sie füllt", () => {
+    const text = readFileSync(readme, "utf8");
+    const table = text.split("\n").filter((l) => /^\| `[a-z-]+\/` \|/.test(l));
+    const folders = Object.values(BR_FOLDERS).map((f) => f.split("/").pop());
+    expect(folders).toHaveLength(6);
+    expect(table.map((l) => l.match(/^\| `([a-z-]+)\/`/)![1]).sort()).toEqual([...folders].sort());
+    // jede Zeile hat drei Spalten: Ordner, Bedeutung, wer sie füllt
+    for (const row of table) expect(row.split("|").filter((c) => c.trim()).length).toBe(3);
+    expect(table.find((l) => l.startsWith("| `planning/`"))).toContain('Task "Abhängigkeiten"');
+    expect(text).toContain("Er **entfernt nie** etwas");
+  });
+
   it("req-070: die Postfächer gibt es als Ordner — der appbaua-Standard rollt sie aus", () => {
     for (const folder of Object.values(BR_FOLDERS)) {
       expect(existsSync(path.join(root, folder, ".gitkeep"))).toBe(true);

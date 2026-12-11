@@ -7,16 +7,16 @@ Requirements", req-060). Es gibt zwei Formen; empfohlen ist die erste.
 ## Eine Datei je Business Requirement (empfohlen)
 
 Jedes Business Requirement ist eine eigene Datei (req-070). Ihr Ordner
-sagt, wie weit der Worker damit ist — dieselben Postfächer wie bei den
-Requirements:
+sagt, wie weit sie ist. Es gibt sechs Ordner:
 
-| Ordner | Bedeutung |
-|---|---|
-| `draft/` | noch nicht fertig geschrieben; der Worker rührt es nicht an |
-| `ready/` | fertig; der Worker macht daraus einen Requirement-Entwurf |
-| `in-progress/` | wird gerade verarbeitet |
-| `done/` | ein Requirement-Entwurf ist daraus entstanden |
-| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf |
+| Ordner | Bedeutung | Wer legt sie dorthin |
+|---|---|---|
+| `draft/` | noch nicht fertig geschrieben; der Worker rührt es nicht an | du (oder der Skill `capture-business-requirements`) |
+| `ready/` | fertig geschrieben; wartet auf die Prüfung von `baut_auf` bzw. auf den Entwurf | du (oder der Skill) |
+| `planning/` | `baut_auf` ist geprüft, jede Grundlage ist mindestens geplant; hier holt der Planer sie ab (req-073) | der Task "Abhängigkeiten" (req-072) |
+| `in-progress/` | wird gerade zu einem Entwurf verarbeitet | der Task "Business Requirements" |
+| `done/` | ein Requirement-Entwurf ist daraus entstanden (oder es ist schon gebaut) | der Task "Business Requirements" |
+| `failed/` | die Verarbeitung ist gescheitert; der Grund steht im Verlauf | der Task "Business Requirements" |
 
 Der Dateiname beginnt mit der Kennung, z.B.
 `ready/GAS-01-gaesteliste-mit-nickname.md`; dieselbe Kennung steht im
@@ -46,8 +46,42 @@ Es gibt eine Gästeliste. Pro Gast ist nur der Nickname Pflicht.
 
 `baut_auf` nennt die Kennungen der Business Requirements, ohne die
 dieses nicht gebaut werden kann — `baut_auf: []`, wenn es auf nichts
-aufbaut. Der Worker sortiert noch nicht danach; es ist für später
-erfasst.
+aufbaut.
+
+### Abhängigkeiten prüfen: `ready/` → `planning/`
+
+Der Task "Abhängigkeiten" (req-072) läuft höchstens einmal am Tag je Repo
+und nur, wenn in `ready/` etwas liegt. Er kommt **ausgeschaltet** an: In
+appbaua unter Tasks schaltest du ihn ein.
+
+- Eine Abhängigkeit ist erfüllt, wenn das Business Requirement, auf das
+  `baut_auf` zeigt, in `planning/` oder `done/` liegt — also mindestens
+  geplant ist. Sind alle erfüllt, geht die Datei nach `planning/`. Was im
+  selben Lauf nach `planning/` geht, zählt dabei schon als geplant.
+- Liegt eine Grundlage noch in `draft/`, `ready/`, `in-progress/` oder
+  `failed/`, bleibt die Datei in `ready/`; der Verlauf nennt, worauf sie
+  wartet. Nennt `baut_auf` eine Kennung, die es nicht gibt, bleibt sie
+  ebenfalls in `ready/`, und der Verlauf nennt die Kennung.
+- Er liest eine Übersicht aus Kennung, Titel und Schicht über alle
+  Business Requirements und öffnet nur die Dateien in `ready/` ganz.
+  Baut eine erkennbar auf etwas auf, das in ihrem `baut_auf` fehlt (etwa
+  weil es inzwischen dazugekommen ist), **ergänzt** er die Kennung; der
+  Verlauf nennt die Ergänzung mit Grund. Er **entfernt nie** etwas, das
+  du eingetragen hast — hält er einen Eintrag für falsch, steht sein
+  Zweifel im Verlauf.
+- Fehlt `baut_auf` ganz (alter Bestand), prüft er die Datei, trägt das
+  Feld nach und nennt sie im Verlauf. Kam die Prüfung nicht zu Ende,
+  bleibt so eine Datei in `ready/` bis zum nächsten Lauf.
+- Er ändert die Schicht nicht, keinen Code und nichts außer
+  Business-Requirement-Dateien.
+
+Ist er ausgeschaltet, bleibt alles wie bisher: Aus `ready/` entstehen
+über den Task "Business Requirements" Entwürfe. Ist er eingeschaltet,
+wandert, was er freigibt, nach `planning/` — der Task "Business
+Requirements" nimmt Dateien nur aus `ready/` und `in-progress/`, nie aus
+`planning/`.
+
+### Entwürfe: `ready/` → `done/`
 
 - Der Worker nimmt zuerst, was in `in-progress/` liegengeblieben ist
   (ein abgebrochener Lauf), dann `ready/` — jeweils nach Schicht
