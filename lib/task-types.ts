@@ -59,32 +59,14 @@ export type TaskType = {
  */
 export const SELF_ASSIGN_TASK_ID = "selbstauftrag";
 export const IDEA_RELEASE_TASK_ID = "idee-freigabe";
-export const BUSINESS_REQUIREMENTS_TASK_ID = "business-requirements";
-/**
- * req-072: prüft `baut_auf` der Business Requirements in ready/ und legt die,
- * deren Grundlagen mindestens geplant sind, nach planning/. Steht direkt nach
- * "Business Requirements", weil er aus demselben Postfach liest.
- */
-export const DEPENDENCIES_TASK_ID = "abhaengigkeiten";
-/**
- * req-073: nimmt die Business Requirements aus planning/ und übergibt sie in
- * Baureihenfolge als Functional Requirements nach delivery/requirements/ready/.
- * Steht direkt nach "Abhängigkeiten", das planning/ füllt.
- */
-export const PLANNER_TASK_ID = "planer";
 
 /**
- * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen. "Abhängigkeiten"
- * (req-072) nimmt Business Requirements aus ready/ — dort, wo "Business
- * Requirements" seine Entwürfe herholt. Eingeschaltet, ohne dass der Betreiber
- * es wollte, versiegte der alte Weg still, solange es noch keinen Planer gibt,
- * der planning/ abarbeitet (req-073). Sicher vor schnell: er schaltet ihn ein.
+ * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen: ein neuer Typ,
+ * der ohne Zutun des Betreibers nichts tun soll, bis er ihn einschaltet.
+ * Derzeit keiner — "Abhängigkeiten" und "Planer" (req-072, req-073) standen
+ * hier, bis der Business-Requirements-Weg zurückgebaut wurde.
  */
-//
-// "Planer" (req-073) kommt aus demselben Grund ausgeschaltet an — und weil er
-// ohne Rückfrage an die Umsetzung übergibt: Eingeschaltet wird er erst, wenn
-// der Betreiber das will (die offene Frage zur Qualität der Entwürfe).
-const STARTS_INACTIVE = new Set<string>([DEPENDENCIES_TASK_ID, PLANNER_TASK_ID]);
+const STARTS_INACTIVE = new Set<string>([]);
 
 export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "bug", label: "Bugs" },
@@ -95,9 +77,6 @@ export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "doku", label: "Doku" },
   { id: "ideen", label: "Ideen" },
   { id: IDEA_RELEASE_TASK_ID, label: "Freigegebene Ideen" },
-  { id: BUSINESS_REQUIREMENTS_TASK_ID, label: "Business Requirements" },
-  { id: DEPENDENCIES_TASK_ID, label: "Abhängigkeiten" },
-  { id: PLANNER_TASK_ID, label: "Planer" },
   { id: SELF_ASSIGN_TASK_ID, label: "Selbstauftrag" },
 ];
 

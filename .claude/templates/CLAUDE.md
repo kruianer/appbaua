@@ -35,46 +35,26 @@ Richtung dafür steht — falls vorhanden — in
 Nutzer gepflegt (Skill `setup-idea-direction`). Ohne diese Datei schlägt
 der Worker frei vor.
 
-## Business Requirements
+## Handbuch (guide/)
 
-Ein Dokument mit vielen Business Requirements (was die App tun soll,
-nicht wie) legt der Betreiber als .md-Datei in
-[delivery/business-requirements/](delivery/business-requirements) ab
-(Task-Typ "Business Requirements", req-060). Jedes Business Requirement
-ist darin eine Überschrift, am besten mit einer Kennung am Anfang
-(`## BR-001 Einkaufsliste anlegen`); ohne Kennung zählt der
-Überschriftentext, Unterüberschriften gehören dazu. Der Worker schreibt
-daraus höchstens einmal am Tag die nächsten 10 offenen Business
-Requirements als Entwürfe nach `delivery/requirements/draft/`, wo sie
-auf die Freigabe warten; Annahmen stehen sichtbar im Entwurf. Was
-bearbeitet ist, liest er an den Entwürfen ab (und an Notizen in
-`delivery/business-requirements/schon-gebaut/` für Gebautes). Der Task
-hat ein eigenes Wochenkontingent und ändert keinen Code.
+Was diese App aus Sicht des Nutzers können soll, steht im Handbuch in
+[guide/](guide). Der Ordner gehört dem Betreiber; der Worker liest ihn
+und schreibt nie hinein. Die Regeln, der Aufbau einer Seite und die
+Obergrenzen stehen in [guide/README.md](guide/README.md).
 
-Seit req-070 ist jedes Business Requirement am besten eine eigene Datei
-in Postfächern wie bei den Requirements
-(`delivery/business-requirements/{draft,ready,planning,in-progress,done,failed}/`).
-Dort ist der Ordner der Fortschritt: Der Worker verarbeitet `ready/`
-(und Liegengebliebenes in `in-progress/`), legt die Datei mit dem
-Entwurf nach `done/` oder bei Scheitern nach `failed/`; ein gelöschter
-Entwurf öffnet sie nicht wieder. Sammeldokumente direkt im Ordner
-funktionieren weiter wie oben. Anlegen und einmaliges Aufteilen eines
-Sammeldokuments: Skill `capture-business-requirements`.
+Je Fähigkeit eine Seite `guide/<kapitel>/page.md` mit festen
+Überschriften, dazu die Bildschirm-Attrappen unter
+`guide/<kapitel>/screens/`. [guide/map.md](guide/map.md) ist die
+Landkarte: eine Zeile je Fähigkeit.
 
-Der Task-Typ "Abhängigkeiten" (req-072, kommt ausgeschaltet an) prüft
-einmal am Tag je Repo `baut_auf` der Dateien in `ready/` und legt die,
-deren Grundlagen in `planning/` oder `done/` liegen, nach `planning/` —
-dem Eingang des Planers (req-073). Er ergänzt `baut_auf`, entfernt nie
-etwas und schreibt nur Business-Requirement-Dateien.
+Im Frontmatter jeder Seite steht `status`, und **nur der Betreiber
+setzt ihn**: `draft` heißt „ich arbeite noch daran" — der Worker rührt
+die Seite nicht an; `ready` heißt „bau das". Einen Wert „gebaut" gibt
+es nicht: er wird aus dem Git-Vergleich abgeleitet.
 
-Der Task-Typ "Planer" (req-073, kommt ausgeschaltet an) übergibt die
-Business Requirements aus `planning/` ohne Rückfrage: je eines ein
-Requirement direkt in `delivery/requirements/ready/`, die Datei nach
-`done/` (bei Scheitern `failed/`). Eine Grundlage bekommt immer die
-kleinere Nummer als das, was darauf aufbaut — so baut der Worker sie
-zuerst. Liegen schon so viele unbearbeitete Requirements in `ready/`,
-wie das Vorzugslimit in den Einstellungen erlaubt (Startwert 5), wartet
-er. Er ändert keinen Code.
+Die Skills dazu: `write-guide` schreibt und pflegt eine Kapitelseite,
+`write-mockup` baut die Attrappen, `publish-guide` richtet die
+Veröffentlichung als Website ein.
 
 ## Feedback
 
@@ -88,25 +68,6 @@ Requirement, ein Bug, eine Ergänzung der Vision, eine Notiz oder
 nichts. Er ändert dabei keinen Code: Ein Feedback erzeugt höchstens
 Arbeit für später. Danach wandert die Datei nach
 `delivery/feedback/done/`.
-
-## Feedback analysieren (RSI)
-
-Gibt der Betreiber einen Eindruck zu dieser App, der noch keine fertige
-Diagnose ist ("der Chat ist mühsam"), macht der Skill `analyze-feedback`
-daraus eine belegte Analyse und legt sie in `delivery/analyze-feedback/` ab.
-
-Die Analyse sucht das **Muster hinter dem Einzelfall**: Was im Repo
-spricht dafür, hat es eine gemeinsame Ursache, ist es schon einmal
-aufgefallen. Sie endet mit Kandidaten — was man tun könnte —, aber
-ausdrücklich **ohne Requirement**.
-
-Der zweite Schritt gehört dem Betreiber: Er entscheidet, welcher
-Kandidat etwas wird, und nimmt dafür `capture-requirement` mit der
-Analyse als Ausgangsmaterial. Zwischen Analyse und Requirement steht
-seine Entscheidung — das ist der Zweck der Trennung, keine Umständlichkeit.
-
-Eine Analyse darf eine frühere fortschreiben (`basiert_auf: af-NNN`).
-Dann gehört dazu, ob die damaligen Kandidaten gewirkt haben.
 
 ## Areas
 

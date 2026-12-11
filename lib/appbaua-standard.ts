@@ -1,10 +1,6 @@
 import { normalizeUrl } from "./repos";
 import { redact } from "./redact";
 import {
-  BUSINESS_REQUIREMENTS_DIR,
-  BUSINESS_REQUIREMENTS_README,
-} from "./business-requirements";
-import {
   NO_CHANGES_DETAIL,
   commitAndPush,
   copyRepoFile,
@@ -42,18 +38,13 @@ import {
 //      to (site/user-docs/ and whatever else appbaua puts under site/). As long
 //      as appbaua has no site/ of its own, nothing of it is rolled out;
 //   4. a CLAUDE.md, but only when the target has none yet;
-//   5. the guide for business-requirements documents (req-064) — the ONE file
-//      from under delivery/ that travels, always replacing the target's copy.
 //
 // The instruction files in the delivery root (devops.md, stack.md, vision.md,
 // idea-direction.md, deploy-setup.md) are neither copied nor overwritten: they
 // differ per repo and are maintained there. Since only folders are created from
 // `delivery/` and no files, that follows from the rollout rules above rather
 // than from an exclusion list — a new instruction file in appbaua cannot start
-// leaking into other repos. The single exception is BR_GUIDE (req-064), named
-// here on purpose rather than matched by a pattern: it describes a format that
-// is the same in every repo (the worker's parser reads them all alike), not
-// anything the repo owns, so a differing copy can only be an outdated one. The same holds for `site/`: appbaua's own doc pages
+// leaking into other repos. The same holds for `site/`: appbaua's own doc pages
 // stay in appbaua, only their folders travel.
 //
 // The whole rollout is built in the local working copy first and pushed in ONE
@@ -80,8 +71,8 @@ export const SITE_DIR = "site";
 export const GUIDE_DIR = "guide";
 /**
  * The files under GUIDE_DIR that travel with the rollout and always replace the
- * target's copy: the rules and the blank forms. Same reasoning as BR_GUIDE —
- * the format is appbaua's, the chapters are the repo's. Read at runtime from
+ * target's copy: the rules and the blank forms. The format is
+ * appbaua's, the chapters are the repo's. Read at runtime from
  * the source, so a template added tomorrow rolls out the day after.
  */
 export const GUIDE_TEMPLATE_PREFIXES = ["README.md", "map.md", "_vorlage/"];
@@ -92,14 +83,6 @@ export const CLAUDE_MD = "CLAUDE.md";
  * out as structure, and a template folder has no business in a target repo.
  */
 export const CLAUDE_MD_TEMPLATE = ".claude/templates/CLAUDE.md";
-/**
- * The guide that tells an operator how a business-requirements document must
- * look for the worker to read it (req-060/req-064). The only file under
- * DELIVERY_DIR that is rolled out — and overwritten, because the format is
- * appbaua's, not the repo's. Exactly this one path; nothing else under
- * delivery/ follows it.
- */
-export const BR_GUIDE = `${BUSINESS_REQUIREMENTS_DIR}/${BUSINESS_REQUIREMENTS_README}`;
 /** Placeholder that lets git carry an otherwise empty folder. */
 export const GITKEEP = ".gitkeep";
 /** The repo the standard is taken from, overridable per deployment. */
@@ -153,7 +136,6 @@ export type ConvertSummary = {
   guideFiles: number;
   claudeMd: ClaudeMdOutcome;
   /** Did the source offer the BR guide, so the target now has the current one? */
-  brGuide: boolean;
   /** The branch the rollout actually used — the target's `dev` or its default. */
   branch: string;
   /** What the push did, in the user's words. */
@@ -253,7 +235,6 @@ export function summaryMessage(s: ConvertSummary): string {
     parts.push(folders(s.guideFolders, s.guideFoldersCreated, "guide"));
     if (s.guideFiles > 0) parts.push(`Handbuch-Vorlagen aktuell (${s.guideFiles})`);
   }
-  if (s.brGuide) parts.push("Anleitung für Business Requirements aktuell");
   parts.push(
     `CLAUDE.md ${s.claudeMd}`,
     `Ziel-Branch: ${s.branch} — ${s.pushDetail}`,
@@ -374,15 +355,8 @@ async function rollOut(
     await d.copyFile(sourceDir, rel, targetDir, rel);
   }
 
-  // The BR guide (req-064) goes in BEFORE the folders are filled up with
-  // placeholders: its folder then has content and needs no .gitkeep. Copied
-  // unconditionally — same content means git sees no change, an older one is
-  // replaced. A source without the guide rolls none out (and deletes nothing).
-  const brGuide = await d.pathExists(sourceDir, BR_GUIDE);
-  if (brGuide) await d.copyFile(sourceDir, BR_GUIDE, targetDir, BR_GUIDE);
-
   // The guide's rules and blank forms (README.md, map.md, _vorlage/) go in
-  // before the folders are filled, same as BR_GUIDE and for the same reason:
+  // before the folders are filled, for the same reason the old Anleitung had:
   // the format is appbaua's, the chapters are the repo's. A target that has
   // written its own map.md gets appbaua's back — that is deliberate for the
   // form, and the chapters it links to are untouched either way. Everything
@@ -420,7 +394,6 @@ async function rollOut(
     guideFoldersCreated: guideOut.created,
     guideFiles: guideFiles.length,
     claudeMd,
-    brGuide,
   };
 }
 

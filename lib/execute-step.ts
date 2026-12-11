@@ -1,6 +1,3 @@
-import { runDependencies } from "./dependencies-step";
-import { runPlanner } from "./planner-step";
-import { runBusinessRequirements } from "./business-requirements-step";
 import { createSystemLookTrail, type SystemLookTrail } from "./system-look-trail";
 import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
@@ -134,7 +131,7 @@ import {
   hasSecurityFindings,
 } from "./security-report";
 import { setCurrentMd, setCurrentOutput, setCurrentModel } from "./worker-status";
-import { getPlannerLimit, getRunTimeoutMs } from "./worker-state";
+import { getRunTimeoutMs } from "./worker-state";
 import { isRateLimit, pauseUntilFrom } from "./rate-limit";
 import {
   AUTH_EXPIRED_MESSAGE,
@@ -351,13 +348,8 @@ export type ExecuteDeps = {
    * trifft erst den nächsten Lauf.
    */
   getRunTimeoutMs: () => Promise<number>;
-  /**
-   * Das Vorzugslimit des Planers aus den Einstellungen (req-073): ab so vielen
-   * unbearbeiteten Requirements in ready/ übergibt er nichts mehr.
-   */
-  getPlannerLimit: () => Promise<number>;
   commitAndPush: typeof commitAndPush;
-  /** Commit without pushing — one per finished draft (req-060). */
+  /** Commit ohne Push — für einen Lauf, der mehrere Stände einzeln festhält. */
   commitLocal: typeof commitLocal;
   moveMd: typeof moveMd;
   /** Drop what a failed run left in the working copy (bug-002). */
@@ -507,7 +499,6 @@ const defaultDeps = (): ExecuteDeps => ({
   findStranded: (dir, branch, base) => strandedOnDefaultBranch(dir, branch, base),
   runClaude,
   getRunTimeoutMs,
-  getPlannerLimit,
   commitAndPush,
   commitLocal,
   moveMd,
@@ -868,21 +859,6 @@ async function runStep(
     await outputWrites;
     return res;
   };
-  // The Business Requirements task (req-060) runs Claude once per Business
-  // Requirement and decides itself which ones are due — its own loop, below.
-  if (src.kind === "business-requirements") {
-    return runBusinessRequirements({ d, dir, branch, token, claude: (text) => claude(text) });
-  }
-  // The Abhängigkeiten task (req-072) checks baut_auf and moves files on to
-  // planning/ itself; Claude only proposes additions, within a time limit.
-  if (src.kind === "dependencies") {
-    return runDependencies({ d, dir, branch, token, claude });
-  }
-  // The Planer (req-073) hands Business Requirements over from planning/ to
-  // delivery/requirements/ready/ in build order; it numbers them itself.
-  if (src.kind === "planner") {
-    return runPlanner({ d, dir, branch, token, repoName: repo.name, recentLog, claude });
-  }
 
   // bug-051: Was der Lauf committet, zählt nur auf dem Arbeits-Branch — der
   // allein wird gepusht und in dev ausgeliefert. Die Branch-Stände von vorher

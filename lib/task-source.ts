@@ -36,19 +36,7 @@ import type { RunLogEntry } from "./run-log";
 // for approval like a hand-written one; the idea itself goes on to done/. It
 // never touches app code. See idea-release.ts for what the step decides.
 
-// req-060 adds the ninth shape, "business-requirements": originally once per
-// repo and calendar day like the idea type (req-065 lifts that: its pace is
-// set in the Einstellungen, runs per week and per day), fed by the operator's documents in
-// delivery/business-requirements/. Each run turns the next ten open Business
-// Requirements into drafts in delivery/requirements/draft/; which ones are open
-// is read off the drafts themselves. It never touches app code, and it has a
-// pace of its own (see business-requirements-pace.ts and worker-loop.ts).
 
-// req-072 adds the tenth shape, "dependencies": once per repo and calendar day,
-// it checks `baut_auf` of the Business Requirements in ready/ and moves those
-// whose foundations are at least planned on to planning/ — the Planer's inbox
-// (req-073). It may add to `baut_auf`, never removes, and touches only
-// Business-Requirement files. See dependencies-step.ts.
 
 export type TaskKind =
   | "file"
@@ -58,10 +46,7 @@ export type TaskKind =
   | "doc"
   | "feedback"
   | "self-assign"
-  | "idea-release"
-  | "business-requirements"
-  | "dependencies"
-  | "planner";
+  | "idea-release";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -129,23 +114,6 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   // The ideas' own folder is the queue base (req-058): approved ones wait in
   // delivery/idea/ready/, and done/ is where implemented ideas already live.
   "idee-freigabe": { base: IDEA_DIR, kind: "idea-release" },
-  // base is where the operator's documents lie (req-060); the drafts go to
-  // DRAFT_REQUIREMENTS_DIR like those of "idee-freigabe".
-  "business-requirements": {
-    base: "delivery/business-requirements",
-    kind: "business-requirements",
-  },
-  // Reads and moves Business-Requirement files only (req-072).
-  abhaengigkeiten: {
-    base: "delivery/business-requirements",
-    kind: "dependencies",
-  },
-  // req-073: reads planning/, writes Functional Requirements into
-  // delivery/requirements/ready/ and moves the Business Requirement on.
-  planer: {
-    base: "delivery/business-requirements",
-    kind: "planner",
-  },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {
@@ -160,15 +128,6 @@ export function sourceFor(taskId: string): TaskTypeSource {
  * way "file" is.
  */
 export function runsOncePerDay(src: TaskTypeSource): boolean {
-  // req-065: Business Requirements has its own, adjustable pace (runs per week
-  // AND per day, checked in worker-loop.ts) — the once-a-day rule would cap it
-  // at one run no matter what the operator set. Every other non-queue type
-  // keeps it: Doku, Security, Ideen, Code-Review check a state that does not
-  // change several times a day.
-  if (src.kind === "business-requirements") return false;
-  // req-073: the Planer is braked by the Vorzugslimit, not by the calendar —
-  // once the worker has caught up, it hands over the next ones in the same day.
-  if (src.kind === "planner") return false;
   return !isQueueDriven(src.kind);
 }
 

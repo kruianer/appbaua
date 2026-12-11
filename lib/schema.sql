@@ -68,17 +68,15 @@ ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL 
 -- Default four hours; a row from before simply gets the default.
 ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS run_timeout_minutes INTEGER NOT NULL DEFAULT 240;
 
--- Added with req-065: the pace of the Business Requirements task — runs per
--- week and repo (1..50) and how many of them on the same day (1..8), for all
--- repos together. Before, the quota of 5 per week was fixed in code and never
--- stored; a row from then simply gets the new defaults 20 and 4.
-ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS br_weekly_runs INTEGER NOT NULL DEFAULT 20;
-ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS br_daily_runs INTEGER NOT NULL DEFAULT 4;
 
--- Added with req-073: the Planer's Vorzugslimit — how many unprocessed
--- Requirements may wait in a repo's ready/ before it hands over nothing more
--- (1..20), for all repos together. A row from before gets the start value 5.
-ALTER TABLE worker_state ADD COLUMN IF NOT EXISTS planner_limit INTEGER NOT NULL DEFAULT 5;
+-- Zurückgebaut mit dem Ende des Business-Requirements-Wegs: die Spalten
+-- br_weekly_runs, br_daily_runs (req-065) und planner_limit (req-073) trugen
+-- Takt und Vorzugslimit der Tasks "Business Requirements" und "Planer". Die
+-- Tasks gibt es nicht mehr; DROP ... IF EXISTS greift beim nächsten Start von
+-- selbst und tut auf einer frischen Datenbank nichts.
+ALTER TABLE worker_state DROP COLUMN IF EXISTS br_weekly_runs;
+ALTER TABLE worker_state DROP COLUMN IF EXISTS br_daily_runs;
+ALTER TABLE worker_state DROP COLUMN IF EXISTS planner_limit;
 
 -- Worker run log (req-004). One row per executed step or "nichts zu tun".
 -- status: 'success' | 'error' | 'idle'. repo/task_type null for idle rows.

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  BR_GUIDE,
   CLAUDE_MD,
   COMMIT_MESSAGE,
   FALLBACK_CLAUDE_MD,
@@ -334,7 +333,6 @@ describe("Rückmeldung am Button (req-012)", () => {
       guideFoldersCreated: 0,
       guideFiles: 0,
       claudeMd: "angelegt" as const,
-      brGuide: false,
       branch: "dev",
       pushDetail: "auf dev gepusht",
     };
@@ -363,7 +361,6 @@ describe("Rückmeldung am Button (req-012)", () => {
       guideFoldersCreated: 0,
       guideFiles: 0,
       claudeMd: "unverändert" as const,
-      brGuide: false,
       branch: "main",
       pushDetail: "auf main gepusht",
     };
@@ -883,181 +880,5 @@ describe("Umstellungen laufen nacheinander (req-012)", () => {
 
     expect(failing.ok).toBe(false);
     expect(next.ok).toBe(true);
-  });
-});
-
-// req-064: die Anleitung für Business-Requirements-Dokumente ist die eine Datei
-// unter delivery/, die mitreist — und die im Ziel immer die aktuelle ist.
-
-const GUIDE = "# Business Requirements\n\n## So legst du ein Dokument ab\n\nFassung 2.\n";
-
-/** appbaua mit seiner Anleitung (und damit dem Ordner) — wie im echten Repo. */
-function sourceWithGuide(): Fake {
-  const src = appbauaSource();
-  src.write(BR_GUIDE, GUIDE);
-  return src;
-}
-
-describe("Anleitung für Business-Requirements-Dokumente (req-064)", () => {
-  it("die Anleitung ist genau die README im BR-Ordner", () => {
-    expect(BR_GUIDE).toBe("delivery/business-requirements/README.md");
-  });
-
-  it("AC1: nach dem Umstellen liegt die Anleitung im Repo", async () => {
-    const tgt = fakeFs();
-
-    const res = await convert(sourceWithGuide(), tgt);
-
-    expect(tgt.files.has(BR_GUIDE)).toBe(true);
-    expect(res.message).toContain("Anleitung für Business Requirements aktuell");
-  });
-
-  it("AC2: die Anleitung im Ziel hat denselben Inhalt wie in appbaua", async () => {
-    const src = sourceWithGuide();
-    const tgt = fakeFs();
-
-    await convert(src, tgt);
-
-    expect(tgt.files.get(BR_GUIDE)).toBe(src.files.get(BR_GUIDE));
-  });
-
-  it("AC3: eine ältere Fassung im Ziel wird durch die aktuelle ersetzt", async () => {
-    const tgt = fakeFs();
-    tgt.write(BR_GUIDE, "# Business Requirements\n\nFassung 1, veraltet.\n");
-
-    await convert(sourceWithGuide(), tgt);
-
-    expect(tgt.files.get(BR_GUIDE)).toBe(GUIDE);
-  });
-
-  it("der Ordner mit der Anleitung braucht keinen Platzhalter", async () => {
-    const tgt = fakeFs();
-
-    await convert(sourceWithGuide(), tgt);
-
-    expect(tgt.files.has(`delivery/business-requirements/${GITKEEP}`)).toBe(false);
-  });
-
-  it("die echte Anleitung von appbaua liegt dort, wo die Umstellung sie sucht", async () => {
-    const { existsSync } = await import("node:fs");
-    const path = await import("node:path");
-    expect(existsSync(path.resolve(__dirname, "..", BR_GUIDE))).toBe(true);
-  });
-
-  it("ohne Anleitung in der Quelle wird keine ausgerollt und keine gelöscht", async () => {
-    const tgt = fakeFs();
-    tgt.write(BR_GUIDE, "alt");
-
-    const res = await convert(appbauaSource(), tgt);
-
-    expect(tgt.files.get(BR_GUIDE)).toBe("alt");
-    expect(res.message).not.toContain("Anleitung");
-  });
-});
-
-describe("Nur die Anleitung reist mit — sonst bleibt alles dem Repo (req-064)", () => {
-  const INSTRUCTIONS = [
-    "delivery/devops.md",
-    "delivery/stack.md",
-    "delivery/vision.md",
-    "delivery/idea-direction.md",
-    "delivery/deploy-setup.md",
-  ];
-
-  it("AC4: die Anweisungsdateien des Ziels bleiben unverändert", async () => {
-    const tgt = fakeFs();
-    for (const f of INSTRUCTIONS) tgt.write(f, `knipsa: ${f}`);
-
-    await convert(sourceWithGuide(), tgt);
-
-    for (const f of INSTRUCTIONS) expect(tgt.files.get(f)).toBe(`knipsa: ${f}`);
-  });
-
-  it("AC5: fehlt dem Ziel eine Anweisungsdatei, entsteht keine", async () => {
-    const tgt = fakeFs();
-
-    await convert(sourceWithGuide(), tgt);
-
-    // Unter delivery/ liegen danach nur die Anleitung und Platzhalter.
-    const files = [...tgt.files.keys()].filter(
-      (f) => f.startsWith("delivery/") && !f.endsWith(`/${GITKEEP}`),
-    );
-    expect(files).toEqual([BR_GUIDE]);
-  });
-
-  it("andere Dateien im BR-Ordner von appbaua reisen nicht mit", async () => {
-    const src = sourceWithGuide();
-    src.write("delivery/business-requirements/appbaua-brs.md", "## BR-001 x");
-    src.write("delivery/business-requirements/schon-gebaut/BR-001.md", "gebaut");
-    const tgt = fakeFs();
-
-    await convert(src, tgt);
-
-    expect(tgt.files.has("delivery/business-requirements/appbaua-brs.md")).toBe(false);
-    expect(tgt.files.has("delivery/business-requirements/schon-gebaut/BR-001.md")).toBe(
-      false,
-    );
-  });
-
-  it("AC7: ein vorhandenes Business-Requirements-Dokument bleibt unverändert", async () => {
-    const tgt = fakeFs();
-    const doc = "delivery/business-requirements/knipsa-brs.md";
-    tgt.write(doc, "# Knipsa\n\n## BR-001 Fotos teilen\n");
-
-    await convert(sourceWithGuide(), tgt);
-
-    expect(tgt.files.get(doc)).toBe("# Knipsa\n\n## BR-001 Fotos teilen\n");
-    expect(tgt.files.get(BR_GUIDE)).toBe(GUIDE);
-  });
-
-  it("AC8: ein zweiter Lauf ändert nichts gegenüber dem ersten", async () => {
-    const src = sourceWithGuide();
-    const tgt = fakeFs();
-
-    await convert(src, tgt);
-    const afterFirst = tgt.snapshot();
-    await convert(src, tgt);
-
-    expect(tgt.snapshot()).toBe(afterFirst);
-  });
-
-  it("AC9: scheitert das Umstellen mittendrin, wird nichts gepusht und verworfen", async () => {
-    const tgt = fakeFs();
-    tgt.write(BR_GUIDE, "alt");
-    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "x" }));
-    const discardChanges = vi.fn(async (_dir: string) => {});
-    const src = sourceWithGuide();
-    const d = deps(src, tgt, { commitAndPush, discardChanges });
-    // Die Anleitung kommt noch an, danach bricht das Schreiben ab.
-    const writeFile = vi.fn(async () => {
-      throw new Error("Platte voll");
-    });
-
-    const res = await applyAppbauaStandard(TARGET_URL, { ...d, writeFile });
-
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.error).toContain("nichts gepusht");
-    expect(commitAndPush).not.toHaveBeenCalled();
-    expect(discardChanges).toHaveBeenCalledWith(TGT);
-  });
-
-  it("AC9: scheitert schon das Kopieren der Anleitung, wird ebenso nichts gepusht", async () => {
-    const commitAndPush = vi.fn(async () => ({ pushed: true, detail: "x" }));
-    const discardChanges = vi.fn(async (_dir: string) => {});
-    const copyFile = vi.fn(async (_f: string, rel: string) => {
-      if (rel === BR_GUIDE) throw new Error("Anleitung nicht lesbar");
-    });
-
-    const res = await applyAppbauaStandard(
-      TARGET_URL,
-      deps(sourceWithGuide(), fakeFs(), { commitAndPush, discardChanges, copyFile }),
-    );
-
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.error).toContain("Anleitung nicht lesbar");
-    expect(commitAndPush).not.toHaveBeenCalled();
-    expect(discardChanges).toHaveBeenCalledWith(TGT);
   });
 });

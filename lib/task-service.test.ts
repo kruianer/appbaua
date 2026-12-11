@@ -27,9 +27,6 @@ describe("req-002 acceptance criteria", () => {
       "Doku",
       "Ideen",
       "Freigegebene Ideen",
-      "Business Requirements",
-      "Abhängigkeiten",
-      "Planer",
       "Selbstauftrag",
     ]);
   });
@@ -173,74 +170,5 @@ describe("req-002 acceptance criteria", () => {
       start: "09:00",
       end: "23:59",
     });
-  });
-});
-
-// req-072 AC11: der Task "Abhängigkeiten" steht in der Tasks-Liste und lässt
-// sich ein- und ausschalten wie die anderen. Er kommt ausgeschaltet an — auch
-// in einer Installation, deren Liste schon vorher gespeichert war.
-describe("req-072: Abhängigkeiten in der Tasks-Liste", () => {
-  it("steht direkt nach Business Requirements und kommt ausgeschaltet an", async () => {
-    const types = await listTaskTypes();
-    const i = types.findIndex((t) => t.id === "abhaengigkeiten");
-    expect(types[i - 1].id).toBe("business-requirements");
-    expect(types[i].label).toBe("Abhängigkeiten");
-    expect(types[i].active).toBe(false);
-  });
-
-  it("eine schon gespeicherte Liste bekommt ihn dazu — ausgeschaltet, alles andere bleibt", async () => {
-    const { defaultTaskTypes } = await import("./task-types");
-    const old = defaultTaskTypes()
-      .filter((t) => t.id !== "abhaengigkeiten")
-      .map((t) => (t.id === "doku" ? { ...t, active: false } : t));
-    const { seedMissingDefaults } = await import("./task-store");
-    setTaskStore(seedMissingDefaults(createMemoryTaskStore(old)));
-    const types = await listTaskTypes();
-    expect(types.find((t) => t.id === "abhaengigkeiten")!.active).toBe(false);
-    expect(types.find((t) => t.id === "doku")!.active).toBe(false);
-    expect(types.find((t) => t.id === "business-requirements")!.active).toBe(true);
-  });
-
-  it("lässt sich ein- und wieder ausschalten; der Zustand bleibt gespeichert", async () => {
-    await listTaskTypes();
-    let after = await toggleTaskType("abhaengigkeiten");
-    expect(after.find((t) => t.id === "abhaengigkeiten")!.active).toBe(true);
-    expect((await getTaskStore().list()).find((t) => t.id === "abhaengigkeiten")!.active).toBe(true);
-    after = await toggleTaskType("abhaengigkeiten");
-    expect(after.find((t) => t.id === "abhaengigkeiten")!.active).toBe(false);
-  });
-});
-
-// req-073 AC11: der Planer steht in der Tasks-Liste und lässt sich ein- und
-// ausschalten wie die anderen. Er kommt ausgeschaltet an — er übergibt ohne
-// Rückfrage an die Umsetzung, das schaltet der Betreiber selbst ein.
-describe("req-073: Planer in der Tasks-Liste", () => {
-  it("steht direkt nach Abhängigkeiten und kommt ausgeschaltet an", async () => {
-    const types = await listTaskTypes();
-    const i = types.findIndex((t) => t.id === "planer");
-    expect(types[i - 1].id).toBe("abhaengigkeiten");
-    expect(types[i].label).toBe("Planer");
-    expect(types[i].active).toBe(false);
-  });
-
-  it("eine schon gespeicherte Liste bekommt ihn dazu — ausgeschaltet, alles andere bleibt", async () => {
-    const { defaultTaskTypes } = await import("./task-types");
-    const old = defaultTaskTypes()
-      .filter((t) => t.id !== "planer")
-      .map((t) => (t.id === "abhaengigkeiten" ? { ...t, active: true } : t));
-    const { seedMissingDefaults } = await import("./task-store");
-    setTaskStore(seedMissingDefaults(createMemoryTaskStore(old)));
-    const types = await listTaskTypes();
-    expect(types.find((t) => t.id === "planer")!.active).toBe(false);
-    expect(types.find((t) => t.id === "abhaengigkeiten")!.active).toBe(true);
-  });
-
-  it("lässt sich ein- und wieder ausschalten; der Zustand bleibt gespeichert", async () => {
-    await listTaskTypes();
-    let after = await toggleTaskType("planer");
-    expect(after.find((t) => t.id === "planer")!.active).toBe(true);
-    expect((await getTaskStore().list()).find((t) => t.id === "planer")!.active).toBe(true);
-    after = await toggleTaskType("planer");
-    expect(after.find((t) => t.id === "planer")!.active).toBe(false);
   });
 });
