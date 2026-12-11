@@ -75,11 +75,11 @@ Dateinamen.
       Worker sie verarbeitet, dann in der Reihenfolge ihrer Dateinamen
       wie bisher.
 
-- [ ] Gegeben ein Business Requirement ohne Feld `schicht`, wenn der
+- [x] Gegeben ein Business Requirement ohne Feld `schicht`, wenn der
       Worker läuft, dann verarbeitet er es trotzdem — zuletzt, nach
       allen mit Schicht, und der Verlauf nennt die Datei.
 
-- [ ] Gegeben ein Business Requirement mit einem unbekannten Wert in
+- [x] Gegeben ein Business Requirement mit einem unbekannten Wert in
       `schicht` (z.B. `irgendwas`), wenn der Worker läuft, dann
       behandelt er es wie eines ohne Schicht und nennt den Wert im
       Verlauf — der Lauf bricht NICHT ab.

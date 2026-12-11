@@ -174,6 +174,12 @@ export function businessRequirementsSummary(
       parts.push(`kein Entwurf für ${r.br.key}: ${r.reason} — liegt jetzt in failed/`);
     }
   }
+  // req-071: Eine Datei ohne (oder mit unbekannter) Schicht wird trotzdem
+  // verarbeitet — zuletzt; der Verlauf nennt sie, damit sie nachgetragen wird.
+  for (const r of results) {
+    const note = layerNote(r.br);
+    if (note) parts.push(note);
+  }
   parts.push(`noch offen: ${openAfter} von ${total} Business Requirements`);
   return parts.join("; ");
 }

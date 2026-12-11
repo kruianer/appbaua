@@ -770,6 +770,41 @@ describe("Schicht je Business Requirement (req-071)", () => {
     await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
     expect(processedKeys(runClaude)).toEqual(["EVT-02", "KAR-01", "KAR-03"]);
   });
+
+  it("AC3: ohne Schicht → trotzdem verarbeitet, zuletzt, und der Verlauf nennt die Datei", async () => {
+    const { repoFs, deps } = memoryRepo(
+      Object.fromEntries([layered("AAA-01", null), layered("ZZZ-01", "funktion"), layered("MMM-01", "fundament")]),
+    );
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(processedKeys(runClaude)).toEqual(["MMM-01", "ZZZ-01", "AAA-01"]);
+    expect(repoFs.files(BR_FOLDERS.done)).toHaveLength(3);
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).toContain("AAA-01-anforderung.md hat keine Schicht — zuletzt verarbeitet");
+    expect(d.message).not.toContain("ZZZ-01-anforderung.md hat");
+  });
+
+  it("AC4: unbekannte Schicht → wie ohne Schicht, der Verlauf nennt den Wert, der Lauf bricht nicht ab", async () => {
+    const { repoFs, deps } = memoryRepo(
+      Object.fromEntries([layered("AAA-01", "irgendwas"), layered("BBB-01", null), layered("ZZZ-01", "funktion")]),
+    );
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(processedKeys(runClaude)).toEqual(["ZZZ-01", "AAA-01", "BBB-01"]);
+    expect(d.kind).toBe("success");
+    if (d.kind !== "success") return;
+    expect(d.message).toContain('AAA-01-anforderung.md nennt die unbekannte Schicht "irgendwas"');
+    expect(d.message).toContain("noch offen: 0 von 3");
+  });
+
+  it("ein Sammeldokument hat keine Schicht und läuft ohne Hinweis wie bisher", async () => {
+    const { repoFs, deps } = memoryRepo({ [`${BR_DIR}/landhus.md`]: brDoc(2) });
+    const runClaude = writingClaude(repoFs);
+    const d = await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(processedKeys(runClaude)).toEqual(["BR-001", "BR-002"]);
+    if (d.kind !== "success") throw new Error(d.kind);
+    expect(d.message).not.toContain("Schicht");
+  });
 });
 
 function range12() {
