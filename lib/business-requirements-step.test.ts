@@ -708,3 +708,70 @@ describe("Business Requirements als eigene Dateien (req-070)", () => {
     expect(d.message).toContain("noch offen: 0 von 3");
   });
 });
+
+describe("Schicht je Business Requirement (req-071)", () => {
+  /** Eine BR-Datei mit (oder ohne) Schicht. */
+  const layered = (key: string, schicht: string | null) => {
+    const name = `${key}-anforderung.md`;
+    const head = [`id: "${key}"`, `titel: "${key} Anforderung"`];
+    if (schicht !== null) head.push(`schicht: ${schicht}`);
+    head.push("baut_auf: []");
+    return [
+      `${BR_FOLDERS.ready}/${name}`,
+      `---\n${head.join("\n")}\n---\n\n## ${key} Anforderung\n\nDie App kann ${key}.\n`,
+    ] as const;
+  };
+  const processedKeys = (runClaude: ReturnType<typeof writingClaude>) =>
+    runClaude.mock.calls.map((c) => keyOf((c as unknown as [string, string])[1]));
+
+  it("AC1: fundament vor funktion — unabhängig vom Dateinamen", async () => {
+    const { repoFs, deps } = memoryRepo(
+      Object.fromEntries([layered("AAA-01", "funktion"), layered("ZZZ-01", "fundament")]),
+    );
+    const runClaude = writingClaude(repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(processedKeys(runClaude)).toEqual(["ZZZ-01", "AAA-01"]);
+  });
+
+  it("AC1: alle vier Schichten in ihrer Reihenfolge — auch über die Grenze von zehn je Lauf", async () => {
+    const files = [
+      layered("A-01", "funktion"),
+      layered("B-01", "grundobjekt"),
+      layered("C-01", "stammdaten"),
+      layered("D-01", "fundament"),
+    ];
+    const { repoFs, deps } = memoryRepo(Object.fromEntries(files));
+    const runClaude = writingClaude(repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(processedKeys(runClaude)).toEqual(["D-01", "C-01", "B-01", "A-01"]);
+
+    // 12 × funktion, dann 1 × fundament am Ende des Alphabets: der erste Lauf nimmt es zuerst
+    const many = memoryRepo(
+      Object.fromEntries([
+        ...range12().map((i) => layered(`F-${String(i).padStart(2, "0")}`, "funktion")),
+        layered("Z-99", "fundament"),
+      ]),
+    );
+    const first = writingClaude(many.repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...many.deps, runClaude: first }));
+    expect(processedKeys(first)[0]).toBe("Z-99");
+    expect(processedKeys(first)).toHaveLength(10);
+  });
+
+  it("AC2: dieselbe Schicht → nach Dateiname wie bisher", async () => {
+    const { repoFs, deps } = memoryRepo(
+      Object.fromEntries([
+        layered("KAR-03", "grundobjekt"),
+        layered("KAR-01", "grundobjekt"),
+        layered("EVT-02", "grundobjekt"),
+      ]),
+    );
+    const runClaude = writingClaude(repoFs);
+    await executeStep(repo, brTask, [], baseDeps({ ...deps, runClaude }));
+    expect(processedKeys(runClaude)).toEqual(["EVT-02", "KAR-01", "KAR-03"]);
+  });
+});
+
+function range12() {
+  return Array.from({ length: 12 }, (_, i) => i + 1);
+}

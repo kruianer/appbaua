@@ -66,12 +66,12 @@ Dateinamen.
 
 # Abnahmekriterien
 
-- [ ] Gegeben `ready/` enthält ein Business Requirement mit
+- [x] Gegeben `ready/` enthält ein Business Requirement mit
       `schicht: funktion` und eines mit `schicht: fundament`, wenn der
       Worker den Task „Business Requirements" ausführt, dann verarbeitet
       er zuerst das mit `fundament` — unabhängig vom Dateinamen.
 
-- [ ] Gegeben zwei Business Requirements derselben Schicht, wenn der
+- [x] Gegeben zwei Business Requirements derselben Schicht, wenn der
       Worker sie verarbeitet, dann in der Reihenfolge ihrer Dateinamen
       wie bisher.
 

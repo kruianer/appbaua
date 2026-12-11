@@ -22,7 +22,9 @@ import {
   businessRequirementDocs,
   businessRequirementFiles,
   businessRequirementPath,
+  byLayer,
   draftHasCriteria,
+  layerNote,
   markedReason,
   openBusinessRequirements,
   originOf,
@@ -68,17 +70,26 @@ type Result =
   /** req-070: eine Datei, deren Verarbeitung scheiterte — liegt jetzt in failed/. */
   | { br: BusinessRequirement; kind: "failed"; reason: string };
 
-/** Die BRs als eigene Dateien, die noch zu tun sind: erst in-progress/, dann ready/. */
+/**
+ * Die BRs als eigene Dateien, die noch zu tun sind: erst in-progress/ (ein
+ * abgebrochener Lauf wird zu Ende gebracht), dann ready/. Innerhalb eines
+ * Postfachs nach Schicht (req-071) — fundament, stammdaten, grundobjekt,
+ * funktion, zuletzt die ohne gültige Schicht —, in einer Schicht nach Dateiname.
+ */
 async function openBusinessRequirementFiles(
   d: ExecuteDeps,
   dir: string,
 ): Promise<{ br: BusinessRequirement; folder: string }[]> {
   const out: { br: BusinessRequirement; folder: string }[] = [];
   for (const folder of [BR_FOLDERS.inProgress, BR_FOLDERS.ready]) {
+    const inFolder: { br: BusinessRequirement; folder: string; schicht?: string | null }[] = [];
     for (const file of businessRequirementFiles(await d.listReady(dir, folder))) {
       const md = await d.readRepoFile(dir, `${folder}/${file}`).catch(() => null);
-      if (md !== null) out.push({ br: parseBusinessRequirementFile(file, md), folder });
+      if (md === null) continue;
+      const br = parseBusinessRequirementFile(file, md);
+      inFolder.push({ br, folder, schicht: br.schicht });
     }
+    out.push(...byLayer(inFolder).map(({ br, folder }) => ({ br, folder })));
   }
   return out;
 }

@@ -70,7 +70,53 @@ export type BusinessRequirement = {
   heading: string;
   /** Der ganze Abschnitt, Überschrift eingeschlossen. */
   text: string;
+  /**
+   * req-071: der Wert von `schicht` im Frontmatter, wie er dort steht — null,
+   * wenn das Feld fehlt. Nur bei eigenen Dateien; ein Abschnitt eines
+   * Sammeldokuments hat keine Schicht.
+   */
+  schicht?: string | null;
 };
+
+// req-071: Jedes Business Requirement nennt seine Schicht. Der Worker nimmt sie
+// in dieser Reihenfolge — was vor allem anderen stehen muss, zuerst.
+
+/** Die Schichten in der Reihenfolge, in der der Worker sie verarbeitet. */
+export const BR_LAYERS = ["fundament", "stammdaten", "grundobjekt", "funktion"] as const;
+export type BrLayer = (typeof BR_LAYERS)[number];
+
+/** Ist das eine der vier Schichten? */
+export function isBrLayer(value: string | null | undefined): value is BrLayer {
+  return !!value && (BR_LAYERS as readonly string[]).includes(value);
+}
+
+/** Rang einer Schicht: 0 für fundament … 3 für funktion, 4 ohne/unbekannt (zuletzt). */
+export function layerRank(schicht: string | null | undefined): number {
+  return isBrLayer(schicht) ? BR_LAYERS.indexOf(schicht) : BR_LAYERS.length;
+}
+
+/**
+ * Business Requirements in Schicht-Reihenfolge; innerhalb einer Schicht (und
+ * unter denen ohne gültige Schicht) bleibt die Reihenfolge, wie sie kam — bei
+ * Dateien eines Postfachs also nach Dateiname.
+ */
+export function byLayer<T extends { schicht?: string | null }>(brs: T[]): T[] {
+  return brs
+    .map((br, i) => ({ br, i }))
+    .sort((a, b) => layerRank(a.br.schicht) - layerRank(b.br.schicht) || a.i - b.i)
+    .map((x) => x.br);
+}
+
+/**
+ * Was an der Schicht einer Datei nicht stimmt — für den Verlauf. null, wenn sie
+ * eine der vier nennt (oder es ein Abschnitt eines Sammeldokuments ist, der nie
+ * eine hat).
+ */
+export function layerNote(br: BusinessRequirement): string | null {
+  if (!br.file || isBrLayer(br.schicht)) return null;
+  if (br.schicht == null) return `${br.file} hat keine Schicht — zuletzt verarbeitet`;
+  return `${br.file} nennt die unbekannte Schicht "${br.schicht}" — wie ohne Schicht behandelt, zuletzt verarbeitet`;
+}
 
 /**
  * Die Dokumente in fester Reihenfolge (AC15): nach Dateiname. Die README des
@@ -124,7 +170,7 @@ export function parseBusinessRequirementFile(file: string, md: string): Business
   const first = headingsOf(text.split("\n"))[0];
   const key = frontmatterValue(md, "id") ?? first?.id ?? file.replace(/\.md$/i, "");
   const heading = frontmatterValue(md, "titel") ?? first?.text ?? key;
-  return { doc: file, file, key, heading, text };
+  return { doc: file, file, key, heading, text, schicht: frontmatterValue(md, "schicht") };
 }
 
 /** Wo ein BR nach seiner Verarbeitung liegt — der Pfad, den der Entwurf nennt. */
