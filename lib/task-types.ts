@@ -59,32 +59,14 @@ export type TaskType = {
  */
 export const SELF_ASSIGN_TASK_ID = "selbstauftrag";
 export const IDEA_RELEASE_TASK_ID = "idee-freigabe";
-export const BUSINESS_REQUIREMENTS_TASK_ID = "business-requirements";
-/**
- * req-072: prüft `baut_auf` der Business Requirements in ready/ und legt die,
- * deren Grundlagen mindestens geplant sind, nach planning/. Steht direkt nach
- * "Business Requirements", weil er aus demselben Postfach liest.
- */
-export const DEPENDENCIES_TASK_ID = "abhaengigkeiten";
-/**
- * req-073: nimmt die Business Requirements aus planning/ und übergibt sie in
- * Baureihenfolge als Functional Requirements nach delivery/requirements/ready/.
- * Steht direkt nach "Abhängigkeiten", das planning/ füllt.
- */
-export const PLANNER_TASK_ID = "planer";
 
 /**
- * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen. "Abhängigkeiten"
- * (req-072) nimmt Business Requirements aus ready/ — dort, wo "Business
- * Requirements" seine Entwürfe herholt. Eingeschaltet, ohne dass der Betreiber
- * es wollte, versiegte der alte Weg still, solange es noch keinen Planer gibt,
- * der planning/ abarbeitet (req-073). Sicher vor schnell: er schaltet ihn ein.
+ * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen: ein neuer Typ,
+ * der ohne Zutun des Betreibers nichts tun soll, bis er ihn einschaltet.
+ * Derzeit keiner — "Abhängigkeiten" und "Planer" (req-072, req-073) standen
+ * hier, bis der Business-Requirements-Weg zurückgebaut wurde.
  */
-//
-// "Planer" (req-073) kommt aus demselben Grund ausgeschaltet an — und weil er
-// ohne Rückfrage an die Umsetzung übergibt: Eingeschaltet wird er erst, wenn
-// der Betreiber das will (die offene Frage zur Qualität der Entwürfe).
-const STARTS_INACTIVE = new Set<string>([DEPENDENCIES_TASK_ID, PLANNER_TASK_ID]);
+const STARTS_INACTIVE = new Set<string>([]);
 
 export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "bug", label: "Bugs" },
@@ -95,9 +77,6 @@ export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "doku", label: "Doku" },
   { id: "ideen", label: "Ideen" },
   { id: IDEA_RELEASE_TASK_ID, label: "Freigegebene Ideen" },
-  { id: BUSINESS_REQUIREMENTS_TASK_ID, label: "Business Requirements" },
-  { id: DEPENDENCIES_TASK_ID, label: "Abhängigkeiten" },
-  { id: PLANNER_TASK_ID, label: "Planer" },
   { id: SELF_ASSIGN_TASK_ID, label: "Selbstauftrag" },
 ];
 
@@ -141,6 +120,21 @@ function insertionIndex(list: TaskType[], defIndex: number): number {
 }
 
 /**
+ * Kennungen zurückgebauter Vorgabe-Typen. Sie wurden einmal per
+ * seedMissingDefaults in bestehende Listen eingetragen und bleiben dort
+ * liegen, wenn sie aus DEFAULT_TASK_TYPES verschwinden — sourceFor fällt für
+ * sie auf "recurring" zurück, sie würden also als gewöhnlicher
+ * wiederkehrender Task laufen. Darum nennt diese Liste sie ausdrücklich,
+ * statt alles zu entfernen, was nicht in den Vorgaben steht: ein Typ, den der
+ * Betreiber selbst angelegt hat, muss bleiben.
+ */
+const RETIRED_TASK_TYPE_IDS = new Set<string>([
+  "business-requirements",
+  "abhaengigkeiten",
+  "planer",
+]);
+
+/**
  * Add predefined types the stored list does not have yet, each at its place in
  * the default order, and leave everything else — order, active, schedules —
  * untouched.
@@ -149,13 +143,18 @@ function insertionIndex(list: TaskType[], defIndex: number): number {
  * later (Security, req-014) would never show up in an installation that was
  * seeded before. Returns the same array instance when nothing was missing, so
  * callers can tell "unchanged" without comparing.
+ *
+ * Entfernt dabei die Typen aus RETIRED_TASK_TYPE_IDS: zurückgebaute Vorgaben,
+ * die sonst als "recurring" weiterlaufen würden.
  */
 export function withMissingDefaults(stored: TaskType[]): TaskType[] {
-  const known = new Set(stored.map((t) => t.id));
+  const live = stored.filter((t) => !RETIRED_TASK_TYPE_IDS.has(t.id));
+  const retiredGone = live.length !== stored.length;
+  const known = new Set(live.map((t) => t.id));
   const missing = DEFAULT_TASK_TYPES.filter((t) => !known.has(t.id));
-  if (missing.length === 0) return stored;
+  if (missing.length === 0) return retiredGone ? live : stored;
 
-  const next = [...stored];
+  const next = [...live];
   for (const def of missing) {
     const defIndex = DEFAULT_TASK_TYPES.findIndex((t) => t.id === def.id);
     next.splice(insertionIndex(next, defIndex), 0, freshTaskType(def));

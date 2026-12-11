@@ -6,8 +6,6 @@ import { SystemMonitor } from "./SystemMonitor";
 import { BackupCodesDisplay } from "./BackupCodesDisplay";
 import { HealthSettings } from "./HealthSettings";
 import { RunTimeout } from "./RunTimeout";
-import { BusinessRequirementsPace } from "./BusinessRequirementsPace";
-import { PlannerLimit } from "./PlannerLimit";
 
 // Einstellungsseite (req-007): der Zustand des Mini-PCs (req-009) und das
 // Löschen des ganzen Verlauf-Logs, dazu ein Platzhalter für das, was folgt.
@@ -163,12 +161,6 @@ export function Settings() {
 
       {/* req-063: wie lange ein Lauf höchstens dauern darf. */}
       <RunTimeout />
-
-      {/* req-065: wie schnell ein Business-Requirements-Dokument durchläuft. */}
-      <BusinessRequirementsPace />
-
-      {/* req-073: wie weit der Planer dem Worker vorauslaufen darf. */}
-      <PlannerLimit />
 
       {/* req-032: Prüfabstände und Schalter der App-Überwachung. */}
       <HealthSettings />

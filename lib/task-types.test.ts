@@ -23,21 +23,18 @@ describe("defaultTaskTypes", () => {
       "Doku",
       "Ideen",
       "Freigegebene Ideen",
-      "Business Requirements",
-      "Abhängigkeiten",
-      "Planer",
       "Selbstauftrag",
     ]);
   });
-  it("all start always-on with an empty schedule, and active — except Abhängigkeiten and Planer", () => {
+  it("all start always-on with an empty schedule, and active", () => {
     for (const t of defaultTaskTypes()) {
-      expect(t.active).toBe(t.id !== "abhaengigkeiten" && t.id !== "planer");
+      expect(t.active).toBe(true);
       expect(t.always).toBe(true);
       expect(Object.values(t.schedule).every((d) => !d.enabled)).toBe(true);
     }
   });
-  it("has exactly twelve predefined types", () => {
-    expect(DEFAULT_TASK_TYPES).toHaveLength(12);
+  it("has exactly nine predefined types", () => {
+    expect(DEFAULT_TASK_TYPES).toHaveLength(9);
   });
 });
 
@@ -63,9 +60,6 @@ describe("withMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
-      "business-requirements",
-      "abhaengigkeiten",
-      "planer",
       "selbstauftrag",
     ]);
   });
@@ -89,9 +83,6 @@ describe("withMissingDefaults", () => {
       "security",
       "doku",
       "idee-freigabe",
-      "business-requirements",
-      "abhaengigkeiten",
-      "planer",
       "selbstauftrag",
     ]);
     expect(next.find((t) => t.id === "doku")!.active).toBe(false);
@@ -110,9 +101,6 @@ describe("withMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
-      "business-requirements",
-      "abhaengigkeiten",
-      "planer",
       "selbstauftrag",
     ]);
   });
@@ -120,6 +108,40 @@ describe("withMissingDefaults", () => {
   it("returns the same list unchanged when nothing is missing", () => {
     const all = defaultTaskTypes();
     expect(withMissingDefaults(all)).toBe(all);
+  });
+
+  // Der Rückbau des Business-Requirements-Wegs nimmt die Typen aus den
+  // Vorgaben — in einer Liste, die schon gespeichert war, liegen sie aber
+  // weiter. sourceFor fällt für sie auf "recurring" zurück, sie würden also
+  // als gewöhnlicher wiederkehrender Task laufen und Code anfassen.
+  it.each([["business-requirements"], ["abhaengigkeiten"], ["planer"]])(
+    "entfernt den zurückgebauten Typ %s aus einer gespeicherten Liste",
+    (id) => {
+      const withRetired = [
+        ...defaultTaskTypes(),
+        { ...defaultTaskTypes()[0], id, label: id, active: true },
+      ];
+      const out = withMissingDefaults(withRetired);
+      expect(out.map((t) => t.id)).not.toContain(id);
+      expect(out).toHaveLength(defaultTaskTypes().length);
+    },
+  );
+
+  it("lässt einen selbst angelegten Typ stehen", () => {
+    const own = { ...defaultTaskTypes()[0], id: "mein-task", label: "Mein Task" };
+    const out = withMissingDefaults([...defaultTaskTypes(), own]);
+    expect(out.map((t) => t.id)).toContain("mein-task");
+  });
+
+  it("entfernt mehrere zurückgebaute Typen auf einmal", () => {
+    const base = defaultTaskTypes();
+    const out = withMissingDefaults([
+      ...base,
+      { ...base[0], id: "business-requirements", label: "Business Requirements" },
+      { ...base[0], id: "abhaengigkeiten", label: "Abhängigkeiten" },
+      { ...base[0], id: "planer", label: "Planer" },
+    ]);
+    expect(out.map((t) => t.id)).toEqual(base.map((t) => t.id));
   });
 });
 

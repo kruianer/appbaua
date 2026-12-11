@@ -5278,13 +5278,6 @@ describe("executeStep — einmal pro Tag (req-065)", () => {
       expect(prepareRepo).not.toHaveBeenCalled();
     },
   );
-
-  it("Business Requirements wird nach drei Läufen heute NICHT als 'schon gelaufen' übersprungen", async () => {
-    const br = defaultTaskTypes().find((t) => t.id === "business-requirements")!;
-    const prepareRepo = vi.fn(async () => PREPARED);
-    await executeStep(repo, br, ranTodayAs(br.label, 3), deps({ prepareRepo }));
-    expect(prepareRepo).toHaveBeenCalled(); // kein Tages-Skip vor dem Klonen
-  });
 });
 
 describe("executeStep — Liegengebliebenes eines abgebrochenen Laufs (bug-047)", () => {

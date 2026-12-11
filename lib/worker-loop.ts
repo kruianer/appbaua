@@ -1,17 +1,8 @@
 import type { Repo } from "./repos";
 import {
-  BUSINESS_REQUIREMENTS_TASK_ID,
-  DEPENDENCIES_TASK_ID,
-  PLANNER_TASK_ID,
   SELF_ASSIGN_TASK_ID,
   type TaskType,
 } from "./task-types";
-import { brRunAllowed, startOfDay } from "./business-requirements-pace";
-import {
-  businessRequirementsMayWait,
-  dependenciesMayWait,
-  plannerMayWait,
-} from "./business-requirements-presence";
 import type { RunLogEntry } from "./run-log";
 import { listRepos } from "./repo-service";
 import { listTaskTypes } from "./task-service";
@@ -174,22 +165,6 @@ export type LoopDeps = {
    * without it a pass only works off what it planned at its start.
    */
   refillTick?: () => Promise<void>;
-  /**
-   * bug-048: Kann in diesem Repo ein Business-Requirements-Dokument liegen?
-   * Gefragt, BEVOR ein Lauf "Business Requirements" beginnt — ohne Dokument
-   * entsteht keiner. Optional: ohne sie beginnt der Lauf wie vor bug-048.
-   */
-  businessRequirementsMayWait?: (repo: Repo) => Promise<boolean>;
-  /**
-   * req-072: Liegt in diesem Repo ein Business Requirement in ready/? Gefragt,
-   * BEVOR ein Lauf "Abhängigkeiten" beginnt — wie bug-048. Optional.
-   */
-  dependenciesMayWait?: (repo: Repo) => Promise<boolean>;
-  /**
-   * req-073: Liegt in diesem Repo ein Business Requirement in planning/?
-   * Gefragt, BEVOR ein Lauf "Planer" beginnt — wie bug-048. Optional.
-   */
-  plannerMayWait?: (repo: Repo) => Promise<boolean>;
 };
 
 const defaultDeps: LoopDeps = {
@@ -215,9 +190,6 @@ const defaultDeps: LoopDeps = {
       // unref: a pending look-ahead must never keep the process alive alone
       setTimeout(r, REFILL_POLL_MS).unref?.();
     }),
-  businessRequirementsMayWait: (repo) => businessRequirementsMayWait(repo.url),
-  dependenciesMayWait: (repo) => dependenciesMayWait(repo.url),
-  plannerMayWait: (repo) => plannerMayWait(repo.url),
 };
 
 /**
@@ -343,63 +315,6 @@ export async function runOnce(
           if (isBudgetExhausted(step.repo.weeklyBudget, usedThisWeek)) {
             continue;
           }
-        }
-
-        // req-060/req-065: the Business Requirements task has a pace of its OWN
-        // — runs per week and per day, set in the Einstellungen for all repos
-        // together (read live, so a change applies from the next step on).
-        // Counted on its own successes in THIS repo, never on the
-        // Bugs+Requirements budget above, and never counted against it. Used
-        // up, the step is skipped silently; this repo's bugs and requirements
-        // carry on unchanged. This is the task's only per-day gate: unlike the
-        // other recurring types it is not limited to once a day
-        // (runsOncePerDay in task-source.ts).
-        if (step.taskType.id === BUSINESS_REQUIREMENTS_TASK_ID) {
-          const usedThisWeek = await log.countSuccessSince(
-            step.repo.name,
-            [step.taskType.label],
-            startOfWeek(deps.now()).toISOString(),
-          );
-          const usedToday = await log.countSuccessSince(
-            step.repo.name,
-            [step.taskType.label],
-            startOfDay(deps.now()).toISOString(),
-          );
-          const pace = { weeklyRuns: live.brWeeklyRuns, dailyRuns: live.brDailyRuns };
-          if (!brRunAllowed(pace, usedThisWeek, usedToday)) {
-            continue;
-          }
-          // bug-048: ohne Dokument im Repo beginnt gar kein Lauf — kein Platz
-          // der gleichzeitigen Läufe, keine Anzeige als laufend, kein Holen
-          // des Repos, keine Zeile im Verlauf. Abgelesen an der Arbeitskopie,
-          // die die Schritte davor gerade aufgefrischt haben.
-          if (
-            deps.businessRequirementsMayWait &&
-            !(await deps.businessRequirementsMayWait(step.repo).catch(() => true))
-          ) {
-            continue;
-          }
-        }
-
-        // req-072: ohne Business Requirement in ready/ beginnt kein Lauf
-        // "Abhängigkeiten" — gleiche Vorabprüfung wie bug-048.
-        if (
-          step.taskType.id === DEPENDENCIES_TASK_ID &&
-          deps.dependenciesMayWait &&
-          !(await deps.dependenciesMayWait(step.repo).catch(() => true))
-        ) {
-          continue;
-        }
-
-        // req-073: ohne Business Requirement in planning/ beginnt kein Lauf
-        // "Planer" — er läuft sonst bei jedem Durchgang, gebremst nur vom
-        // Vorzugslimit, und holte jedes Mal das Repo, um nichts zu finden.
-        if (
-          step.taskType.id === PLANNER_TASK_ID &&
-          deps.plannerMayWait &&
-          !(await deps.plannerMayWait(step.repo).catch(() => true))
-        ) {
-          continue;
         }
 
         const startedAt = deps.now().toISOString();

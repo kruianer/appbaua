@@ -99,17 +99,6 @@ describe("runsOncePerDay", () => {
     expect(runsOncePerDay(sourceFor("selbstauftrag"))).toBe(true);
     // req-058: a queue — every approved idea gets its turn, not one per day.
     expect(runsOncePerDay(sourceFor("idee-freigabe"))).toBe(false);
-    // req-065: Business Requirements has its own pace (runs per week AND per
-    // day, set in the Einstellungen) — the once-a-day rule no longer applies.
-    expect(runsOncePerDay(sourceFor("business-requirements"))).toBe(false);
-  });
-
-  it("maps business-requirements to the operator's documents folder (req-060)", () => {
-    expect(sourceFor("business-requirements")).toEqual({
-      base: "delivery/business-requirements",
-      kind: "business-requirements",
-    });
-    expect(isQueueDriven("business-requirements")).toBe(false);
   });
 });
 

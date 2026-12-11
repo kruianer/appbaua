@@ -12,20 +12,6 @@ import {
   formatRunTimeout,
   normalizeRunTimeout,
 } from "./run-timeout";
-import {
-  checkBrDailyRuns,
-  checkBrWeeklyRuns,
-  DEFAULT_BR_DAILY_RUNS,
-  DEFAULT_BR_WEEKLY_RUNS,
-  normalizeBrDailyRuns,
-  normalizeBrWeeklyRuns,
-} from "./business-requirements-pace";
-import {
-  checkPlannerLimit,
-  DEFAULT_PLANNER_LIMIT,
-  MAX_PLANNER_LIMIT,
-  normalizePlannerLimit,
-} from "./planner-limit";
 
 export {
   DEFAULT_MAX_PARALLEL,
@@ -52,23 +38,17 @@ export type WorkerState = {
    * Repo, und wie viele davon am selben Tag stattfinden dürfen — für alle
    * Repos gemeinsam. Standard 20 pro Woche, 4 pro Tag.
    */
-  brWeeklyRuns: number;
-  brDailyRuns: number;
   /**
    * Vorzugslimit des Planers (req-073): ab so vielen unbearbeiteten
    * Requirements in ready/ eines Repos übergibt er nichts mehr — für alle
    * Repos gemeinsam. Startwert 5.
    */
-  plannerLimit: number;
 };
 
 export const DEFAULT_WORKER_STATE: WorkerState = {
   enabled: true,
   maxParallel: DEFAULT_MAX_PARALLEL,
   runTimeoutMinutes: DEFAULT_RUN_TIMEOUT_MINUTES,
-  brWeeklyRuns: DEFAULT_BR_WEEKLY_RUNS,
-  brDailyRuns: DEFAULT_BR_DAILY_RUNS,
-  plannerLimit: DEFAULT_PLANNER_LIMIT,
 };
 
 export interface WorkerStateStore {
@@ -89,9 +69,6 @@ export function createFileWorkerStore(): WorkerStateStore {
           enabled: parsed.enabled !== false,
           maxParallel: normalizeMaxParallel(parsed.maxParallel),
           runTimeoutMinutes: normalizeRunTimeout(parsed.runTimeoutMinutes),
-          brWeeklyRuns: normalizeBrWeeklyRuns(parsed.brWeeklyRuns),
-          brDailyRuns: normalizeBrDailyRuns(parsed.brDailyRuns),
-          plannerLimit: normalizePlannerLimit(parsed.plannerLimit),
         };
       } catch {
         return { ...DEFAULT_WORKER_STATE }; // default: worker on
@@ -183,65 +160,5 @@ export async function getRunTimeoutMs(): Promise<number> {
   } catch {
     // Ein nicht lesbarer Store darf keinen Lauf verhindern.
     return DEFAULT_RUN_TIMEOUT_MINUTES * 60_000;
-  }
-}
-
-/**
- * Setzt das Tempo der Business Requirements (req-065). Nur die genannten
- * Felder werden angefasst. Ist auch nur einer der Werte unsinnig (leer, keine
- * ganze Zahl, außerhalb der Grenzen), wird NICHTS gespeichert — der bisherige
- * Stand bleibt, und `error` sagt warum samt dem, was weiter gilt.
- */
-export async function setBusinessRequirementsPace(input: {
-  weeklyRuns?: unknown;
-  dailyRuns?: unknown;
-}): Promise<{ state: WorkerState; error?: string }> {
-  const current = await getWorkerStore().get();
-  const next = { ...current };
-  const errors: string[] = [];
-  if ("weeklyRuns" in input) {
-    const check = checkBrWeeklyRuns(input.weeklyRuns);
-    if (check.ok) next.brWeeklyRuns = check.runs;
-    else errors.push(check.error);
-  }
-  if ("dailyRuns" in input) {
-    const check = checkBrDailyRuns(input.dailyRuns);
-    if (check.ok) next.brDailyRuns = check.runs;
-    else errors.push(check.error);
-  }
-  if (errors.length) {
-    return {
-      state: current,
-      error:
-        `${errors.join(" ")} Es bleibt bei ${current.brWeeklyRuns} pro Woche ` +
-        `und ${current.brDailyRuns} pro Tag.`,
-    };
-  }
-  return { state: await getWorkerStore().set(next) };
-}
-
-/**
- * Setzt das Vorzugslimit des Planers (req-073). Ein unsinniger Wert wird
- * abgelehnt: nichts wird gespeichert, `error` sagt warum samt dem Wert, der
- * weiter gilt.
- */
-export async function setPlannerLimit(
-  value: unknown,
-): Promise<{ state: WorkerState; error?: string }> {
-  const current = await getWorkerStore().get();
-  const check = checkPlannerLimit(value);
-  if (!check.ok) {
-    return { state: current, error: `${check.error} Es bleibt bei ${current.plannerLimit}.` };
-  }
-  return { state: await getWorkerStore().set({ ...current, plannerLimit: check.limit }) };
-}
-
-/** Das Vorzugslimit, das ein jetzt beginnender Planer-Lauf mitbekommt (req-073). */
-export async function getPlannerLimit(): Promise<number> {
-  try {
-    return Math.min(MAX_PLANNER_LIMIT, (await getWorkerStore().get()).plannerLimit);
-  } catch {
-    // Ein nicht lesbarer Store darf keinen Lauf verhindern.
-    return DEFAULT_PLANNER_LIMIT;
   }
 }
