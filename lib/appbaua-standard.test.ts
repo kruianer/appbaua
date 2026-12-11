@@ -330,6 +330,9 @@ describe("Rückmeldung am Button (req-012)", () => {
       folders: 3,
       siteFolders: 2,
       siteFoldersCreated: 0,
+      guideFolders: 0,
+      guideFoldersCreated: 0,
+      guideFiles: 0,
       claudeMd: "angelegt" as const,
       brGuide: false,
       branch: "dev",
@@ -347,6 +350,35 @@ describe("Rückmeldung am Button (req-012)", () => {
     expect(
       summaryMessage({ ...base, foldersCreated: 0, siteFolders: 0 }),
     ).not.toContain("site-Ordner");
+  });
+
+  it("nennt guide-Ordner und Handbuch-Vorlagen, und schweigt ohne guide/", () => {
+    const base = {
+      skills: 1,
+      folders: 3,
+      foldersCreated: 0,
+      siteFolders: 2,
+      siteFoldersCreated: 0,
+      guideFolders: 0,
+      guideFoldersCreated: 0,
+      guideFiles: 0,
+      claudeMd: "unverändert" as const,
+      brGuide: false,
+      branch: "main",
+      pushDetail: "auf main gepusht",
+    };
+    // Ohne guide/ in der Quelle: kein Wort darüber.
+    expect(summaryMessage(base)).not.toContain("guide");
+    expect(summaryMessage(base)).not.toContain("Handbuch");
+    // Mit guide/: Ordner und Vorlagen stehen in der Meldung.
+    const msg = summaryMessage({
+      ...base,
+      guideFolders: 2,
+      guideFoldersCreated: 2,
+      guideFiles: 3,
+    });
+    expect(msg).toContain("2 guide-Ordner (2 neu)");
+    expect(msg).toContain("Handbuch-Vorlagen aktuell (3)");
   });
 });
 
