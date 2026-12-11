@@ -1,0 +1,323 @@
+import { describe, it, expect, vi } from "vitest";
+import { executeStep, type ExecuteDeps } from "./execute-step";
+import { defaultTaskTypes, PLANNER_TASK_ID } from "./task-types";
+import type { Repo } from "./repos";
+import type { ClaudeOutcome } from "./claude-runner";
+import { frontmatterValue } from "./business-requirements";
+import {
+  PLANNER_CLAUDE_LIMIT_MS,
+  PLANNER_LABEL,
+  PLANNER_MAX_PER_RUN,
+  PLANNER_WAIT_PREFIX,
+  highestRequirementNumber,
+  requirementFileName,
+} from "./planner-step";
+import { RECURRING_MD, type RunLogEntry } from "./run-log";
+
+// req-073 durch den echten executeStep: git, Claude und das Dateisystem sind
+// gefälscht — als ein Repo im Speicher, das schreibt, verschiebt, committet
+// und pusht.
+
+const repo: Repo = { id: "r1", name: "ischenka", url: "github.com/kruianer/ischenka", active: true, model: "sonnet", monitored: false };
+const plannerTask = { ...defaultTaskTypes().find((t) => t.id === PLANNER_TASK_ID)!, active: true };
+const now = new Date(2026, 11, 11, 15, 0, 0);
+
+const BR = "delivery/business-requirements";
+const PLANNING = `${BR}/planning`;
+const REQ = "delivery/requirements";
+const READY = `${REQ}/ready`;
+
+/** Eine Business-Requirement-Datei; `bautAuf` null lässt das Feld weg. */
+function brFile(id: string, titel: string, bautAuf: string[] | null, schicht = "funktion"): string {
+  const head = ["---", `id: "${id}"`, `titel: "${titel}"`, `schicht: ${schicht}`];
+  if (bautAuf !== null) head.push(`baut_auf: [${bautAuf.map((x) => JSON.stringify(x)).join(", ")}]`);
+  head.push("---", "", `## ${titel}`, "", `Volltext von ${id}.`, "");
+  return head.join("\n");
+}
+
+/** Ein Functional Requirement, wie Claude es schreibt. */
+function frContent(key: string): string {
+  return [
+    "---",
+    "id: req-999",
+    `title: "FR zu ${key}"`,
+    "app: ischenka",
+    "---",
+    "",
+    "# Goal (Why)",
+    "",
+    "# Acceptance Criteria",
+    "",
+    `- [ ] Gegeben ${key}, wenn etwas, dann etwas.`,
+    "",
+    "# Annahmen",
+    "",
+    "- Annahme: keine weiteren.",
+    "",
+  ].join("\n");
+}
+
+function memoryRepo(initial: Record<string, string>) {
+  let tree = new Map(Object.entries(initial));
+  let committed = new Map(tree);
+  let pushed = new Map(tree);
+  let commits = 0;
+  let unpushed = 0;
+  const repoFs = {
+    get tree() {
+      return tree;
+    },
+    get pushed() {
+      return pushed;
+    },
+    get commits() {
+      return commits;
+    },
+    files(prefix: string) {
+      return [...tree.keys()].filter((k) => k.startsWith(`${prefix}/`)).sort();
+    },
+    names(prefix: string) {
+      return repoFs.files(prefix).map((k) => k.slice(prefix.length + 1));
+    },
+  };
+  const deps: Partial<ExecuteDeps> = {
+    listReady: vi.fn(async (_dir: string, rel: string) => {
+      const names = new Set<string>();
+      for (const key of tree.keys()) {
+        if (key.startsWith(`${rel}/`)) names.add(key.slice(rel.length + 1).split("/")[0]);
+      }
+      return [...names];
+    }),
+    readRepoFile: vi.fn(async (_dir: string, rel: string) => tree.get(rel) ?? null),
+    moveMd: vi.fn(async (_dir: string, from: string, to: string) => {
+      const content = tree.get(from);
+      if (content === undefined) throw new Error(`ENOENT ${from}`);
+      tree.delete(from);
+      tree.set(to, content);
+    }),
+    writeRepoFile: vi.fn(async (_dir: string, rel: string, content: string) => {
+      tree.set(rel, content);
+    }),
+    discardChanges: vi.fn(async () => {
+      tree = new Map(committed);
+    }),
+    commitLocal: vi.fn(async () => {
+      committed = new Map(tree);
+      commits += 1;
+      unpushed += 1;
+      return { committed: true, detail: "committet" };
+    }),
+    pushStages: vi.fn(async () => {
+      const n = unpushed;
+      unpushed = 0;
+      pushed = new Map(committed);
+      return { pushed: n, detail: n ? `${n} Etappe(n) gesichert` : "" };
+    }),
+  };
+  return { repoFs, deps };
+}
+
+/**
+ * Ein Claude, das die vorgegebene Datei schreibt — und nebenbei etwas, das
+ * nicht mitgehen darf. `fail` nennt Kennungen, bei denen es nichts schreibt.
+ */
+function writingClaude(tree: () => Map<string, string>, fail: Record<string, string> = {}) {
+  return vi.fn(async (_dir: string, prompt: string): Promise<ClaudeOutcome> => {
+    const key = prompt.match(/Business Requirement "([^"]+)"/)![1];
+    const target = prompt.match(/GENAU diese Datei: (\S+)/)![1];
+    tree().set("app/MUELL.ts", "von Claude angelegt");
+    if (key in fail) return { ok: true, summary: fail[key], report: fail[key] };
+    tree().set(target, frContent(key));
+    return { ok: true, summary: "geschrieben", report: "geschrieben" };
+  });
+}
+
+function baseDeps(over: Partial<ExecuteDeps>): Partial<ExecuteDeps> {
+  return {
+    token: "tok",
+    now: () => now,
+    prepareRepo: vi.fn(async () => ({ dir: "/work/ischenka", branch: "dev" })),
+    getRunTimeoutMs: vi.fn(async () => 4 * 60 * 60 * 1000),
+    getPlannerLimit: vi.fn(async () => 5),
+    setCurrentMd: vi.fn(async () => {}),
+    setCurrentOutput: vi.fn(async () => {}),
+    setCurrentModel: vi.fn(async () => {}),
+    ...over,
+  };
+}
+
+async function run(
+  files: Record<string, string>,
+  opts: { limit?: number; fail?: Record<string, string>; log?: RunLogEntry[]; over?: Partial<ExecuteDeps> } = {},
+) {
+  const mem = memoryRepo(files);
+  const runClaude = writingClaude(() => mem.repoFs.tree, opts.fail);
+  const decision = await executeStep(
+    repo,
+    plannerTask,
+    opts.log ?? [],
+    baseDeps({ ...mem.deps, runClaude, getPlannerLimit: vi.fn(async () => opts.limit ?? 5), ...opts.over }),
+  );
+  return { ...mem, decision, runClaude };
+}
+
+function message(d: Awaited<ReturnType<typeof executeStep>>): string {
+  if (d.kind !== "success") throw new Error(`${d.kind}: ${"message" in d ? d.message : ""}`);
+  return d.message;
+}
+
+/** Aus welchem Business Requirement stammt das Functional Requirement? */
+function originIn(repoFs: { tree: Map<string, string> }, rel: string): string | null {
+  return frontmatterValue(repoFs.tree.get(rel) ?? "", "business_requirement");
+}
+
+describe("Planer: Übergabe in Baureihenfolge (req-073)", () => {
+  it("AC1: exportieren baut auf anlegen → anlegen bekommt die niedrigere Nummer in ready/", async () => {
+    // Dateinamen absichtlich so, dass "exportieren" alphabetisch vorn läge.
+    const { repoFs, decision } = await run({
+      [`${PLANNING}/DRK-01-a-exportieren.md`]: brFile("DRK-02", "Drink exportieren", ["DRK-01"]),
+      [`${PLANNING}/DRK-02-z-anlegen.md`]: brFile("DRK-01", "Drink anlegen", []),
+      [`${REQ}/done/req-072-vorher.md`]: "---\nid: req-072\n---\n",
+    });
+    expect(repoFs.names(READY)).toEqual(["req-073-drink-anlegen.md", "req-074-drink-exportieren.md"]);
+    expect(originIn(repoFs, `${READY}/req-073-drink-anlegen.md`)).toBe("DRK-01");
+    expect(originIn(repoFs, `${READY}/req-074-drink-exportieren.md`)).toBe("DRK-02");
+    // Der Worker vergibt die Nummer, nicht Claude.
+    expect(frontmatterValue(repoFs.tree.get(`${READY}/req-073-drink-anlegen.md`)!, "id")).toBe("req-073");
+    // Die Business Requirements liegen danach in done/, auf dem Server.
+    expect(repoFs.names(`${BR}/done`)).toEqual(["DRK-01-a-exportieren.md", "DRK-02-z-anlegen.md"]);
+    expect(repoFs.files(PLANNING)).toEqual([]);
+    expect([...repoFs.pushed.keys()]).toContain(`${READY}/req-074-drink-exportieren.md`);
+    expect(decision.kind).toBe("success");
+  });
+
+  it("AC1: das Functional Requirement trägt Herkunft, Abnahmekriterien und Annahmen wie ein Entwurf (req-060)", async () => {
+    const { repoFs } = await run({ [`${PLANNING}/DRK-01.md`]: brFile("DRK-01", "Drink anlegen", []) });
+    const fr = repoFs.tree.get(`${READY}/req-001-drink-anlegen.md`)!;
+    expect(frontmatterValue(fr, "business_requirements_dokument")).toBe("DRK-01.md");
+    expect(fr).toContain("- [ ] Gegeben DRK-01");
+    expect(fr).toContain("Annahme:");
+    expect(fr).toContain(`${BR}/done/DRK-01.md`);
+  });
+
+  it("AC1: der Prompt öffnet nur den Kandidaten und nennt die Grundlage samt ihrem Functional Requirement", async () => {
+    const { runClaude } = await run({
+      [`${PLANNING}/DRK-01.md`]: brFile("DRK-01", "Drink anlegen", []),
+      [`${PLANNING}/DRK-02.md`]: brFile("DRK-02", "Drink exportieren", ["DRK-01"]),
+    });
+    const second = runClaude.mock.calls[1][1] as string;
+    expect(second).toContain(`${PLANNING}/DRK-02.md`);
+    expect(second).not.toContain(`${PLANNING}/DRK-01.md`);
+    expect(second).toContain(`DRK-01 (${READY}/req-001-drink-anlegen.md)`);
+  });
+
+  it("was Claude sonst anfasst, geht nicht mit — der Planer ändert keinen Code", async () => {
+    const { repoFs } = await run({ [`${PLANNING}/DRK-01.md`]: brFile("DRK-01", "Drink anlegen", []) });
+    expect(repoFs.tree.has("app/MUELL.ts")).toBe(false);
+  });
+
+  it("eine Kette über mehrere Stufen kommt in Reihenfolge — Schicht vor Dateiname, Grundlage vor beidem", async () => {
+    const { repoFs } = await run({
+      [`${PLANNING}/A.md`]: brFile("A", "Alpha", ["C"], "fundament"),
+      [`${PLANNING}/B.md`]: brFile("B", "Beta", [], "funktion"),
+      [`${PLANNING}/C.md`]: brFile("C", "Gamma", [], "grundobjekt"),
+    });
+    expect(repoFs.names(READY)).toEqual(["req-001-gamma.md", "req-002-alpha.md", "req-003-beta.md"]);
+  });
+
+  it("AC5: A baut auf B, B auf A → keines übergeben, der Kreis steht im Verlauf, die übrigen gehen weiter", async () => {
+    const { repoFs, decision } = await run({
+      [`${PLANNING}/A.md`]: brFile("A", "Alpha", ["B"]),
+      [`${PLANNING}/B.md`]: brFile("B", "Beta", ["A"]),
+      [`${PLANNING}/C.md`]: brFile("C", "Gamma", ["A"]),
+      [`${PLANNING}/D.md`]: brFile("D", "Delta", []),
+    });
+    expect(repoFs.names(PLANNING)).toEqual(["A.md", "B.md", "C.md"]);
+    expect(repoFs.names(READY)).toEqual(["req-001-delta.md"]);
+    const msg = message(decision);
+    expect(msg).toContain("Kreis: A → B → A — keines davon übergeben");
+    expect(msg).toContain("bleibt in planning/: C: wartet auf A, das nicht übergeben werden kann");
+  });
+
+  it("AC5: auch ein Kreis auf sich selbst bricht den Lauf nicht ab", async () => {
+    const { repoFs, decision } = await run({
+      [`${PLANNING}/A.md`]: brFile("A", "Alpha", ["A"]),
+      [`${PLANNING}/D.md`]: brFile("D", "Delta", []),
+    });
+    expect(repoFs.names(READY)).toEqual(["req-001-delta.md"]);
+    expect(message(decision)).toContain("Kreis: A → A");
+  });
+
+  it("AC6: baut_auf zeigt auf etwas in ready/ oder draft/ → nicht übergeben, der Verlauf sagt warum", async () => {
+    const { repoFs, decision, runClaude } = await run({
+      [`${BR}/ready/X.md`]: brFile("X", "Ex", []),
+      [`${BR}/draft/Y.md`]: brFile("Y", "Ypsilon", []),
+      [`${PLANNING}/A.md`]: brFile("A", "Alpha", ["X"]),
+      [`${PLANNING}/B.md`]: brFile("B", "Beta", ["Y"]),
+    });
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(repoFs.names(PLANNING)).toEqual(["A.md", "B.md"]);
+    expect(repoFs.files(READY)).toEqual([]);
+    const msg = message(decision);
+    expect(msg).toContain("bleibt in planning/: A: Grundlage X liegt noch in ready/ — noch nicht einmal geplant");
+    expect(msg).toContain("bleibt in planning/: B: Grundlage Y liegt noch in draft/ — noch nicht einmal geplant");
+  });
+
+  it("AC6: eine Grundlage in done/ gilt als übergeben", async () => {
+    const { repoFs, decision } = await run({
+      [`${BR}/done/X.md`]: brFile("X", "Ex", []),
+      [`${PLANNING}/A.md`]: brFile("A", "Alpha", ["X"]),
+    });
+    expect(repoFs.names(READY)).toEqual(["req-001-alpha.md"]);
+    expect(message(decision)).toContain("baut auf X (schon übergeben)");
+  });
+
+  it("AC9: der Verlauf nennt, was übergeben wurde, in welcher Reihenfolge und warum", async () => {
+    const { decision } = await run(
+      {
+        [`${PLANNING}/DRK-02.md`]: brFile("DRK-02", "Drink exportieren", ["DRK-01"]),
+        [`${PLANNING}/DRK-01.md`]: brFile("DRK-01", "Drink anlegen", [], "grundobjekt"),
+        [`${READY}/req-010-schon-da.md`]: frContent("ALT"),
+      },
+      { limit: 5 },
+    );
+    const msg = message(decision);
+    expect(msg).toContain("2 Business Requirements übergeben (Vorzugslimit 5, 1 unbearbeitet in ready/ → 4 frei)");
+    expect(msg).toContain(
+      "1. DRK-01 → req-011-drink-anlegen.md (hängt von nichts ab, Schicht grundobjekt); " +
+        "2. DRK-02 → req-012-drink-exportieren.md (baut auf DRK-01 (davor), Schicht funktion)",
+    );
+    expect(msg).toContain("warum diese: die ersten in Baureihenfolge");
+    expect(msg).toContain("noch in planning/: 0");
+  });
+
+  it("AC10: ohne baut_auf-Feld → hängt von nichts ab, die Datei steht im Verlauf", async () => {
+    const { repoFs, decision } = await run({
+      [`${PLANNING}/ALT-01-bestand.md`]: brFile("ALT-01", "Alter Bestand", null),
+    });
+    expect(repoFs.names(READY)).toEqual(["req-001-alter-bestand.md"]);
+    const msg = message(decision);
+    expect(msg).toContain('ALT-01-bestand.md hat kein baut_auf — behandelt als "hängt von nichts ab"');
+    expect(msg).toContain("ALT-01 → req-001-alter-bestand.md (kein baut_auf — hängt von nichts ab");
+  });
+
+  it("nichts in planning/ → kein Lauf, keine Zeile im Verlauf", async () => {
+    const { decision, runClaude } = await run({ [`${BR}/ready/A.md`]: brFile("A", "Alpha", []) });
+    expect(decision.kind).toBe("skip");
+    expect(runClaude).not.toHaveBeenCalled();
+  });
+});
+
+describe("Planer: Hilfen (req-073)", () => {
+  it("die nächste Nummer kommt aus allen Ordnern, dreistellig", () => {
+    expect(highestRequirementNumber(["req-009-a.md", "req-120-b.md", "README.md", "bug-500.md"])).toBe(120);
+    expect(requirementFileName(7, "DRK-01 Drink anlegen")).toBe("req-007-drink-anlegen.md");
+    expect(requirementFileName(74, "Größe ändern")).toBe("req-074-grosse-andern.md");
+  });
+
+  it("der Planer läuft nicht nur einmal am Tag — ihn bremst das Vorzugslimit", async () => {
+    const { runsOncePerDay, sourceFor } = await import("./task-source");
+    expect(runsOncePerDay(sourceFor(PLANNER_TASK_ID))).toBe(false);
+    expect(plannerTask.label).toBe(PLANNER_LABEL);
+  });
+});

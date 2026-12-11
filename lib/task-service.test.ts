@@ -29,6 +29,7 @@ describe("req-002 acceptance criteria", () => {
       "Freigegebene Ideen",
       "Business Requirements",
       "Abhängigkeiten",
+      "Planer",
       "Selbstauftrag",
     ]);
   });

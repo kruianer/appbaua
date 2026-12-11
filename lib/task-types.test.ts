@@ -25,18 +25,19 @@ describe("defaultTaskTypes", () => {
       "Freigegebene Ideen",
       "Business Requirements",
       "Abhängigkeiten",
+      "Planer",
       "Selbstauftrag",
     ]);
   });
-  it("all start always-on with an empty schedule, and active — except Abhängigkeiten", () => {
+  it("all start always-on with an empty schedule, and active — except Abhängigkeiten and Planer", () => {
     for (const t of defaultTaskTypes()) {
-      expect(t.active).toBe(t.id !== "abhaengigkeiten");
+      expect(t.active).toBe(t.id !== "abhaengigkeiten" && t.id !== "planer");
       expect(t.always).toBe(true);
       expect(Object.values(t.schedule).every((d) => !d.enabled)).toBe(true);
     }
   });
-  it("has exactly eleven predefined types", () => {
-    expect(DEFAULT_TASK_TYPES).toHaveLength(11);
+  it("has exactly twelve predefined types", () => {
+    expect(DEFAULT_TASK_TYPES).toHaveLength(12);
   });
 });
 
@@ -64,6 +65,7 @@ describe("withMissingDefaults", () => {
       "idee-freigabe",
       "business-requirements",
       "abhaengigkeiten",
+      "planer",
       "selbstauftrag",
     ]);
   });
@@ -89,6 +91,7 @@ describe("withMissingDefaults", () => {
       "idee-freigabe",
       "business-requirements",
       "abhaengigkeiten",
+      "planer",
       "selbstauftrag",
     ]);
     expect(next.find((t) => t.id === "doku")!.active).toBe(false);
@@ -109,6 +112,7 @@ describe("withMissingDefaults", () => {
       "idee-freigabe",
       "business-requirements",
       "abhaengigkeiten",
+      "planer",
       "selbstauftrag",
     ]);
   });
