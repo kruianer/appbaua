@@ -120,6 +120,21 @@ function insertionIndex(list: TaskType[], defIndex: number): number {
 }
 
 /**
+ * Kennungen zurückgebauter Vorgabe-Typen. Sie wurden einmal per
+ * seedMissingDefaults in bestehende Listen eingetragen und bleiben dort
+ * liegen, wenn sie aus DEFAULT_TASK_TYPES verschwinden — sourceFor fällt für
+ * sie auf "recurring" zurück, sie würden also als gewöhnlicher
+ * wiederkehrender Task laufen. Darum nennt diese Liste sie ausdrücklich,
+ * statt alles zu entfernen, was nicht in den Vorgaben steht: ein Typ, den der
+ * Betreiber selbst angelegt hat, muss bleiben.
+ */
+const RETIRED_TASK_TYPE_IDS = new Set<string>([
+  "business-requirements",
+  "abhaengigkeiten",
+  "planer",
+]);
+
+/**
  * Add predefined types the stored list does not have yet, each at its place in
  * the default order, and leave everything else — order, active, schedules —
  * untouched.
@@ -128,13 +143,18 @@ function insertionIndex(list: TaskType[], defIndex: number): number {
  * later (Security, req-014) would never show up in an installation that was
  * seeded before. Returns the same array instance when nothing was missing, so
  * callers can tell "unchanged" without comparing.
+ *
+ * Entfernt dabei die Typen aus RETIRED_TASK_TYPE_IDS: zurückgebaute Vorgaben,
+ * die sonst als "recurring" weiterlaufen würden.
  */
 export function withMissingDefaults(stored: TaskType[]): TaskType[] {
-  const known = new Set(stored.map((t) => t.id));
+  const live = stored.filter((t) => !RETIRED_TASK_TYPE_IDS.has(t.id));
+  const retiredGone = live.length !== stored.length;
+  const known = new Set(live.map((t) => t.id));
   const missing = DEFAULT_TASK_TYPES.filter((t) => !known.has(t.id));
-  if (missing.length === 0) return stored;
+  if (missing.length === 0) return retiredGone ? live : stored;
 
-  const next = [...stored];
+  const next = [...live];
   for (const def of missing) {
     const defIndex = DEFAULT_TASK_TYPES.findIndex((t) => t.id === def.id);
     next.splice(insertionIndex(next, defIndex), 0, freshTaskType(def));

@@ -109,6 +109,40 @@ describe("withMissingDefaults", () => {
     const all = defaultTaskTypes();
     expect(withMissingDefaults(all)).toBe(all);
   });
+
+  // Der Rückbau des Business-Requirements-Wegs nimmt die Typen aus den
+  // Vorgaben — in einer Liste, die schon gespeichert war, liegen sie aber
+  // weiter. sourceFor fällt für sie auf "recurring" zurück, sie würden also
+  // als gewöhnlicher wiederkehrender Task laufen und Code anfassen.
+  it.each([["business-requirements"], ["abhaengigkeiten"], ["planer"]])(
+    "entfernt den zurückgebauten Typ %s aus einer gespeicherten Liste",
+    (id) => {
+      const withRetired = [
+        ...defaultTaskTypes(),
+        { ...defaultTaskTypes()[0], id, label: id, active: true },
+      ];
+      const out = withMissingDefaults(withRetired);
+      expect(out.map((t) => t.id)).not.toContain(id);
+      expect(out).toHaveLength(defaultTaskTypes().length);
+    },
+  );
+
+  it("lässt einen selbst angelegten Typ stehen", () => {
+    const own = { ...defaultTaskTypes()[0], id: "mein-task", label: "Mein Task" };
+    const out = withMissingDefaults([...defaultTaskTypes(), own]);
+    expect(out.map((t) => t.id)).toContain("mein-task");
+  });
+
+  it("entfernt mehrere zurückgebaute Typen auf einmal", () => {
+    const base = defaultTaskTypes();
+    const out = withMissingDefaults([
+      ...base,
+      { ...base[0], id: "business-requirements", label: "Business Requirements" },
+      { ...base[0], id: "abhaengigkeiten", label: "Abhängigkeiten" },
+      { ...base[0], id: "planer", label: "Planer" },
+    ]);
+    expect(out.map((t) => t.id)).toEqual(base.map((t) => t.id));
+  });
 });
 
 describe("isValidTime", () => {
