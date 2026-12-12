@@ -3,6 +3,7 @@ import { buildDashboard, derivePhase, startOfTodayIso } from "./dashboard";
 import { EMPTY_STATUS, type WorkerStatus } from "./worker-status";
 import {
   DEFAULT_TASK_TYPES,
+  STARTS_INACTIVE,
   defaultTaskTypes,
   emptySchedule,
 } from "./task-types";
@@ -72,9 +73,8 @@ describe("buildDashboard tiles", () => {
   // every time a recurring type joins the list (Security req-014, Doku req-016).
   it("counts due task types (all always-on -> every predefined type that starts active)", () => {
     const d = buildDashboard({ ...base, enabled: true });
-    // Seit dem Rückbau des Business-Requirements-Wegs kommt kein Typ mehr
-    // ausgeschaltet an (STARTS_INACTIVE ist leer).
-    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length);
+    // "Handbuch" (req-077) kommt ausgeschaltet an (STARTS_INACTIVE).
+    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length - STARTS_INACTIVE.size);
   });
 
   it("leaves out types that are inactive or outside their window", () => {

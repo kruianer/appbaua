@@ -100,7 +100,7 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       ein weiterer Handbuch-Lauf desselben Repos am selben Tag die
       zweite Seite.
 
-- [ ] Gegeben der Task-Typ "Handbuch" erscheint zum ersten Mal in der
+- [x] Gegeben der Task-Typ "Handbuch" erscheint zum ersten Mal in der
       Liste, wenn ich die Tasks-Seite öffne, dann ist er ausgeschaltet.
 
 - [ ] Gegeben ein Repo hat keinen Ordner `guide/`, wenn der

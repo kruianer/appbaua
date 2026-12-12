@@ -583,6 +583,8 @@ async function runStep(
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
+  // req-077: der Handbuch-Lauf ist noch nicht gebaut — bis dahin tut er nichts.
+  if (src.kind === "guide") return { kind: "skip" };
 
   // The work item, claimed further below. Declared up here so every decision
   // can report it (req-015) — including the ones taken before a claim happens.

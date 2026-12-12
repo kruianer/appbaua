@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_TASK_TYPES,
+  GUIDE_TASK_ID,
+  STARTS_INACTIVE,
   defaultTaskTypes,
   isOvernightWindow,
   isValidTime,
@@ -23,18 +25,31 @@ describe("defaultTaskTypes", () => {
       "Doku",
       "Ideen",
       "Freigegebene Ideen",
+      "Handbuch",
       "Selbstauftrag",
     ]);
   });
-  it("all start always-on with an empty schedule, and active", () => {
+  it("all start always-on with an empty schedule, and active — except the ones in STARTS_INACTIVE", () => {
     for (const t of defaultTaskTypes()) {
-      expect(t.active).toBe(true);
+      expect(t.active).toBe(!STARTS_INACTIVE.has(t.id));
       expect(t.always).toBe(true);
       expect(Object.values(t.schedule).every((d) => !d.enabled)).toBe(true);
     }
   });
-  it("has exactly nine predefined types", () => {
-    expect(DEFAULT_TASK_TYPES).toHaveLength(9);
+  // req-077 AC14: "Handbuch" schreibt Requirements direkt nach ready/ — er
+  // kommt ausgeschaltet an, in einer frischen wie in einer bestehenden Liste.
+  it("Handbuch erscheint ausgeschaltet — frisch und als Nachtrag in einer bestehenden Liste", () => {
+    expect(defaultTaskTypes().find((t) => t.id === GUIDE_TASK_ID)!.active).toBe(false);
+    const stored = defaultTaskTypes().filter((t) => t.id !== GUIDE_TASK_ID);
+    const next = withMissingDefaults(stored);
+    const guide = next.find((t) => t.id === GUIDE_TASK_ID)!;
+    expect(guide.label).toBe("Handbuch");
+    expect(guide.active).toBe(false);
+    // die anderen bleiben, wie sie waren
+    expect(next.filter((t) => t.id !== GUIDE_TASK_ID).every((t) => t.active)).toBe(true);
+  });
+  it("has exactly ten predefined types", () => {
+    expect(DEFAULT_TASK_TYPES).toHaveLength(10);
   });
 });
 
@@ -60,6 +75,7 @@ describe("withMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
   });
@@ -83,6 +99,7 @@ describe("withMissingDefaults", () => {
       "security",
       "doku",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
     expect(next.find((t) => t.id === "doku")!.active).toBe(false);
@@ -101,6 +118,7 @@ describe("withMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
   });

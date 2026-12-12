@@ -36,7 +36,12 @@ import type { RunLogEntry } from "./run-log";
 // for approval like a hand-written one; the idea itself goes on to done/. It
 // never touches app code. See idea-release.ts for what the step decides.
 
-
+// req-077 adds the ninth shape, "guide": it reads the operator's handbook under
+// guide/ and turns ONE page on `status: ready` that differs from the state it
+// was last built from into Requirements in delivery/requirements/ready/. No
+// queue folder of its own — which page waits is decided by comparing it with
+// what the worker remembers outside the repo (guide-store.ts). It runs again
+// on every pass while pages wait, so it is not a once-a-day type either.
 
 export type TaskKind =
   | "file"
@@ -46,7 +51,8 @@ export type TaskKind =
   | "doc"
   | "feedback"
   | "self-assign"
-  | "idea-release";
+  | "idea-release"
+  | "guide";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -95,6 +101,9 @@ export const SELF_ASSIGN_DIR = readyDir(REQUIREMENTS_DIR);
  */
 export const DRAFT_REQUIREMENTS_DIR = `${REQUIREMENTS_DIR}/draft`;
 
+/** Where the operator's handbook lives (req-077) — the worker only reads it. */
+export const GUIDE_DIR = "guide";
+
 // Maps the predefined task-type ids (req-002) to their source in a repo.
 export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   bug: { base: "delivery/bugs", kind: "file" },
@@ -114,6 +123,8 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   // The ideas' own folder is the queue base (req-058): approved ones wait in
   // delivery/idea/ready/, and done/ is where implemented ideas already live.
   "idee-freigabe": { base: IDEA_DIR, kind: "idea-release" },
+  // The handbook is read, never written (req-077); base names where it lies.
+  handbuch: { base: GUIDE_DIR, kind: "guide" },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {
@@ -128,6 +139,9 @@ export function sourceFor(taskId: string): TaskTypeSource {
  * way "file" is.
  */
 export function runsOncePerDay(src: TaskTypeSource): boolean {
+  // req-077: the Handbuch task works one page per run and runs again on the
+  // next pass while pages wait — the same day included.
+  if (src.kind === "guide") return false;
   return !isQueueDriven(src.kind);
 }
 

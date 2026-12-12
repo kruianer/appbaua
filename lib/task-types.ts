@@ -59,14 +59,22 @@ export type TaskType = {
  */
 export const SELF_ASSIGN_TASK_ID = "selbstauftrag";
 export const IDEA_RELEASE_TASK_ID = "idee-freigabe";
+/**
+ * "Handbuch" (req-077): macht aus einer freigegebenen Handbuchseite unter
+ * guide/ Requirements in ready/. Er steht bei den beiden anderen Quellen für
+ * Requirements (Freigegebene Ideen, Selbstauftrag).
+ */
+export const GUIDE_TASK_ID = "handbuch";
 
 /**
  * Typen, die beim ersten Erscheinen AUSGESCHALTET ankommen: ein neuer Typ,
  * der ohne Zutun des Betreibers nichts tun soll, bis er ihn einschaltet.
- * Derzeit keiner — "Abhängigkeiten" und "Planer" (req-072, req-073) standen
- * hier, bis der Business-Requirements-Weg zurückgebaut wurde.
+ * "Handbuch" (req-077) schreibt Requirements direkt nach ready/ — ohne
+ * Freigabe je Requirement. Das soll erst geschehen, wenn der Betreiber den
+ * Typ bewusst einschaltet. ("Abhängigkeiten" und "Planer", req-072/073,
+ * standen hier, bis der Business-Requirements-Weg zurückgebaut wurde.)
  */
-const STARTS_INACTIVE = new Set<string>([]);
+export const STARTS_INACTIVE = new Set<string>([GUIDE_TASK_ID]);
 
 export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "bug", label: "Bugs" },
@@ -77,6 +85,7 @@ export const DEFAULT_TASK_TYPES: { id: string; label: string }[] = [
   { id: "doku", label: "Doku" },
   { id: "ideen", label: "Ideen" },
   { id: IDEA_RELEASE_TASK_ID, label: "Freigegebene Ideen" },
+  { id: GUIDE_TASK_ID, label: "Handbuch" },
   { id: SELF_ASSIGN_TASK_ID, label: "Selbstauftrag" },
 ];
 

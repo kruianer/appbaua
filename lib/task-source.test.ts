@@ -84,6 +84,15 @@ describe("sourceFor", () => {
   });
 });
 
+describe("Handbuch (req-077)", () => {
+  it("reads the handbook under guide/ and is no queue", () => {
+    expect(sourceFor("handbuch")).toEqual({ base: "guide", kind: "guide" });
+  });
+  it("runs again on the same day while pages wait (AC13)", () => {
+    expect(runsOncePerDay(sourceFor("handbuch"))).toBe(false);
+  });
+});
+
 describe("runsOncePerDay", () => {
   it("is true for recurring, idea, security and doc types, false for queue-driven ones", () => {
     expect(runsOncePerDay(sourceFor("ideen"))).toBe(true);
