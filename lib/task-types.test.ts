@@ -23,18 +23,19 @@ describe("defaultTaskTypes", () => {
       "Doku",
       "Ideen",
       "Freigegebene Ideen",
+      "Handbuch",
       "Selbstauftrag",
     ]);
   });
-  it("all start always-on with an empty schedule, and active", () => {
+  it("all start always-on with an empty schedule, and active — except Handbuch (req-077)", () => {
     for (const t of defaultTaskTypes()) {
-      expect(t.active).toBe(true);
+      expect(t.active).toBe(t.id !== "handbuch");
       expect(t.always).toBe(true);
       expect(Object.values(t.schedule).every((d) => !d.enabled)).toBe(true);
     }
   });
-  it("has exactly nine predefined types", () => {
-    expect(DEFAULT_TASK_TYPES).toHaveLength(9);
+  it("has exactly ten predefined types", () => {
+    expect(DEFAULT_TASK_TYPES).toHaveLength(10);
   });
 });
 
@@ -60,6 +61,7 @@ describe("withMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
   });
@@ -83,6 +85,7 @@ describe("withMissingDefaults", () => {
       "security",
       "doku",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
     expect(next.find((t) => t.id === "doku")!.active).toBe(false);
@@ -101,8 +104,24 @@ describe("withMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
+  });
+
+  // req-077 AC17: "Handbuch" legt Requirements direkt nach ready/ — wenn er
+  // zum ersten Mal in der Liste erscheint, ist er ausgeschaltet.
+  it("bringt den Typ Handbuch ausgeschaltet in eine bestehende Liste", () => {
+    const before = defaultTaskTypes().filter((t) => t.id !== "handbuch");
+    const handbuch = withMissingDefaults(before).find((t) => t.id === "handbuch")!;
+    expect(handbuch.label).toBe("Handbuch");
+    expect(handbuch.active).toBe(false);
+  });
+
+  it("legt Handbuch auch in einer frischen Liste ausgeschaltet an — und nur ihn", () => {
+    const fresh = defaultTaskTypes();
+    expect(fresh.find((t) => t.id === "handbuch")!.active).toBe(false);
+    expect(fresh.filter((t) => !t.active).map((t) => t.id)).toEqual(["handbuch"]);
   });
 
   it("returns the same list unchanged when nothing is missing", () => {

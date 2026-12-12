@@ -1,0 +1,352 @@
+import { frontmatterValue } from "./frontmatter";
+
+// req-077: aus einer freigegebenen Handbuchseite werden Requirements.
+//
+// Der Betreiber beschreibt unter guide/<kapitel>/page.md, was die App können
+// soll, und gibt eine Seite frei, indem er ihren `status` auf `ready` setzt.
+// Der Task "Handbuch" nimmt je Lauf EINE solche Seite, die vom Stand abweicht,
+// aus dem er sie zuletzt gebaut hat, und macht daraus Requirements direkt in
+// delivery/requirements/ready/.
+//
+// Der Ordner guide/ gehört dem Betreiber; der Worker schreibt nie hinein. Aus
+// welchem Commit er eine Seite gebaut hat, merkt er sich darum in einer
+// eigenen Datei unter delivery/ (GUIDE_BUILT_FILE) — die Empfehlung aus
+// publish-guide ("Worker-Notiz in delivery/"). Sie liegt im Repo selbst: so
+// mischt sich zwischen Repos nichts, und die Ansicht der vier Zustände kann
+// sie später lesen.
+//
+// Dieses Modul ist rein — kein Dateisystem, kein git, kein Claude.
+
+/** Wo das Handbuch eines Repos liegt. */
+export const GUIDE_DIR = "guide";
+
+/** Das Feld im Frontmatter eines Requirements, das seine Handbuchseite nennt. */
+export const GUIDE_FIELD = "guide";
+
+/**
+ * Die Notiz des Workers: je Kapitel der Commit, aus dem er es zuletzt gebaut
+ * hat. Seine Datei, nicht die des Betreibers.
+ */
+export const GUIDE_BUILT_FILE = "delivery/guide-built.json";
+
+/** Die Seite eines Kapitels. */
+export function pagePath(chapter: string): string {
+  return `${GUIDE_DIR}/${chapter}/page.md`;
+}
+
+/** Der Ordner eines Kapitels — sein Stand umfasst Seite und Attrappen. */
+export function chapterDir(chapter: string): string {
+  return `${GUIDE_DIR}/${chapter}`;
+}
+
+/** Wo die Attrappen eines Kapitels liegen. */
+export function screensDir(chapter: string): string {
+  return `${GUIDE_DIR}/${chapter}/screens`;
+}
+
+/**
+ * Ist dieser Eintrag unter guide/ ein Kapitel? `_vorlage/` und `_site/`
+ * beginnen mit `_` und sind keine (guide/README.md, publish-guide); Dateien
+ * wie map.md und README.md fallen weg, weil sie keine page.md haben.
+ */
+export function isChapterName(name: string): boolean {
+  return /^[^._]/.test(name) && !name.includes("/") && !/\.md$/i.test(name);
+}
+
+/** `draft` | `ready` — oder null, wenn die Seite keinen gültigen Status trägt. */
+export type PageStatus = "draft" | "ready";
+
+/**
+ * Der Status einer Seite. Alles außer `ready` heißt: Finger weg. Ein
+ * unbekannter Wert wird nicht als Freigabe gedeutet.
+ */
+export function pageStatus(md: string): PageStatus | null {
+  const raw = frontmatterValue(md, "status")?.trim().toLowerCase();
+  return raw === "ready" || raw === "draft" ? raw : null;
+}
+
+/** Was sich der Worker je Kapitel merkt. */
+export type BuiltEntry = {
+  /** Der Commit, aus dem er die Seite zuletzt gebaut hat. */
+  built?: string;
+  /**
+   * Ein Stand, aus dem er bewusst nichts gebaut hat — die Seite widerspricht
+   * der Vision, oder der Lauf ist gescheitert. Er wird erst wieder
+   * angefasst, wenn sich die Seite ändert; sonst liefe derselbe vergebliche
+   * Lauf bei jedem Durchgang.
+   */
+  stopped?: { commit: string; reason: string };
+};
+
+export type BuiltNote = Record<string, BuiltEntry>;
+
+/** Die Notiz aus ihrem Text — leer, wenn es sie nicht gibt oder sie unlesbar ist. */
+export function parseBuiltNote(text: string | null): BuiltNote {
+  if (!text) return {};
+  try {
+    const raw = JSON.parse(text) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: BuiltNote = {};
+    for (const [chapter, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (!value || typeof value !== "object") continue;
+      const v = value as Record<string, unknown>;
+      const entry: BuiltEntry = {};
+      if (typeof v.built === "string" && v.built) entry.built = v.built;
+      const s = v.stopped as Record<string, unknown> | undefined;
+      if (s && typeof s.commit === "string" && s.commit) {
+        entry.stopped = { commit: s.commit, reason: typeof s.reason === "string" ? s.reason : "" };
+      }
+      out[chapter] = entry;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Die Notiz als Text, Kapitel sortiert — damit ein Diff nur zeigt, was sich änderte. */
+export function serializeBuiltNote(note: BuiltNote): string {
+  const sorted: BuiltNote = {};
+  for (const chapter of Object.keys(note).sort()) sorted[chapter] = note[chapter];
+  return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+/** Ein Kapitel, so wie es der Lauf vorfindet. */
+export type ChapterState = {
+  chapter: string;
+  status: PageStatus | null;
+  /** Inhaltskennung des Kapitelordners jetzt. */
+  tree: string | null;
+  /** Inhaltskennung im zuletzt gebauten Commit, null wenn nie (auffindbar) gebaut. */
+  builtTree: string | null;
+  /** Inhaltskennung im angehaltenen Stand, null wenn keiner. */
+  stoppedTree: string | null;
+};
+
+export type ChapterVerdict = "draft" | "no-status" | "built" | "stopped" | "waiting";
+
+/**
+ * Was mit einem Kapitel ist. Nur `waiting` ist Arbeit: freigegeben und
+ * abweichend vom gebauten Stand — und nicht genau der Stand, an dem der
+ * Worker schon einmal angehalten hat.
+ */
+export function chapterVerdict(c: ChapterState): ChapterVerdict {
+  if (c.status === "draft") return "draft";
+  if (c.status !== "ready") return "no-status";
+  if (c.tree && c.builtTree === c.tree) return "built";
+  if (c.tree && c.stoppedTree === c.tree) return "stopped";
+  return "waiting";
+}
+
+/** Die Seite, die dieser Lauf nimmt: die erste wartende nach Kapitelnamen, oder null. */
+export function pickChapter(chapters: ChapterState[]): ChapterState | null {
+  return (
+    [...chapters]
+      .sort((a, b) => a.chapter.localeCompare(b.chapter))
+      .find((c) => chapterVerdict(c) === "waiting") ?? null
+  );
+}
+
+/** Die höchste req-Nummer unter diesen Dateinamen, 0 wenn keine. */
+export function highestRequirementNumber(names: string[]): number {
+  let max = 0;
+  for (const n of names) {
+    const m = n.match(/^req-(\d+)/i);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max;
+}
+
+/** `req-041` — dreistellig, damit der Dateiname die Reihenfolge trägt. */
+export function requirementId(n: number): string {
+  return `req-${String(n).padStart(3, "0")}`;
+}
+
+/** Ein Wort für den Dateinamen: klein, ohne Umlaute, mit Bindestrichen. */
+export function slugOf(text: string, max = 50): string {
+  const slug = text
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug.slice(0, max).replace(/-+$/, "");
+}
+
+/**
+ * Setzt ein Feld im Frontmatter (oder legt es an). Einfache Werte bleiben
+ * ohne Anführungszeichen — so, wie ein von Hand geschriebenes Requirement
+ * aussieht.
+ */
+export function setFrontmatterValue(md: string, field: string, value: string): string {
+  const shown = /^[\w.-]+$/.test(value) ? value : JSON.stringify(value);
+  const line = `${field}: ${shown}`;
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return `---\n${line}\n---\n\n${md.replace(/^\s+/, "")}`;
+  const body = m[1].split(/\r?\n/);
+  const at = body.findIndex((l) => new RegExp(`^${field}\\s*:`).test(l));
+  if (at >= 0) body[at] = line;
+  else body.push(line);
+  return `---\n${body.join("\n")}\n---${md.slice(m[0].length)}`;
+}
+
+/** Ein Requirement, das ein Lauf geschrieben hat. */
+export type Written = { name: string; content: string };
+
+/**
+ * Vergibt die Nummern selbst, statt sie Claude zu glauben: lückenlos ab
+ * `next`, in der Reihenfolge, in der Claude die Dateien benannt hat. Der
+ * Rest des Dateinamens bleibt; `id` und `guide` im Frontmatter stimmen danach
+ * mit Datei und Kapitel überein.
+ */
+export function renumber(written: Written[], next: number, chapter: string): Written[] {
+  return [...written]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((w, i) => {
+      const id = requirementId(next + i);
+      const rest =
+        slugOf(w.name.replace(/\.md$/i, "").replace(/^req-\d+-?/i, "")) ||
+        slugOf(frontmatterValue(w.content, "title") ?? "") ||
+        slugOf(chapter);
+      let content = setFrontmatterValue(w.content, "id", id);
+      content = setFrontmatterValue(content, GUIDE_FIELD, chapter);
+      return { name: `${id}-${rest}.md`, content };
+    });
+}
+
+/** Die Überschriften einer Handbuchseite (guide/README.md). */
+export const PAGE_SECTIONS = {
+  how: "So funktioniert es",
+  rules: "Regeln",
+  fields: "Angaben",
+  examples: "Beispiele",
+  notIntended: "Bewusst nicht",
+  screens: "Bildschirme",
+  technical: "Technisch",
+  always: "Immer gilt",
+  scenario: "Szenario",
+} as const;
+
+/**
+ * Die Einträge unter einer `## `-Überschrift der Seite: die Aufzählungspunkte,
+ * oder — steht dort Fließtext — seine Sätze. Leer, wenn es den Abschnitt
+ * nicht gibt.
+ */
+export function pageItems(md: string, heading: string): string[] {
+  const lines = md.split(/\r?\n/);
+  const want = heading.trim().toLowerCase();
+  const start = lines.findIndex(
+    (l) => /^##\s+/.test(l) && l.replace(/^##\s+/, "").trim().toLowerCase() === want,
+  );
+  if (start < 0) return [];
+  const body: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^#{1,2}\s/.test(lines[i])) break;
+    body.push(lines[i]);
+  }
+  const bullets: string[] = [];
+  let sawBullet = false;
+  for (const line of body) {
+    const m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+    if (m) {
+      sawBullet = true;
+      bullets.push(m[1].trim());
+    } else if (sawBullet && /^\s+\S/.test(line) && bullets.length) {
+      bullets[bullets.length - 1] += ` ${line.trim()}`;
+    }
+  }
+  if (sawBullet) return bullets.filter(Boolean);
+  const text = body.join(" ").replace(/\s+/g, " ").trim();
+  if (!text) return [];
+  return text
+    .split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„"])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Wie viele Requirements ein Erstbau ergibt: einen je Punkt unter "So funktioniert es". */
+export function pointsOf(md: string): string[] {
+  return pageItems(md, PAGE_SECTIONS.how);
+}
+
+/** Womit die Verlaufszeilen des Tasks beginnen. */
+export const GUIDE_LABEL = "Handbuch";
+
+/** Verlauf: das Repo hat kein Handbuch (AC18) — kein Fehler. */
+export const NO_GUIDE_MESSAGE = "Handbuch: kein Ordner guide/ — nichts zu bauen";
+
+/** Verlauf: keine freigegebene Seite weicht vom gebauten Stand ab (AC12). */
+export const GUIDE_UNCHANGED_PREFIX = "Handbuch: nichts zu bauen";
+
+/** Die Verlaufszeile, wenn keine Seite wartet — sie nennt, was wie steht. */
+export function nothingToBuildText(chapters: ChapterState[]): string {
+  const by = (v: ChapterVerdict) =>
+    chapters
+      .filter((c) => chapterVerdict(c) === v)
+      .map((c) => c.chapter)
+      .sort();
+  const parts: string[] = [];
+  const built = by("built");
+  if (built.length) {
+    parts.push(
+      `${built.join(", ")} ${built.length > 1 ? "entsprechen" : "entspricht"} dem gebauten Stand`,
+    );
+  }
+  const stopped = by("stopped");
+  if (stopped.length) parts.push(`angehalten bis zur nächsten Änderung: ${stopped.join(", ")}`);
+  const draft = by("draft");
+  if (draft.length) parts.push(`auf draft, nicht angefasst: ${draft.join(", ")}`);
+  const none = by("no-status");
+  if (none.length) parts.push(`ohne status ready/draft, nicht angefasst: ${none.join(", ")}`);
+  if (!parts.length) parts.push("keine Seite unter guide/");
+  return `${GUIDE_UNCHANGED_PREFIX} — ${parts.join("; ")}`;
+}
+
+/** Was der Prompt über die Seite wissen muss. */
+export type GuidePromptArgs = {
+  chapter: string;
+  /** Die Attrappen des Kapitels, als Pfade im Repo. */
+  screens: string[];
+  /** Wohin die Requirements gehen. */
+  readyDir: string;
+  /** Die erste freie req-Nummer im Repo. */
+  firstNumber: number;
+  /** Wie viele Punkte unter "So funktioniert es" stehen. */
+  points: number;
+  visionFile: string;
+  doneRequirementsDir: string;
+};
+
+/**
+ * Der Auftrag an Claude für eine Seite. Was der Worker danach selbst prüft
+ * und richtet (Nummern, `guide:`), steht trotzdem drin — Claude soll es
+ * gleich richtig machen, der Worker verlässt sich aber nicht darauf.
+ */
+export function guidePrompt(a: GuidePromptArgs): string {
+  const page = pagePath(a.chapter);
+  const lines: string[] = [
+    `Der Betreiber hat die Handbuchseite ${page} freigegeben (status: ready).`,
+    `Mache daraus Requirements für den Worker — du entscheidest selbst, wie,`,
+    `nach den Regeln unten. Lies dazu die Seite, ihre Attrappen`,
+    a.screens.length ? `(${a.screens.join(", ")}),` : `(es gibt keine),`,
+    `${a.visionFile} (mit ihren Nicht-Zielen), die umgesetzten Requirements in`,
+    `${a.doneRequirementsDir}/, den Code und die CLAUDE.md dieses Repos.`,
+    ``,
+    `Schreibe GENAU EIN Requirement je Punkt unter "## So funktioniert es" —`,
+    `bei ${a.points} Punkten genau ${a.points} Dateien, in der Reihenfolge der Punkte.`,
+    ``,
+    `Lege jedes als neue .md direkt in ${a.readyDir}/ ab (nicht in draft/),`,
+    `Dateiname req-NNN-<slug>.md, Nummern lückenlos ab ${requirementId(a.firstNumber)}.`,
+    `Frontmatter: id, title, app, area (aus der Area-Liste der CLAUDE.md),`,
+    `priority, created und "${GUIDE_FIELD}: ${a.chapter}".`,
+    ``,
+    `Ändere NICHTS unter ${GUIDE_DIR}/ — die Seite und ihr Status gehören dem Betreiber.`,
+    `Ändere sonst nichts in diesem Repo, keinen Code. Committe/pushe NICHT selbst.`,
+    `Arbeite vollständig autonom; frage nichts.`,
+  ];
+  return lines.join("\n");
+}

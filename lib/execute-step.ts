@@ -41,7 +41,10 @@ import {
   branchTips,
   bringWorkHome,
   workDelivered,
+  gitRevParse,
+  readAtCommit,
 } from "./workspace";
+import { runGuide } from "./guide-step";
 import {
   NO_IDEA_MESSAGE,
   NO_SELF_ASSIGN_MESSAGE,
@@ -374,6 +377,10 @@ export type ExecuteDeps = {
   workDelivered: (dir: string, branch: string) => ReturnType<typeof workDelivered>;
   /** Write the report file into the repo working copy (req-010). */
   writeRepoFile: typeof writeRepoFile;
+  /** Commit- oder Inhaltskennung im Repo (req-077: gebauter Stand einer Handbuchseite). */
+  gitRevParse: typeof gitRevParse;
+  /** Eine Datei, wie sie in einem Commit stand (req-077: alte Fassung einer Seite). */
+  readAtCommit: typeof readAtCommit;
   /** Read the repo's doc-site spec (req-016). */
   readRepoFile: typeof readRepoFile;
   /** Is the design template the spec names actually there (req-016)? */
@@ -509,6 +516,8 @@ const defaultDeps = (): ExecuteDeps => ({
   bringWorkHome: (dir, branch, before, token) => bringWorkHome(dir, branch, before, token),
   workDelivered: (dir, branch) => workDelivered(dir, branch),
   writeRepoFile,
+  gitRevParse,
+  readAtCommit,
   readRepoFile,
   repoPathExists,
   captureScreenshots: (dir, baseUrl) => captureDocScreenshots(dir, baseUrl),
@@ -859,6 +868,21 @@ async function runStep(
     await outputWrites;
     return res;
   };
+
+  // req-077: Der Handbuch-Task sucht sich seine Seite selbst und prüft, was
+  // Claude daraus schreibt — sein eigener Ablauf, in guide-step.ts.
+  if (src.kind === "guide") {
+    return runGuide({
+      d,
+      dir,
+      branch,
+      token,
+      repoName: repo.name,
+      taskLabel: taskType.label,
+      recentLog,
+      claude: (text) => claude(text),
+    });
+  }
 
   // bug-051: Was der Lauf committet, zählt nur auf dem Arbeits-Branch — der
   // allein wird gepusht und in dev ausgeliefert. Die Branch-Stände von vorher

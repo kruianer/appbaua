@@ -79,6 +79,11 @@ describe("sourceFor", () => {
     expect(doneDir(src.base!)).toBe("delivery/idea/done");
   });
 
+  // req-077: kein Ordner als Warteschlange — die Handbuchseiten sind die Arbeit.
+  it("maps handbuch to the guide kind without a queue folder", () => {
+    expect(sourceFor("handbuch")).toEqual({ base: null, kind: "guide" });
+  });
+
   it("files the resulting Requirement as a draft awaiting approval", () => {
     expect(DRAFT_REQUIREMENTS_DIR).toBe("delivery/requirements/draft");
   });
@@ -99,6 +104,8 @@ describe("runsOncePerDay", () => {
     expect(runsOncePerDay(sourceFor("selbstauftrag"))).toBe(true);
     // req-058: a queue — every approved idea gets its turn, not one per day.
     expect(runsOncePerDay(sourceFor("idee-freigabe"))).toBe(false);
+    // req-077: eine Seite je Lauf, und weiter, solange Seiten warten.
+    expect(runsOncePerDay(sourceFor("handbuch"))).toBe(false);
   });
 });
 
@@ -112,6 +119,7 @@ describe("isQueueDriven", () => {
     expect(isQueueDriven("security")).toBe(false);
     expect(isQueueDriven("doc")).toBe(false);
     expect(isQueueDriven("self-assign")).toBe(false);
+    expect(isQueueDriven("guide")).toBe(false);
   });
 });
 

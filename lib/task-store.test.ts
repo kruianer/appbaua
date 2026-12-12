@@ -27,6 +27,7 @@ describe("seedMissingDefaults", () => {
       "doku",
       "ideen",
       "idee-freigabe",
+      "handbuch",
       "selbstauftrag",
     ]);
     const security = types.find((t) => t.id === "security")!;
@@ -61,7 +62,7 @@ describe("seedMissingDefaults", () => {
       },
     };
     const types = await seedMissingDefaults(counting).list();
-    expect(types).toHaveLength(9);
+    expect(types).toHaveLength(10);
     expect(writes).toBe(0);
   });
 

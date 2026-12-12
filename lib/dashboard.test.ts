@@ -72,9 +72,8 @@ describe("buildDashboard tiles", () => {
   // every time a recurring type joins the list (Security req-014, Doku req-016).
   it("counts due task types (all always-on -> every predefined type that starts active)", () => {
     const d = buildDashboard({ ...base, enabled: true });
-    // Seit dem Rückbau des Business-Requirements-Wegs kommt kein Typ mehr
-    // ausgeschaltet an (STARTS_INACTIVE ist leer).
-    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length);
+    // "Handbuch" (req-077) kommt als einziger Typ ausgeschaltet an.
+    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length - 1);
   });
 
   it("leaves out types that are inactive or outside their window", () => {

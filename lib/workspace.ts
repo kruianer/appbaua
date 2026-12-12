@@ -1385,6 +1385,30 @@ export async function headCommit(dir: string): Promise<string | null> {
 }
 
 /**
+ * req-077: Die volle Kennung, auf die git `spec` auflöst — ein Commit
+ * ("HEAD") oder ein Pfad in einem Commit ("<sha>:guide/bestellen"), dann
+ * die Kennung seines Inhalts. Null, wenn es das nicht gibt. Wirft nie.
+ */
+export async function gitRevParse(dir: string, spec: string): Promise<string | null> {
+  const res = await run("git", ["rev-parse", "--verify", "--quiet", spec], { cwd: dir });
+  const sha = res.stdout.trim();
+  return res.ok && sha ? sha : null;
+}
+
+/**
+ * req-077: Eine Datei so, wie sie in `commit` stand — die alte Fassung einer
+ * Handbuchseite. Null, wenn es sie dort nicht gibt. Wirft nie.
+ */
+export async function readAtCommit(
+  dir: string,
+  commit: string,
+  rel: string,
+): Promise<string | null> {
+  const res = await run("git", ["show", `${commit}:${rel}`], { cwd: dir });
+  return res.ok ? res.stdout : null;
+}
+
+/**
  * Write a file inside the repo working copy, creating its folder if needed
  * (req-010). The next commitAndPush picks it up like any other change.
  */

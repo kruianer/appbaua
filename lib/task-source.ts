@@ -36,6 +36,11 @@ import type { RunLogEntry } from "./run-log";
 // for approval like a hand-written one; the idea itself goes on to done/. It
 // never touches app code. See idea-release.ts for what the step decides.
 
+// req-077 adds the ninth shape, "guide": no queue of .md files and no
+// once-a-day limit. It reads the repo's handbook (guide/), takes ONE page the
+// operator set to `status: ready` that differs from the state it was last
+// built from, and turns it into Requirements in delivery/requirements/ready/.
+// It runs again on the next pass as long as pages wait. See guide-step.ts.
 
 
 export type TaskKind =
@@ -46,7 +51,8 @@ export type TaskKind =
   | "doc"
   | "feedback"
   | "self-assign"
-  | "idea-release";
+  | "idea-release"
+  | "guide";
 
 /**
  * The kinds that claim a .md from a ready/ queue (requeue stale claims, pick
@@ -114,6 +120,9 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   // The ideas' own folder is the queue base (req-058): approved ones wait in
   // delivery/idea/ready/, and done/ is where implemented ideas already live.
   "idee-freigabe": { base: IDEA_DIR, kind: "idea-release" },
+  // No queue: the handbook pages themselves are the work, and what was built
+  // from them is remembered in the worker's own note (req-077).
+  handbuch: { base: null, kind: "guide" },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {
@@ -128,6 +137,9 @@ export function sourceFor(taskId: string): TaskTypeSource {
  * way "file" is.
  */
 export function runsOncePerDay(src: TaskTypeSource): boolean {
+  // req-077: the Handbuch task takes one page per run and runs again as long
+  // as pages wait — its pages tell one run from the next, like a queue.
+  if (src.kind === "guide") return false;
   return !isQueueDriven(src.kind);
 }
 

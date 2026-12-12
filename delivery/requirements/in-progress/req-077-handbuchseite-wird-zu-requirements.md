@@ -44,15 +44,15 @@ widerspricht der Vision —, steht der Grund im Verlauf.
 
 # Abnahmekriterien
 
-- [ ] Gegeben `guide/bestellen/page.md` steht auf `status: ready` mit
+- [x] Gegeben `guide/bestellen/page.md` steht auf `status: ready` mit
       drei Punkten unter `## So funktioniert es` und wurde noch nie
       gebaut, wenn der Handbuch-Lauf durch ist, dann liegen drei neue
       .md in `delivery/requirements/ready/`.
 
-- [ ] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann steht
+- [x] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann steht
       `guide: bestellen` in ihrem Frontmatter.
 
-- [ ] Gegeben dasselbe und die höchste Nummer im Repo ist req-040, wenn
+- [x] Gegeben dasselbe und die höchste Nummer im Repo ist req-040, wenn
       der Lauf durch ist, dann heißen die drei Dateien req-041, req-042
       und req-043.
 
@@ -100,7 +100,7 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       Requirement und der Verlauf sagt, dass die Seite dem gebauten
       Stand entspricht.
 
-- [ ] Gegeben `guide/lager/page.md` steht auf `status: draft`, wenn der
+- [x] Gegeben `guide/lager/page.md` steht auf `status: draft`, wenn der
       Handbuch-Lauf läuft, dann entsteht KEIN Requirement für diese
       Seite.
 
@@ -116,14 +116,14 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       ein weiterer Handbuch-Lauf desselben Repos am selben Tag die
       zweite Seite.
 
-- [ ] Gegeben der Task-Typ "Handbuch" erscheint zum ersten Mal in der
+- [x] Gegeben der Task-Typ "Handbuch" erscheint zum ersten Mal in der
       Liste, wenn ich die Tasks-Seite öffne, dann ist er ausgeschaltet.
 
-- [ ] Gegeben ein Repo hat keinen Ordner `guide/`, wenn der
+- [x] Gegeben ein Repo hat keinen Ordner `guide/`, wenn der
       Handbuch-Lauf läuft, dann entsteht KEIN Requirement und der Lauf
       gilt NICHT als fehlgeschlagen.
 
-- [ ] Gegeben `guide/bestellen/page.md` steht auf `ready` und der Lauf
+- [x] Gegeben `guide/bestellen/page.md` steht auf `ready` und der Lauf
       hat die Requirements geschrieben, wenn ich die Datei danach
       ansehe, dann ist sie unverändert — `status` steht weiter auf
       `ready`.
