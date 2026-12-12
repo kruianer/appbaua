@@ -346,6 +346,70 @@ const REGELN = [
   "",
 ].join("\n");
 
+const STORNO = "Stornieren geht, solange die Bestellung nicht in Arbeit ist.";
+const BESTELLEN_PLUS = BESTELLEN.replace(
+  "- Bestellbar ist nur, wofür alle Zutaten vorrätig sind.",
+  `- Bestellbar ist nur, wofür alle Zutaten vorrätig sind.\n- ${STORNO}`,
+);
+
+describe("Handbuch-Lauf: eine gebaute Seite", () => {
+  it("AC11: ein ergänzter Satz unter Regeln ergibt genau EIN Requirement, und es beschreibt ihn", async () => {
+    const dir = bestellenRepo();
+    const builtAt = git(dir, "rev-parse", "HEAD").trim();
+    await runOnce(dir, writes(THREE));
+    operatorCommits(dir, { "guide/bestellen/page.md": BESTELLEN_PLUS });
+
+    const { decision, prompts } = await runOnce(dir, writes({
+      "req-044-stornieren.md": requirementMd("Bestellung stornieren", {
+        criteria: [`Gegeben eine Bestellung in Arbeit, wenn der Gast storniert, dann passiert NICHT, dass sie storniert wird („${STORNO}“)`],
+      }),
+    }));
+    expect(decision.kind).toBe("success");
+    const files = readyFiles(dir);
+    expect(files).toHaveLength(4);
+    const added = files.filter((f) => f.startsWith("req-044"));
+    expect(added).toHaveLength(1);
+    expect(read(dir, `${READY}/${added[0]}`)).toContain(STORNO);
+    // Der Auftrag kennt die alte Fassung und nennt genau diesen Satz als neu.
+    expect(prompts[0]).toContain(`+ Regeln: ${STORNO}`);
+    expect(prompts[0]).toContain("NUR für den Unterschied");
+    expect(prompts[0]).not.toContain("GENAU EIN Requirement je Punkt");
+    expect(prompts[0]).toContain(builtAt.slice(0, 7));
+  });
+
+  it("AC11: schreibt Claude für den einen Satz zwei, geht keines nach ready/", async () => {
+    const dir = bestellenRepo();
+    await runOnce(dir, writes(THREE));
+    operatorCommits(dir, { "guide/bestellen/page.md": BESTELLEN_PLUS });
+    const { decision } = await runOnce(dir, writes({
+      "req-044-a.md": requirementMd("Stornieren"),
+      "req-045-b.md": requirementMd("Noch etwas"),
+    }));
+    expect(decision.kind).toBe("error");
+    expect(readyFiles(dir)).toHaveLength(3);
+  });
+
+  it("AC12: unverändert → KEIN Requirement, und der Verlauf sagt, dass die Seite dem gebauten Stand entspricht", async () => {
+    const dir = bestellenRepo();
+    await runOnce(dir, writes(THREE));
+    const { decision, runClaude } = await runOnce(dir, writes(THREE));
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(readyFiles(dir)).toHaveLength(3);
+    expect(decision.kind).toBe("success");
+    expect(decision.kind === "success" && decision.message).toContain("bestellen entspricht dem gebauten Stand");
+  });
+
+  it("AC1: schreibt Claude für drei Punkte nur zwei, geht keines nach ready/", async () => {
+    const dir = bestellenRepo();
+    const { decision } = await runOnce(dir, writes({
+      "req-001-a.md": requirementMd("Karte öffnen"),
+      "req-002-b.md": requirementMd("Drink bestellen"),
+    }));
+    expect(decision.kind === "error" && decision.message).toContain("eines je Punkt");
+    expect(readyFiles(dir)).toEqual([]);
+  });
+});
+
 describe("Handbuch-Lauf: Technisch, Attrappen, Immer gilt", () => {
   it("AC8: „Bestellungen als eigene Tabelle“ steht in den Constraints JEDES der drei Requirements", async () => {
     const dir = bestellenRepo();

@@ -383,6 +383,15 @@ export type GuidePromptArgs = {
   points: number;
   visionFile: string;
   doneRequirementsDir: string;
+  /** Gesetzt, wenn die Seite schon gebaut ist und sich nur geändert hat. */
+  change?: {
+    builtCommit: string;
+    oldPage: string;
+    /** Was dazukam (+) oder wegfiel (−), je Abschnitt. */
+    statements: string[];
+    /** Höchstens so viele Requirements. */
+    limit: number;
+  };
 };
 
 /**
@@ -400,8 +409,26 @@ export function guidePrompt(a: GuidePromptArgs): string {
     `${a.visionFile} (mit ihren Nicht-Zielen), die umgesetzten Requirements in`,
     `${a.doneRequirementsDir}/, den Code und die CLAUDE.md dieses Repos.`,
     ``,
-    `Schreibe GENAU EIN Requirement je Punkt unter "## So funktioniert es" —`,
-    `bei ${a.points} Punkten genau ${a.points} Dateien, in der Reihenfolge der Punkte.`,
+    ...(a.change
+      ? [
+          `Die Seite ist schon gebaut — aus Commit ${a.change.builtCommit}. Seitdem hat`,
+          `der Betreiber sie geändert. Schreibe Requirements NUR für den Unterschied`,
+          `zur alten Fassung, nichts, was schon in der alten stand: Das ist gebaut.`,
+          `Eine einzelne ergänzte, geänderte oder gestrichene Aussage ergibt genau EIN`,
+          `Requirement, das diese Aussage beschreibt — insgesamt höchstens`,
+          `${a.change.limit}. Geändert hat sich:`,
+          ...(a.change.statements.length
+            ? a.change.statements.map((st) => `  ${st}`)
+            : [`  (keine Aussage unter den Überschriften — nur Text drumherum oder Attrappen)`]),
+          `Die alte Fassung von ${page}:`,
+          "```markdown",
+          a.change.oldPage.replace(/\s*$/, ""),
+          "```",
+        ]
+      : [
+          `Schreibe GENAU EIN Requirement je Punkt unter "## So funktioniert es" —`,
+          `bei ${a.points} Punkten genau ${a.points} Dateien, in der Reihenfolge der Punkte.`,
+        ]),
     ``,
     `Lege jedes als neue .md direkt in ${a.readyDir}/ ab (nicht in draft/),`,
     `Dateiname req-NNN-<slug>.md, Nummern lückenlos ab ${requirementId(a.firstNumber)}.`,
@@ -632,4 +659,91 @@ export function applyPage(reqs: Written[], scope: PageScope): Written[] {
     ]);
   }
   return out;
+}
+
+/** Die `## `-Abschnitte einer Seite mit ihren Einträgen, in Reihenfolge. */
+export function pageSections(md: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const line of md.split(/\r?\n/)) {
+    const m = line.match(/^##\s+(.+?)\s*$/);
+    if (m && !out.has(m[1])) out.set(m[1], pageItems(md, m[1]));
+  }
+  return out;
+}
+
+/** Was sich zwischen zwei Fassungen einer Seite geändert hat. */
+export type PageChange = {
+  added: Map<string, string[]>;
+  removed: Map<string, string[]>;
+  /** Wie viele Aussagen sich geändert haben — eine umformulierte zählt einmal. */
+  count: number;
+};
+
+/**
+ * Der Unterschied zweier Fassungen, je Abschnitt: was dazukam, was wegfiel.
+ * Eine umformulierte Aussage ist eine weggefallene und eine neue — sie zählt
+ * einmal, darum je Abschnitt das Größere von beidem.
+ */
+export function pageChange(oldPage: string, newPage: string): PageChange {
+  const before = pageSections(oldPage);
+  const after = pageSections(newPage);
+  const added = new Map<string, string[]>();
+  const removed = new Map<string, string[]>();
+  let count = 0;
+  for (const heading of new Set([...before.keys(), ...after.keys()])) {
+    const was = before.get(heading) ?? [];
+    const is = after.get(heading) ?? [];
+    const wasSet = new Set(was.map(normalizeSentence));
+    const isSet = new Set(is.map(normalizeSentence));
+    const plus = is.filter((x) => !wasSet.has(normalizeSentence(x)));
+    const minus = was.filter((x) => !isSet.has(normalizeSentence(x)));
+    if (plus.length) added.set(heading, plus);
+    if (minus.length) removed.set(heading, minus);
+    count += Math.max(plus.length, minus.length);
+  }
+  return { added, removed, count };
+}
+
+/** Die Änderung als Zeilen für den Prompt: "+ Regeln: …" / "− Regeln: …". */
+export function changeStatements(change: PageChange, changedScreens: string[] = []): string[] {
+  const out: string[] = [];
+  for (const [heading, items] of change.removed) for (const x of items) out.push(`− ${heading}: ${x}`);
+  for (const [heading, items] of change.added) for (const x of items) out.push(`+ ${heading}: ${x}`);
+  for (const screen of changedScreens) out.push(`~ Attrappe geändert oder neu: ${screen}`);
+  return out;
+}
+
+/**
+ * Was bei einer Änderung in den Requirements landen muss: das Neue — außer
+ * "Technisch", das gilt für jedes Requirement der Seite, also auch für das
+ * neue.
+ */
+export function changeScope(change: PageChange, page: string, changedScreens: string[]): PageScope {
+  const of = (section: string) => change.added.get(section) ?? [];
+  return {
+    rules: of(PAGE_SECTIONS.rules),
+    examples: of(PAGE_SECTIONS.examples),
+    notIntended: of(PAGE_SECTIONS.notIntended),
+    technical: pageItems(page, PAGE_SECTIONS.technical),
+    screens: changedScreens,
+    always: of(PAGE_SECTIONS.always),
+  };
+}
+
+/**
+ * Passt die Zahl der Requirements zum Auftrag? Ein Erstbau ergibt eines je
+ * Punkt unter "So funktioniert es" (AC1); eine Änderung höchstens eines je
+ * geänderter Aussage, mindestens aber eines erlaubt (AC11). Null, wenn ja.
+ */
+export function countProblem(n: number, expected: { points: number } | { limit: number }): string | null {
+  if ("points" in expected) {
+    if (expected.points > 0 && n !== expected.points) {
+      return `${n} Requirements für ${expected.points} Punkte unter "${PAGE_SECTIONS.how}" — verlangt ist eines je Punkt`;
+    }
+    return null;
+  }
+  const limit = Math.max(1, expected.limit);
+  return n > limit
+    ? `${n} Requirements für ${expected.limit} geänderte Aussage${expected.limit === 1 ? "" : "n"} — verlangt ist eines je Änderung`
+    : null;
 }

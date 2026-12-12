@@ -90,12 +90,12 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       steht jeder der beiden Sätze als Abnahmekriterium der Form "dann
       passiert NICHT" in einem Requirement.
 
-- [ ] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ergänze
+- [x] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ergänze
       einen Satz unter `## Regeln`, wenn der nächste Handbuch-Lauf durch
       ist, dann entsteht genau EIN Requirement, und es beschreibt diesen
       Satz.
 
-- [ ] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ändere
+- [x] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ändere
       nichts, wenn der Handbuch-Lauf läuft, dann entsteht KEIN
       Requirement und der Verlauf sagt, dass die Seite dem gebauten
       Stand entspricht.

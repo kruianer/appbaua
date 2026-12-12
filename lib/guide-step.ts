@@ -14,7 +14,11 @@ import { DONE_REQUIREMENTS_DIR } from "./doc-site";
 import { NO_CHANGES_DETAIL } from "./workspace";
 import {
   applyPage,
+  changeScope,
+  changeStatements,
+  countProblem,
   fullScope,
+  pageChange,
   GUIDE_BUILT_FILE,
   GUIDE_DIR,
   GUIDE_LABEL,
@@ -173,6 +177,21 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
     .map((f) => `${screensDir(chapter)}/${f}`);
   const points = pointsOf(page);
 
+  // AC11: Ist die Seite schon gebaut, zählt nur der Unterschied zur alten
+  // Fassung — aus dem Commit, aus dem sie gebaut wurde.
+  const builtCommit = picked.builtTree ? note[chapter]?.built : undefined;
+  const oldPage = builtCommit ? await d.readAtCommit(dir, builtCommit, md) : null;
+  const change = builtCommit && oldPage !== null ? pageChange(oldPage, page) : null;
+  const changedScreens: string[] = [];
+  if (builtCommit && change) {
+    for (const screen of screens) {
+      const was = await d.gitRevParse(dir, `${builtCommit}:${screen}`);
+      const is = await d.gitRevParse(dir, `${head}:${screen}`);
+      if (was !== is) changedScreens.push(screen);
+    }
+  }
+  const changeLimit = change ? change.count + changedScreens.length : 0;
+
   const outcome = await r.claude(
     guidePrompt({
       chapter,
@@ -182,6 +201,15 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
       points: points.length,
       visionFile: "delivery/vision.md",
       doneRequirementsDir: DONE_REQUIREMENTS_DIR,
+      change:
+        builtCommit && change && oldPage !== null
+          ? {
+              builtCommit,
+              oldPage,
+              statements: changeStatements(change, changedScreens),
+              limit: Math.max(1, changeLimit),
+            }
+          : undefined,
     }),
   );
 
@@ -225,7 +253,13 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
       "error",
     );
   }
-  const filed = renumber(applyPage(written, fullScope(page, screens)), firstNumber, chapter);
+  const tooMany = countProblem(
+    written.length,
+    change ? { limit: changeLimit } : { points: points.length },
+  );
+  if (tooMany) return stop(tooMany, "error");
+  const scope = change ? changeScope(change, page, changedScreens) : fullScope(page, screens);
+  const filed = renumber(applyPage(written, scope), firstNumber, chapter);
 
   // Nur das Geprüfte bleibt: alles andere, was der Lauf angefasst hat —
   // auch unter guide/ —, wird verworfen, bevor die Requirements geschrieben
@@ -240,7 +274,7 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   if (!pushed.pushed) return pushError(pushed.detail);
   return {
     kind: "success",
-    message: `${GUIDE_LABEL} ${chapter}: ${names.length} Requirement${names.length === 1 ? "" : "s"} nach ${target}/ — ${names.join(", ")} — ${pushed.detail}`,
+    message: `${GUIDE_LABEL} ${chapter}${change ? ` (Änderung seit ${builtCommit?.slice(0, 7)})` : ""}: ${names.length} Requirement${names.length === 1 ? "" : "s"} nach ${target}/ — ${names.join(", ")} — ${pushed.detail}`,
     md,
   };
 }

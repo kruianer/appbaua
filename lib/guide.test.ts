@@ -5,7 +5,10 @@ import {
   appendToSection,
   applyPage,
   chapterVerdict,
+  changeScope,
+  countProblem,
   mentions,
+  pageChange,
   highestRequirementNumber,
   isChapterName,
   pageItems,
@@ -310,5 +313,41 @@ describe("applyPage (AC5–AC10)", () => {
     const criteria = out[0].content;
     expect(criteria).toContain("dann passiert NICHT, dass gegen „Kein Konto wird negativ.“ verstoßen wird.");
     expect(criteria).toContain("dann passiert NICHT, dass gegen „Niemand zieht zweimal.“ verstoßen wird.");
+  });
+});
+
+describe("pageChange / countProblem (AC11)", () => {
+  const before = "# B\n\n## So funktioniert es\n\n- Eins.\n- Zwei.\n\n## Regeln\n\n- Erste Regel.\n\n## Technisch\n\n- Eigene Tabelle\n";
+
+  it("ein ergänzter Satz unter Regeln ist genau eine Änderung", () => {
+    const after = before.replace("- Erste Regel.", "- Erste Regel.\n- Stornieren geht nur vor der Arbeit.");
+    const change = pageChange(before, after);
+    expect(change.count).toBe(1);
+    expect(change.added.get("Regeln")).toEqual(["Stornieren geht nur vor der Arbeit."]);
+    expect(change.removed.size).toBe(0);
+  });
+
+  it("ein umformulierter Satz zählt einmal", () => {
+    const change = pageChange(before, before.replace("- Zwei.", "- Zwei, anders."));
+    expect(change.count).toBe(1);
+  });
+
+  it("keine Änderung unter den Überschriften zählt null", () => {
+    expect(pageChange(before, before.replace("# B", "# B — neu")).count).toBe(0);
+  });
+
+  it("bei einer Änderung gilt Technisch trotzdem für das neue Requirement", () => {
+    const after = before.replace("- Erste Regel.", "- Erste Regel.\n- Neu.");
+    const scope = changeScope(pageChange(before, after), after, []);
+    expect(scope.rules).toEqual(["Neu."]);
+    expect(scope.technical).toEqual(["Eigene Tabelle"]);
+  });
+
+  it("Erstbau: eines je Punkt; Änderung: höchstens eines je geänderter Aussage", () => {
+    expect(countProblem(3, { points: 3 })).toBeNull();
+    expect(countProblem(2, { points: 3 })).toContain("eines je Punkt");
+    expect(countProblem(1, { limit: 1 })).toBeNull();
+    expect(countProblem(2, { limit: 1 })).toContain("eines je Änderung");
+    expect(countProblem(1, { limit: 0 })).toBeNull();
   });
 });
