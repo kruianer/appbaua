@@ -47,14 +47,17 @@ import {
   changedFiles,
 } from "./workspace";
 import {
+  PAGE_PENDING_FILE,
   dispatchWorkflow,
   guideOfRequirement,
   incompleteText,
+  parsePending,
   withFinished,
 } from "./page-deploy";
+import { pageProofPendingText } from "./page-proof";
 import {
   type PageCtx,
-  deliverPage,
+  deliverAndProve,
   finishLeftoverPage,
   openOfPage,
   readPending,
@@ -755,8 +758,12 @@ async function runStep(
     // offene Requirement liegt inzwischen in failed/), wird jetzt ausgeliefert
     // — bevor neue Arbeit beginnt.
     if (src.kind === "file" && src.base === REQUIREMENTS_DIR) {
-      const leftover = await finishLeftoverPage(pageCtx, async () =>
-        testGate(d, dir, await d.readRepoFile(dir, STACK_FILE).catch(() => null)),
+      const leftover = await finishLeftoverPage(
+        pageCtx,
+        async () => testGate(d, dir, await d.readRepoFile(dir, STACK_FILE).catch(() => null)),
+        // req-075: der Nachweis der Seite in dev, falls eines ihn braucht.
+        async (text) =>
+          d.runClaude(dir, text, { model: repo.model, timeoutMs: await d.getRunTimeoutMs() }),
       );
       if (leftover) return leftover;
     }
@@ -1271,10 +1278,12 @@ async function runStep(
   }
 
   // req-074: Ein Requirement einer Handbuchseite wartet mit seinem Deploy auf
-  // die Seite — außer es muss in dev nachgewiesen werden (req-059): Der
-  // Nachweis braucht einen ausgelieferten Stand, so ein Requirement deployt
-  // weiter selbst (das zusammenzuführen ist req-075).
-  const pageMode = pageChapter !== null && !needsDevProof(outcome.report);
+  // die Seite. req-075: auch eines, das in dev nachgewiesen werden muss — es
+  // löst keinen eigenen Deploy aus, seine .md bleibt in in-progress/, und
+  // nachgewiesen wird es mit der ganzen Seite, wenn die ausgeliefert ist.
+  const pageMode = pageChapter !== null;
+  /** Wartet dieses Requirement auf den Nachweis seiner Seite (req-075)? */
+  const pageProof = pageMode && needsDevProof(outcome.report);
   /** Die Requirements der Seite, die nach diesem noch warten. */
   const pageOpen = pageMode && pageChapter ? await openOfPage(pageCtx, pageChapter, mdName) : [];
   /** Ist dieses das letzte der Seite? Dann läuft die volle Suite — einmal. */
@@ -1380,6 +1389,7 @@ async function runStep(
     src.base === REQUIREMENTS_DIR &&
     mdRel &&
     mdName &&
+    !pageMode &&
     needsDevProof(outcome.report)
   ) {
     let staged = await push(`worker: ${mdName} — Stand für den Nachweis in dev`);
@@ -1461,6 +1471,8 @@ async function runStep(
     // nachweisen. Kein failed/ dafür — aber der Verlauf sagt, dass der Beleg
     // noch aussteht, damit es bei der Abnahme nicht als nachgewiesen gilt.
     proofNote = ` — ${WORKER_PROOF_DEFERRED_MESSAGE}`;
+  } else if (pageProof && pageChapter) {
+    proofNote = ` — ${pageProofPendingText(pageChapter)}`;
   }
 
   // req-046: a finished Requirement/Bug gets a Release-Info in the target
@@ -1510,7 +1522,11 @@ async function runStep(
     // nach einem Lauf liegen kann, und danach nachgesehen: Liegt sie noch in
     // ready/ oder in-progress/, oder fehlt sie in done/, ist das Paket NICHT
     // abgelegt — und was nicht abgelegt ist, ist nicht abgearbeitet.
-    const missed = await fileDone(d, dir, src.base, mdRel, mdName);
+    // req-075: wartet es auf den Nachweis seiner Seite, bleibt die .md in
+    // in-progress/ — sonst gälte die Seite als fertig, bevor sie nachgewiesen ist.
+    const missed = pageProof
+      ? await holdInProgress(d, dir, src.base, mdRel, mdName)
+      : await fileDone(d, dir, src.base, mdRel, mdName);
     if (missed) {
       const parked = await parkFailed(
         d,
@@ -1568,12 +1584,18 @@ async function runStep(
         md: runMd(),
       };
     }
-    const delivered = await deliverPage(pageCtx, pageChapter, pending[pageChapter], commitMsg);
+    const delivered = await deliverAndProve(
+      pageCtx,
+      pageChapter,
+      pending[pageChapter],
+      commitMsg,
+      (text) => claude(text),
+    );
     if (!delivered.ok) {
       return pushError({ pushed: false, detail: delivered.detail }, `${gateNote}${extra}`);
     }
     return {
-      kind: "success",
+      kind: delivered.proof.failed.length > 0 ? "error" : "success",
       message: `${outcome.summary} — ${delivered.pushDetail}${homeNote}${gateNote}${proofNote}${extra} — ${delivered.text}`,
       md: runMd(),
     };
@@ -1877,6 +1899,32 @@ async function fileDone(
 }
 
 /**
+ * req-075: Die .md eines Requirements, das auf den Nachweis seiner Seite
+ * wartet, liegt danach in in-progress/ — auch wenn der Lauf sie selbst schon
+ * nach done/ verschoben hat. Gibt einen Grund zurück, wenn das nicht gelingt.
+ */
+async function holdInProgress(
+  d: ExecuteDeps,
+  dir: string,
+  base: string,
+  mdRel: string,
+  mdName: string,
+): Promise<string | null> {
+  const target = `${inProgressDir(base)}/${mdName}`;
+  if ((await d.readRepoFile(dir, target).catch(() => null)) !== null) return null;
+  for (const p of [mdRel, `${doneDir(base)}/${mdName}`, `${readyDir(base)}/${mdName}`]) {
+    if (p === target || (await d.readRepoFile(dir, p).catch(() => null)) === null) continue;
+    try {
+      await d.moveMd(dir, p, target);
+      return null;
+    } catch (err) {
+      return `${mdName} konnte nicht in in-progress/ auf den Nachweis der Seite warten (${String(err)})`;
+    }
+  }
+  return `${mdName} ist nach dem Lauf nicht mehr zu finden`;
+}
+
+/**
  * Put .md files a crashed or interrupted run left in in-progress/ back into
  * ready/, so they get another attempt (req-008). Best effort: a file that
  * cannot be moved must not stop the step that is about to run.
@@ -1887,7 +1935,16 @@ async function requeueStale(
   base: string,
 ): Promise<void> {
   const stale = await d.listReady(dir, inProgressDir(base));
-  for (const name of stale.filter((f) => f.toLowerCase().endsWith(".md"))) {
+  // req-075: Was fertig ist und nur auf den Nachweis seiner Seite wartet, ist
+  // nicht liegen geblieben — es bleibt in in-progress/.
+  const awaiting = new Set(
+    base === REQUIREMENTS_DIR
+      ? Object.values(
+          parsePending(await d.readRepoFile(dir, PAGE_PENDING_FILE).catch(() => null)),
+        ).flat()
+      : [],
+  );
+  for (const name of stale.filter((f) => f.toLowerCase().endsWith(".md") && !awaiting.has(f))) {
     try {
       await d.moveMd(
         dir,

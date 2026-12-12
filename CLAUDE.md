@@ -72,8 +72,17 @@ Seite fertig, läuft einmal die volle Suite und danach EIN Deploy (über
 dem Repo fehlt). Was fertig, aber noch nicht ausgeliefert ist, führt
 der Worker in `delivery/guide-pending.json`. Ist die Suite am Ende rot,
 gehen alle Requirements der Seite zurück nach `ready/`, die Kriterien
-bleiben abgehakt. Requirements ohne Seite, Bugs und alles mit
-`LAUFZEITVERHALTEN: ja` deployen weiter sofort.
+bleiben abgehakt. Requirements ohne Seite und Bugs deployen weiter sofort.
+
+Auch der Nachweis in dev läuft je Seite (req-075): Ein Requirement mit
+`guide:` und `LAUFZEITVERHALTEN: ja` löst keinen eigenen Deploy aus;
+seine .md bleibt in `in-progress/` (und steht in `guide-pending.json`),
+bis die Seite deployt ist. Danach weist EIN Lauf alle wartenden
+Requirements der Seite nach und spielt dabei die `## Beispiele` der
+Handbuchseite durch; der Verlauf nennt je Requirement, was festgestellt
+wurde. Misslingt eines, geht nur dieses nach `failed/`; antwortet dev
+nicht oder liefert es den Stand des Sammel-Deploys nicht aus, gehen alle
+wartenden der Seite nach `failed/`. „ohne Zugang" zählt als erbracht.
 
 Die Skills dazu: `write-guide` schreibt und pflegt eine Kapitelseite,
 `write-mockup` baut die Attrappen, `publish-guide` richtet die
@@ -181,7 +190,7 @@ ergänzt.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
   req-058, req-059, req-060, req-061, req-062, req-070, req-072,
-  req-073, req-074, req-077)
+  req-073, req-074, req-075, req-077)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

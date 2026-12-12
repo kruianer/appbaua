@@ -294,32 +294,6 @@ describe("req-074: ein Deploy je Handbuchseite", () => {
     expect(r.gates).toEqual([null]);
   });
 
-  it("Constraint: ein Requirement der Seite mit LAUFZEITVERHALTEN: ja deployt weiter selbst", async () => {
-    const r = bestellen();
-    const d = await executeStep(
-      r.repo,
-      requirement,
-      [],
-      r.deps({
-        runClaude: vi
-          .fn()
-          .mockResolvedValueOnce({ ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: ja" })
-          .mockResolvedValue({ ok: true, summary: "nachgewiesen", report: "DEV-NACHWEIS: gelungen\nalles da" }),
-        probeDev: vi.fn(async () => ({ ok: true }) as const),
-        awaitDevCommit: vi.fn(async () => ({ state: "unbekannt" as const })),
-        devProofKey: () => null,
-        readRepoFile: vi.fn(async (_d: string, rel: string) =>
-          rel === "delivery/devops.md"
-            ? "## Environments\n\n| Environment | Branch | URL |\n|---|---|---|\n| dev | dev | https://dev.x.de |\n"
-            : r.fs.get(rel) ?? null,
-        ),
-      }),
-    );
-    expect(d.kind).toBe("success");
-    expect(r.pushes.every((p) => !p.skipCi)).toBe(true);
-    expect(r.gates).toEqual([null]);
-  });
-
   it("AC10: zwei Repos gleichzeitig — nur das Repo, das seine Seite vollendet, deployt", async () => {
     const a = fakeRepo("ischenka", {
       [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
@@ -418,5 +392,327 @@ describe("req-074: ein Deploy je Handbuchseite", () => {
       r.deps({ commitAndPush: vi.fn(async () => ({ pushed: false, detail: NO_CHANGES_DETAIL })) }),
     );
     expect(d.kind).toBe("success");
+  });
+});
+
+// req-075: Ein Nachweis in dev je Handbuchseite statt je Requirement.
+
+const DEVOPS = "## Environments\n\n| Environment | Branch | URL |\n|---|---|---|\n| dev | dev | https://dev.x.de |\n";
+const PAGE = [
+  "---",
+  "status: ready",
+  "---",
+  "",
+  "# Bestellen",
+  "",
+  "## Beispiele",
+  "",
+  "- Anna bestellt zwei Kaffee und sieht die Bestellung in der Liste.",
+  "- Ben storniert seine Bestellung und sie verschwindet.",
+  "- Clara bestellt ohne Anmeldung und wird zur Anmeldung geschickt.",
+  "",
+  "## Bewusst nicht",
+  "",
+  "- Bezahlen.",
+  "",
+].join("\n");
+
+const JA = { ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: ja" };
+const NEIN = { ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" };
+const proofReport = (verdicts: Record<string, string>) => ({
+  ok: true,
+  summary: "nachgewiesen",
+  report: [
+    "Ich habe die Beispiele durchgespielt.",
+    ...Object.entries(verdicts).map(([id, v]) => `DEV-NACHWEIS: ${id}: ${v}`),
+  ].join("\n"),
+});
+
+/** Die Seite "bestellen" mit dev-URL und Handbuchseite. */
+function bestellenMitDev(over: Record<string, string> = {}) {
+  return fakeRepo("ischenka", {
+    [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+    [`${R}/ready/req-202-b.md`]: req("req-202", "bestellen"),
+    [`${R}/ready/req-203-c.md`]: req("req-203", "bestellen"),
+    ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    "delivery/devops.md": DEVOPS,
+    "guide/bestellen/page.md": PAGE,
+    ...over,
+  });
+}
+
+/** Die Abhängigkeiten zu dev, die mitschreiben, wie oft dev gefragt und nachgewiesen wurde. */
+function devDeps(opts: { probe?: () => { ok: true } | { ok: false; reason: string }; deployed?: string } = {}) {
+  const probes: (string | null)[] = [];
+  const awaited: (string | null)[] = [];
+  return {
+    probes,
+    awaited,
+    deps: {
+      probeDev: vi.fn(async (url: string | null) => {
+        probes.push(url);
+        return opts.probe ? opts.probe() : ({ ok: true } as const);
+      }),
+      awaitDevCommit: vi.fn(async (_u: string, commit: string | null) => {
+        awaited.push(commit);
+        return { state: "läuft" as const, running: opts.deployed ?? commit ?? "" };
+      }),
+      devProofKey: () => null,
+    } satisfies Partial<ExecuteDeps>,
+  };
+}
+
+/** Drei Läufe — einer je Requirement — mit den gegebenen Claude-Antworten. */
+async function buildPage(r: ReturnType<typeof fakeRepo>, claude: ReturnType<typeof vi.fn>, extra: Partial<ExecuteDeps>) {
+  const out = [];
+  for (let i = 0; i < 3; i++) out.push(await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...extra })));
+  return out;
+}
+
+const prompts = (claude: ReturnType<typeof vi.fn>) => claude.mock.calls.map((c) => String(c[1]));
+const proofPrompts = (claude: ReturnType<typeof vi.fn>) => prompts(claude).filter((p) => p.includes("DEV-NACHWEIS"));
+
+describe("req-075: ein Nachweis in dev je Handbuchseite", () => {
+  it("AC1: req-201 mit guide: und LAUFZEITVERHALTEN: ja löst KEINEN eigenen Deploy aus und wartet in in-progress/", async () => {
+    const r = bestellenMitDev();
+    const dev = devDeps();
+    const d = await executeStep(r.repo, requirement, [], r.deps({ runClaude: vi.fn(async () => JA), ...dev.deps }));
+    expect(d.kind).toBe("success");
+    expect(r.deploys()).toBe(0);
+    expect(r.pushes.every((p) => p.skipCi)).toBe(true);
+    expect(dev.probes).toHaveLength(0);
+    expect(r.fs.has(`${R}/in-progress/req-201-a.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-201-a.md`)).toBe(false);
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({ bestellen: ["req-201-a.md"] });
+    expect(d.kind === "success" && d.message).toContain("Nachweis in dev folgt mit der Seite bestellen");
+  });
+
+  it("AC1: der nächste Lauf legt das wartende Requirement nicht zurück nach ready/ und zählt es nicht als offen", async () => {
+    const r = bestellenMitDev();
+    const claude = vi.fn(async () => JA);
+    await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps }));
+    const d = await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps }));
+    expect(r.fs.has(`${R}/in-progress/req-201-a.md`)).toBe(true);
+    expect(r.fs.has(`${R}/ready/req-201-a.md`)).toBe(false);
+    const msg = d.kind === "success" ? d.message : "";
+    expect(msg).toContain("es wartet noch req-203");
+    expect(r.deploys()).toBe(0);
+  });
+
+  it("AC1: auch wenn der Arbeitslauf die .md selbst nach done/ legt, wartet sie in in-progress/", async () => {
+    const r = bestellenMitDev();
+    const claude = vi.fn(async () => {
+      const c = r.fs.get(`${R}/in-progress/req-201-a.md`)!;
+      r.fs.delete(`${R}/in-progress/req-201-a.md`);
+      r.fs.set(`${R}/done/req-201-a.md`, c);
+      return JA;
+    });
+    await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps }));
+    expect(r.fs.has(`${R}/in-progress/req-201-a.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-201-a.md`)).toBe(false);
+  });
+
+  it("AC2: Deploy durch, dev liefert den Stand aus — EIN Nachweis-Lauf weist alle drei nach, gegen den Stand des Sammel-Deploys", async () => {
+    const r = bestellenMitDev();
+    const dev = devDeps();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(proofReport({ "req-201": "gelungen — a", "req-202": "gelungen — b", "req-203": "gelungen — c" }));
+    const [, , last] = await buildPage(r, claude, dev.deps);
+    expect(last.kind).toBe("success");
+    expect(r.deploys()).toBe(1);
+    expect(proofPrompts(claude)).toHaveLength(1);
+    const p = proofPrompts(claude)[0];
+    for (const id of ["req-201", "req-202", "req-203"]) expect(p).toContain(id);
+    expect(p).toContain("https://dev.x.de");
+    expect(dev.probes).toHaveLength(1);
+    expect(dev.awaited).toEqual(["abc1234"]);
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) {
+      expect(r.fs.has(`${R}/done/${f}`)).toBe(true);
+      expect(r.fs.has(`${R}/in-progress/${f}`)).toBe(false);
+    }
+    // Die Ablage nach done/ geht ohne zweiten Deploy hinaus.
+    expect(r.pushes.at(-1)?.message).toContain("Nachweis in dev");
+    expect(r.pushes.at(-1)?.skipCi).toBe(true);
+  });
+
+  it("AC3: der Verlauf nennt je Requirement einzeln, was festgestellt wurde — ohne Zugangsdaten", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(
+        proofReport({
+          "req-201": "gelungen — Liste zeigt Annas Bestellung",
+          "req-202": "gelungen — Storno entfernt sie, password=geheim123",
+          "req-203": "gelungen — Anmeldung erscheint",
+        }),
+      );
+    const [, , last] = await buildPage(r, claude, devDeps().deps);
+    const msg = last.kind === "success" ? last.message : "";
+    expect(msg).toContain("req-201: Nachweis in dev: Liste zeigt Annas Bestellung");
+    expect(msg).toContain("req-202: Nachweis in dev: Storno entfernt sie");
+    expect(msg).toContain("req-203: Nachweis in dev: Anmeldung erscheint");
+    expect(msg).not.toContain("geheim123");
+  });
+
+  it("AC4: der Nachweis-Lauf spielt die drei Beispiele der Handbuchseite durch", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(proofReport({ "req-201": "gelungen", "req-202": "gelungen", "req-203": "gelungen" }));
+    await buildPage(r, claude, devDeps().deps);
+    const p = proofPrompts(claude)[0];
+    expect(p).toContain("guide/bestellen/page.md");
+    expect(p).toContain("1. Anna bestellt zwei Kaffee und sieht die Bestellung in der Liste.");
+    expect(p).toContain("2. Ben storniert seine Bestellung und sie verschwindet.");
+    expect(p).toContain("3. Clara bestellt ohne Anmeldung und wird zur Anmeldung geschickt.");
+    expect(p).not.toContain("Bezahlen");
+  });
+
+  it("AC5: misslingt der Nachweis für req-202, liegt NUR req-202 in failed/ — req-201 und req-203 in done/", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(
+        proofReport({ "req-201": "gelungen — ok", "req-202": "misslungen — Storno bleibt stehen", "req-203": "gelungen — ok" }),
+      );
+    const [, , last] = await buildPage(r, claude, devDeps().deps);
+    expect(r.fs.has(`${R}/failed/req-202-b.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-201-a.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-203-c.md`)).toBe(true);
+    expect(r.fs.has(`${R}/in-progress/req-202-b.md`)).toBe(false);
+    expect(last.kind).toBe("error");
+    expect("message" in last && last.message).toContain("req-202: Nachweis in dev misslungen: Storno bleibt stehen");
+  });
+
+  it("AC5: meldet der Lauf für ein Requirement nichts, gilt es als nicht nachgewiesen — nur dieses", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(proofReport({ "req-201": "gelungen", "req-203": "gelungen" }));
+    await buildPage(r, claude, devDeps().deps);
+    expect(r.fs.has(`${R}/failed/req-202-b.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-201-a.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-203-c.md`)).toBe(true);
+  });
+
+  it("AC6: nur req-202 hat LAUFZEITVERHALTEN: ja — der Nachweis-Lauf prüft NUR req-202", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(NEIN)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(NEIN)
+      .mockResolvedValueOnce(proofReport({ "req-202": "gelungen — ok" }));
+    const [first, , last] = await buildPage(r, claude, devDeps().deps);
+    expect(first.kind).toBe("success");
+    expect(r.fs.has(`${R}/done/req-201-a.md`)).toBe(true);
+    const p = proofPrompts(claude);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toContain("req-202");
+    expect(p[0]).not.toContain("req-201");
+    expect(p[0]).not.toContain("req-203");
+    expect(last.kind).toBe("success");
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/done/${f}`)).toBe(true);
+  });
+
+  it("AC6: braucht kein Requirement der Seite einen Nachweis, gibt es keinen Nachweis-Lauf", async () => {
+    const r = bestellenMitDev();
+    const dev = devDeps();
+    const claude = vi.fn(async () => NEIN);
+    const [, , last] = await buildPage(r, claude, dev.deps);
+    expect(last.kind).toBe("success");
+    expect(proofPrompts(claude)).toHaveLength(0);
+    expect(dev.probes).toHaveLength(0);
+  });
+
+  it("AC7: dev antwortet nicht — alle Requirements der Seite mit LAUFZEITVERHALTEN: ja in failed/, der Verlauf nennt dev", async () => {
+    const r = bestellenMitDev();
+    const dev = devDeps({ probe: () => ({ ok: false, reason: "https://dev.x.de antwortet nicht (fetch failed) — 10 Versuch(e)" }) });
+    const claude = vi.fn().mockResolvedValueOnce(JA).mockResolvedValueOnce(NEIN).mockResolvedValueOnce(JA);
+    const [, , last] = await buildPage(r, claude, dev.deps);
+    expect(r.fs.has(`${R}/failed/req-201-a.md`)).toBe(true);
+    expect(r.fs.has(`${R}/failed/req-203-c.md`)).toBe(true);
+    expect(r.fs.has(`${R}/done/req-202-b.md`)).toBe(true);
+    expect(proofPrompts(claude)).toHaveLength(0);
+    expect(last.kind).toBe("error");
+    const msg = "message" in last ? last.message : "";
+    expect(msg).toContain("dev-Umgebung nicht erreichbar");
+    expect(msg).toContain("https://dev.x.de antwortet nicht");
+  });
+
+  it("AC7: dev liefert den Stand der Seite nicht aus — dasselbe", async () => {
+    const r = bestellenMitDev();
+    const dev = devDeps();
+    const claude = vi.fn(async () => JA);
+    const deps = {
+      ...dev.deps,
+      awaitDevCommit: vi.fn(async () => ({ state: "alt" as const, running: "fff0000fff0000" })),
+    };
+    const [, , last] = await buildPage(r, claude, deps);
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/failed/${f}`)).toBe(true);
+    expect("message" in last && last.message).toContain("dev liefert den neuen Stand nicht aus");
+  });
+
+  it("AC8: scheitert der Nachweis NUR am fehlenden Zugang, liegt KEIN Requirement der Seite in failed/", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(
+        proofReport({ "req-201": "ohne Zugang — Liste hinter Anmeldung", "req-202": "ohne Zugang — dito", "req-203": "gelungen — ok" }),
+      );
+    const [, , last] = await buildPage(r, claude, devDeps().deps);
+    expect(last.kind).toBe("success");
+    expect([...r.fs.keys()].filter((k) => k.startsWith(`${R}/failed/`))).toEqual([]);
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/done/${f}`)).toBe(true);
+    expect("message" in last && last.message).toContain("req-201: Nachweis in dev ohne Zugang zu Teilen");
+  });
+
+  it("Constraint: bricht ein Lauf vor dem Deploy ab, liefert der nächste die Seite aus und weist die wartenden nach", async () => {
+    const r = fakeRepo("ischenka", {
+      [`${R}/done/req-201-a.md`]: req("req-201", "bestellen", true),
+      [`${R}/in-progress/req-202-b.md`]: req("req-202", "bestellen", true),
+      [PAGE_PENDING_FILE]: JSON.stringify({ bestellen: ["req-201-a.md", "req-202-b.md"] }),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+      "delivery/devops.md": DEVOPS,
+      "guide/bestellen/page.md": PAGE,
+    });
+    const claude = vi.fn(async () => proofReport({ "req-202": "gelungen — ok" }));
+    const d = await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps }));
+    expect(d.kind).toBe("success");
+    expect(r.deploys()).toBe(1);
+    expect(proofPrompts(claude)).toHaveLength(1);
+    expect(r.fs.has(`${R}/done/req-202-b.md`)).toBe(true);
+  });
+
+  it("Constraint: ist die volle Suite am Ende rot, geht auch das wartende Requirement zurück nach ready/ — kein Nachweis", async () => {
+    const r = bestellenMitDev();
+    const claude = vi.fn(async () => JA);
+    let calls = 0;
+    const red = (): TestGateResult =>
+      ++calls >= 3
+        ? { status: "red", command: "npm test", reason: "1 failed", failures: 1 }
+        : { status: "green", command: "npx vitest related --run", reason: "", scope: "related" };
+    for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps, gate: red }));
+    expect(proofPrompts(claude)).toHaveLength(0);
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/ready/${f}`)).toBe(true);
   });
 });

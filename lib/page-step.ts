@@ -1,11 +1,34 @@
 import type { ExecuteDeps, StepDecision } from "./execute-step";
+import type { ClaudeOutcome } from "./claude-runner";
 import { NO_CHANGES_DETAIL } from "./workspace";
 import {
   REQUIREMENTS_DIR,
   doneDir,
+  failedDir,
   inProgressDir,
   readyDir,
 } from "./task-source";
+import {
+  DEV_UNREACHABLE_MESSAGE,
+  NO_DEV_URL_REASON,
+  OWN_STATE_NOT_DELIVERED_MESSAGE,
+  devProofText,
+  oldStateText,
+  proofCounts,
+  type DevCommitState,
+  type DevProof,
+  type ProbeResult,
+} from "./dev-proof";
+import { DEVOPS_FILE, devUrlFrom } from "./doc-screenshots";
+import { pagePath } from "./guide";
+import {
+  pageDevDownText,
+  pageExamples,
+  pageProofLine,
+  pageProofPrompt,
+  parsePageProof,
+  type ProofItem,
+} from "./page-proof";
 import {
   GATE_RED_MESSAGE,
   NOT_RUNNABLE_MESSAGE,
@@ -18,6 +41,7 @@ import {
   WORKFLOWS_DIR,
   completeText,
   deployTriggerFrom,
+  listLabels,
   guideOfRequirement,
   noDispatchText,
   pageRedText,
@@ -49,6 +73,10 @@ function push(ctx: PageCtx, message: string, opts: { skipCi?: boolean; allowEmpt
   return ctx.d.commitAndPush(ctx.dir, message, ctx.token, { branch: ctx.branch, ...opts });
 }
 
+async function headOf(ctx: PageCtx): Promise<string | null> {
+  return ctx.d.headCommit(ctx.dir).catch(() => null);
+}
+
 /** Die Liste der fertigen, noch nicht ausgelieferten Requirements dieses Repos. */
 export async function readPending(ctx: PageCtx): Promise<PagePending> {
   return parsePending(await ctx.d.readRepoFile(ctx.dir, PAGE_PENDING_FILE).catch(() => null));
@@ -60,7 +88,9 @@ export async function writePending(ctx: PageCtx, pending: PagePending): Promise<
 
 /**
  * Die Requirements der Seite, die noch warten — in ready/ oder in-progress/,
- * außer `except` (dem, das gerade gebaut wird).
+ * außer `except` (dem, das gerade gebaut wird). Was in in-progress/ liegt und
+ * in der Liste der Seite steht, ist fertig und wartet nur auf den Nachweis in
+ * dev (req-075) — das zählt nicht als offen.
  */
 export async function openOfPage(
   ctx: PageCtx,
@@ -68,10 +98,13 @@ export async function openOfPage(
   except: string | null = null,
 ): Promise<string[]> {
   const open: string[] = [];
+  const awaitingProof = new Set((await readPending(ctx))[chapter] ?? []);
   for (const folder of [readyDir(REQUIREMENTS_DIR), inProgressDir(REQUIREMENTS_DIR)]) {
     const files = await ctx.d.listReady(ctx.dir, folder).catch(() => [] as string[]);
+    const isInProgress = folder === inProgressDir(REQUIREMENTS_DIR);
     for (const f of files) {
       if (!f.toLowerCase().endsWith(".md") || f === except || open.includes(f)) continue;
+      if (isInProgress && awaitingProof.has(f)) continue;
       const content = await ctx.d.readRepoFile(ctx.dir, `${folder}/${f}`).catch(() => null);
       if (guideOfRequirement(content) === chapter) open.push(f);
     }
@@ -80,7 +113,8 @@ export async function openOfPage(
 }
 
 export type Delivered =
-  | { ok: true; text: string; pushDetail: string }
+  /** `commit`: der Stand, den der Deploy der Seite ausliefert (req-075). */
+  | { ok: true; text: string; pushDetail: string; commit: string | null }
   | { ok: false; detail: string };
 
 /**
@@ -114,6 +148,9 @@ export async function deliverPage(
   if (trigger?.dispatch && !/^(main|master)$/.test(ctx.branch)) {
     const first = await push(ctx, commitMsg, { skipCi: true });
     if (pushFailed(first)) return { ok: false, detail: first.detail };
+    // Der Workflow baut, was beim Start auf dem Branch liegt — das ist der
+    // Stand der Seite, nicht der des Aufräum-Commits danach.
+    const dispatched = await headOf(ctx);
     const started = await d
       .dispatchDeploy(ctx.repoUrl, trigger.file, ctx.branch, ctx.token)
       .catch((err: unknown) => ({ ok: false, detail: String(err) }));
@@ -127,6 +164,7 @@ export async function deliverPage(
         ok: true,
         text: completeText(chapter, mds, `workflow_dispatch: ${started.detail}`),
         pushDetail: `${first.detail}${note}`,
+        commit: dispatched,
       };
     }
     // Der Start ging nicht (fehlende Berechtigung des Tokens, GitHub nicht
@@ -139,6 +177,7 @@ export async function deliverPage(
       ok: true,
       text: completeText(chapter, mds, `${started.detail} — stattdessen über einen Push ausgelöst`),
       pushDetail: first.detail,
+      commit: await headOf(ctx),
     };
   }
 
@@ -149,6 +188,7 @@ export async function deliverPage(
     ok: true,
     text: `${completeText(chapter, mds, "über den Push")} — ${noDispatchText(ctx.repoName, trigger)}`,
     pushDetail: pushed.detail,
+    commit: await headOf(ctx),
   };
 }
 
@@ -203,6 +243,139 @@ export async function requeuePage(
   return ` — ${pageRedText(chapter, back)} (${detail})`;
 }
 
+/** Ein Claude-Lauf im Arbeitsverzeichnis des Repos (für den Nachweis). */
+export type RunClaude = (prompt: string) => Promise<ClaudeOutcome>;
+
+export type PageProven = {
+  /** Für den Verlauf: je Requirement, was festgestellt wurde — oder "" ohne Nachweis. */
+  text: string;
+  proven: string[];
+  failed: string[];
+};
+
+/**
+ * req-075: Die ausgelieferte Seite in EINEM Lauf in dev nachweisen.
+ *
+ * Nachzuweisen sind die Requirements der Seite, deren .md noch in
+ * in-progress/ liegt — dort wartet nur, was einen Nachweis braucht; alles
+ * andere ist schon in done/. Antwortet dev nicht oder liefert es den Stand
+ * der Seite nicht aus, gilt das für alle von ihnen. Sonst spielt ein Lauf die
+ * Beispiele der Handbuchseite durch und urteilt je Requirement: was gelingt
+ * (oder nur am Zugang scheitert), geht nach done/, was misslingt, nach
+ * failed/ — nur dieses.
+ */
+export async function provePage(
+  ctx: PageCtx,
+  chapter: string,
+  mds: string[],
+  commit: string | null,
+  claude: RunClaude,
+): Promise<PageProven> {
+  const { d } = ctx;
+  const progress = inProgressDir(REQUIREMENTS_DIR);
+  const items: ProofItem[] = [];
+  for (const md of [...new Set(mds)].sort()) {
+    const rel = `${progress}/${md}`;
+    if ((await d.readRepoFile(ctx.dir, rel).catch(() => null)) !== null) items.push({ md, rel });
+  }
+  if (items.length === 0) return { text: "", proven: [], failed: [] };
+  const all = items.map((i) => i.md);
+
+  const devUrl = devUrlFrom(await d.readRepoFile(ctx.dir, DEVOPS_FILE).catch(() => null));
+  const delivered = await d
+    .workDelivered(ctx.dir, ctx.branch)
+    .catch(() => ({ ok: true }) as const);
+  let down: string | null = null;
+  let deployed: DevCommitState = { state: "unbekannt" };
+  if (!delivered.ok) {
+    down = `${DEV_UNREACHABLE_MESSAGE}: ${OWN_STATE_NOT_DELIVERED_MESSAGE} — ${delivered.reason}`;
+  } else {
+    const probe: ProbeResult = await d
+      .probeDev(devUrl)
+      .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
+    if (!probe.ok || !devUrl) {
+      down = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
+    } else {
+      // Sein Stand ist der des Sammel-Deploys der Seite (req-075, Constraints).
+      deployed = await d
+        .awaitDevCommit(devUrl, commit)
+        .catch((): DevCommitState => ({ state: "unbekannt" }));
+      if (deployed.state === "alt" && commit) down = oldStateText(commit, deployed.running);
+    }
+  }
+
+  const key = d.devProofKey();
+  const secrets = key ? [ctx.token, key] : [ctx.token];
+  let results: Map<string, DevProof>;
+  if (down !== null || !devUrl) {
+    results = new Map();
+  } else {
+    const page = await d.readRepoFile(ctx.dir, pagePath(chapter)).catch(() => null);
+    const run = await claude(
+      pageProofPrompt({
+        chapter,
+        pagePath: pagePath(chapter),
+        items,
+        examples: pageExamples(page),
+        devUrl,
+        commit,
+        deployed,
+        hasAccessKey: key !== null,
+      }),
+    ).catch((err: unknown): ClaudeOutcome => ({ ok: false, summary: String(err), report: "" }));
+    results = run.ok
+      ? parsePageProof(run.report, all)
+      : new Map(
+          all.map((md) => [
+            md,
+            { verdict: "misslungen" as const, findings: `Nachweis-Lauf fehlgeschlagen: ${run.summary}` },
+          ]),
+        );
+  }
+
+  // Der Nachweis ändert nichts am Code — was der Lauf trotzdem hinterließ, geht
+  // nicht mit hinaus.
+  await d.discardChanges(ctx.dir).catch(() => {});
+  const proven: string[] = [];
+  const failed: string[] = [];
+  const lines: string[] = [];
+  for (const { md, rel } of items) {
+    const proof = results.get(md);
+    const ok = down === null && proof !== undefined && proofCounts(proof);
+    const target = ok ? `${doneDir(REQUIREMENTS_DIR)}/${md}` : `${failedDir(REQUIREMENTS_DIR)}/${md}`;
+    await d.moveMd(ctx.dir, rel, target).catch(() => {});
+    (ok ? proven : failed).push(md);
+    if (proof) lines.push(pageProofLine(md, devProofText(proof, secrets)));
+  }
+  const pushed = await push(ctx, `worker: Seite ${chapter} — Nachweis in dev`, { skipCi: true });
+  const pushNote = pushFailed(pushed) ? ` (Push fehlgeschlagen: ${pushed.detail})` : "";
+  const head =
+    down !== null
+      ? pageDevDownText(chapter, all, down)
+      : `Nachweis der Seite ${chapter} in einem Lauf: ${lines.join(" | ")}` +
+        (failed.length > 0 ? ` — ${listLabels(failed)} nach failed/` : "");
+  return { text: `${head}${pushNote}`, proven, failed };
+}
+
+/** Die Seite ausliefern und danach in dev nachweisen (req-074 + req-075). */
+export async function deliverAndProve(
+  ctx: PageCtx,
+  chapter: string,
+  mds: string[],
+  commitMsg: string,
+  claude: RunClaude,
+): Promise<(Delivered & { ok: false }) | { ok: true; text: string; pushDetail: string; proof: PageProven }> {
+  const delivered = await deliverPage(ctx, chapter, mds, commitMsg);
+  if (!delivered.ok) return delivered;
+  const proof = await provePage(ctx, chapter, mds, delivered.commit, claude);
+  return {
+    ok: true,
+    text: proof.text ? `${delivered.text} — ${proof.text}` : delivered.text,
+    pushDetail: delivered.pushDetail,
+    proof,
+  };
+}
+
 /**
  * Seiten, deren Requirements alle fertig sind, die aber nie ausgeliefert
  * wurden — weil ein Lauf zwischen Push und Deploy abbrach, oder weil das
@@ -213,6 +386,7 @@ export async function requeuePage(
 export async function finishLeftoverPage(
   ctx: PageCtx,
   gate: () => Promise<TestGateResult>,
+  claude: RunClaude,
 ): Promise<StepDecision | null> {
   const pending = await readPending(ctx);
   for (const chapter of Object.keys(pending).sort()) {
@@ -231,7 +405,13 @@ export async function finishLeftoverPage(
         md: last,
       };
     }
-    const delivered = await deliverPage(ctx, chapter, mds, `worker: Seite ${chapter} ausliefern`);
+    const delivered = await deliverAndProve(
+      ctx,
+      chapter,
+      mds,
+      `worker: Seite ${chapter} ausliefern`,
+      claude,
+    );
     if (!delivered.ok) {
       return {
         kind: "error",
@@ -240,7 +420,7 @@ export async function finishLeftoverPage(
       };
     }
     return {
-      kind: "success",
+      kind: delivered.proof.failed.length > 0 ? "error" : "success",
       message: `${delivered.text} — ${delivered.pushDetail}${testGateNote(result)}`,
       md: last,
     };

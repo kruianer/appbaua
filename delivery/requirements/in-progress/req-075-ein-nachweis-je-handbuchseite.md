@@ -46,36 +46,36 @@ brauchen — sie sind nicht fertig.
 
 # Abnahmekriterien
 
-- [ ] Gegeben req-201 trägt `guide: bestellen` und
+- [x] Gegeben req-201 trägt `guide: bestellen` und
       `LAUFZEITVERHALTEN: ja`, wenn der Worker es fertigstellt, dann
       löst er KEINEN eigenen Deploy aus.
 
-- [ ] Gegeben die Seite "bestellen" besteht aus req-201, req-202 und
+- [x] Gegeben die Seite "bestellen" besteht aus req-201, req-202 und
       req-203, alle mit `LAUFZEITVERHALTEN: ja`, wenn der Deploy durch
       ist und dev den Stand ausliefert, dann weist der Worker in EINEM
       Nachweis-Lauf alle drei nach.
 
-- [ ] Gegeben dasselbe, wenn der Lauf endet, dann nennt der Verlauf je
+- [x] Gegeben dasselbe, wenn der Lauf endet, dann nennt der Verlauf je
       Requirement einzeln, was festgestellt wurde.
 
-- [ ] Gegeben dasselbe und `guide/bestellen/page.md` hat drei Einträge
+- [x] Gegeben dasselbe und `guide/bestellen/page.md` hat drei Einträge
       unter `## Beispiele`, wenn der Nachweis-Lauf läuft, dann spielt er
       diese drei Beispiele durch.
 
-- [ ] Gegeben dasselbe und der Nachweis für req-202 misslingt, wenn der
+- [x] Gegeben dasselbe und der Nachweis für req-202 misslingt, wenn der
       Lauf endet, dann liegt req-202 in `failed/` und req-201 und
       req-203 in `done/`.
 
-- [ ] Gegeben die Seite besteht aus req-201 bis req-203, wobei nur
+- [x] Gegeben die Seite besteht aus req-201 bis req-203, wobei nur
       req-202 `LAUFZEITVERHALTEN: ja` hat, wenn der Deploy durch ist,
       dann prüft der Nachweis-Lauf NUR req-202.
 
-- [ ] Gegeben eine deployte Seite und dev antwortet nicht, wenn der
+- [x] Gegeben eine deployte Seite und dev antwortet nicht, wenn der
       Worker aufgibt, dann liegen alle Requirements der Seite mit
       `LAUFZEITVERHALTEN: ja` in `failed/` und der Verlauf nennt dev als
       Grund.
 
-- [ ] Gegeben eine deployte Seite und der Nachweis scheitert NUR am
+- [x] Gegeben eine deployte Seite und der Nachweis scheitert NUR am
       fehlenden Zugang („ohne Zugang"), wenn der Lauf endet, dann liegt
       KEIN Requirement der Seite in `failed/`.
 
