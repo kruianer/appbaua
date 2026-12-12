@@ -56,6 +56,14 @@ es nicht: die Ansicht leitet ihn aus dem Git-Vergleich gegen den
 Commit ab, aus dem der Worker die Seite zuletzt gebaut hat. Darum muss
 nichts in eine Datei des Betreibers schreiben.
 
+Eine Seite auf `ready`, die vom zuletzt gebauten Stand abweicht, macht
+der Task-Typ "Handbuch" (req-077) zu Requirements: je Punkt unter
+`## So funktioniert es` eines, bei einer schon gebauten Seite nur für
+den Unterschied. Sie tragen `guide: <kapitel>` im Frontmatter und gehen
+direkt nach `delivery/requirements/ready/`. Aus welchem Stand gebaut
+wurde, merkt sich der Worker außerhalb des Repos. Der Typ kommt
+ausgeschaltet an.
+
 Die Skills dazu: `write-guide` schreibt und pflegt eine Kapitelseite,
 `write-mockup` baut die Attrappen, `publish-guide` richtet die
 Veröffentlichung als Website ein.
@@ -162,7 +170,7 @@ ergänzt.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
   req-058, req-059, req-060, req-061, req-062, req-070, req-072,
-  req-073)
+  req-073, req-077)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

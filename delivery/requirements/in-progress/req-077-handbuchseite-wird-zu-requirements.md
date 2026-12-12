@@ -43,71 +43,71 @@ widerspricht der Vision —, steht der Grund im Verlauf.
 
 # Abnahmekriterien
 
-- [ ] Gegeben `guide/bestellen/page.md` steht auf `status: ready` mit
+- [x] Gegeben `guide/bestellen/page.md` steht auf `status: ready` mit
       drei Punkten unter `## So funktioniert es` und wurde noch nie
       gebaut, wenn der Handbuch-Lauf durch ist, dann liegen drei neue
       .md in `delivery/requirements/ready/`.
 
-- [ ] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann steht
+- [x] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann steht
       `guide: bestellen` in ihrem Frontmatter.
 
-- [ ] Gegeben dasselbe und die höchste Nummer im Repo ist req-040, wenn
+- [x] Gegeben dasselbe und die höchste Nummer im Repo ist req-040, wenn
       der Lauf durch ist, dann heißen die drei Dateien req-041, req-042
       und req-043.
 
-- [ ] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann hat
+- [x] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann hat
       sie dieselben Abschnitte wie ein von Hand geschriebenes
       Requirement, darunter mindestens ein Abnahmekriterium der Form
       "dann passiert NICHT".
 
-- [ ] Gegeben `guide/bestellen/page.md` hat einen Abschnitt
+- [x] Gegeben `guide/bestellen/page.md` hat einen Abschnitt
       `## Technisch` mit dem Satz "Bestellungen als eigene Tabelle",
       wenn der Lauf durch ist, dann steht dieser Satz in den Constraints
       JEDES der drei Requirements.
 
-- [ ] Gegeben `guide/bestellen/screens/karte.html` existiert, wenn der
+- [x] Gegeben `guide/bestellen/screens/karte.html` existiert, wenn der
       Lauf durch ist, dann nennt mindestens ein Requirement diese Datei
       und sagt, dass ihr eng zu folgen ist.
 
-- [ ] Gegeben `guide/regeln/page.md` hat einen Abschnitt
+- [x] Gegeben `guide/regeln/page.md` hat einen Abschnitt
       `## Immer gilt` mit zwei Sätzen, wenn der Lauf durch ist, dann
       steht jeder der beiden Sätze als Abnahmekriterium der Form "dann
       passiert NICHT" in einem Requirement.
 
-- [ ] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ergänze
+- [x] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ergänze
       einen Satz unter `## Regeln`, wenn der nächste Handbuch-Lauf durch
       ist, dann entsteht genau EIN Requirement, und es beschreibt diesen
       Satz.
 
-- [ ] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ändere
+- [x] Gegeben `guide/bestellen/page.md` wurde gebaut und ich ändere
       nichts, wenn der Handbuch-Lauf läuft, dann entsteht KEIN
       Requirement und der Verlauf sagt, dass die Seite dem gebauten
       Stand entspricht.
 
-- [ ] Gegeben `guide/lager/page.md` steht auf `status: draft`, wenn der
+- [x] Gegeben `guide/lager/page.md` steht auf `status: draft`, wenn der
       Handbuch-Lauf läuft, dann entsteht KEIN Requirement für diese
       Seite.
 
-- [ ] Gegeben `guide/bestellen/page.md` steht auf `ready` und
+- [x] Gegeben `guide/bestellen/page.md` steht auf `ready` und
       widerspricht einem Prinzip aus `delivery/vision.md`, wenn der Lauf
       durch ist, dann entsteht KEIN Requirement und der Verlauf nennt
       das Prinzip.
 
-- [ ] Gegeben zwei Seiten stehen auf `ready` und weichen ab, wenn ein
+- [x] Gegeben zwei Seiten stehen auf `ready` und weichen ab, wenn ein
       Handbuch-Lauf durch ist, dann hat er genau EINE davon bearbeitet.
 
-- [ ] Gegeben dasselbe, wenn der Durchgang weiterläuft, dann bearbeitet
+- [x] Gegeben dasselbe, wenn der Durchgang weiterläuft, dann bearbeitet
       ein weiterer Handbuch-Lauf desselben Repos am selben Tag die
       zweite Seite.
 
 - [x] Gegeben der Task-Typ "Handbuch" erscheint zum ersten Mal in der
       Liste, wenn ich die Tasks-Seite öffne, dann ist er ausgeschaltet.
 
-- [ ] Gegeben ein Repo hat keinen Ordner `guide/`, wenn der
+- [x] Gegeben ein Repo hat keinen Ordner `guide/`, wenn der
       Handbuch-Lauf läuft, dann entsteht KEIN Requirement und der Lauf
       gilt NICHT als fehlgeschlagen.
 
-- [ ] Gegeben `guide/bestellen/page.md` steht auf `ready` und der Lauf
+- [x] Gegeben `guide/bestellen/page.md` steht auf `ready` und der Lauf
       hat die Requirements geschrieben, wenn ich die Datei danach
       ansehe, dann ist sie unverändert — `status` steht weiter auf
       `ready`.

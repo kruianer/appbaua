@@ -190,6 +190,14 @@ CREATE TABLE IF NOT EXISTS idea_mentions (
   mentions JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
+-- req-077: aus welchem Stand der Worker jede Handbuchseite (guide/) zuletzt
+-- gebaut hat, je Repo und Kapitel. Nie im Ziel-Repo — guide/ gehört dem
+-- Betreiber.
+CREATE TABLE IF NOT EXISTS guide_builds (
+  id      TEXT PRIMARY KEY,
+  records JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
 -- Passkey authentication (req-023). Person ≠ operator context: a user signs
 -- in with a passkey; the app itself is worked in a single operator's context
 -- (n:m-capable in shape, not built out — one operator, one-or-more users).

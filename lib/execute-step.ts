@@ -87,6 +87,19 @@ import {
 } from "./idea-release";
 import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
+  type GuideWork,
+  GUIDE_UNCHANGED_PREFIX,
+  finishGuide,
+  guideChanges,
+  guidePoints,
+  pickGuidePage,
+  unchangedText,
+} from "./guide-step";
+import { guidePrompt } from "./guide";
+import { getGuideStore } from "./guide-store";
+import type { GuideRecords } from "./guide";
+import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
+import {
   type DevCommitState,
   type ProbeResult,
   DEV_UNREACHABLE_MESSAGE,
@@ -418,6 +431,10 @@ export type ExecuteDeps = {
   getIdeaMentions: () => Promise<IdeaMentions>;
   /** Remember which ideas this reminder named (req-057). */
   setIdeaMentions: (mentions: IdeaMentions) => Promise<void>;
+  /** Aus welchem Stand jede Handbuchseite gebaut wurde (req-077) — außerhalb des Repos. */
+  getGuideRecords: () => Promise<GuideRecords>;
+  /** Den gebauten Stand einer Handbuchseite festhalten (req-077). */
+  setGuideRecords: (records: GuideRecords) => Promise<void>;
   now: () => Date;
   token: string | undefined;
 };
@@ -524,6 +541,8 @@ const defaultDeps = (): ExecuteDeps => ({
   setNetworkAbortCounts: (counts) => getNetworkAbortStore().set(counts),
   getIdeaMentions: () => getIdeaReminderStore().get(),
   setIdeaMentions: (mentions) => getIdeaReminderStore().set(mentions),
+  getGuideRecords: () => getGuideStore().get(),
+  setGuideRecords: (records) => getGuideStore().set(records),
   now: () => new Date(),
   token: process.env.GITHUB_TOKEN,
 });
@@ -583,8 +602,6 @@ async function runStep(
 ): Promise<StepDecision> {
   const d: ExecuteDeps = { ...defaultDeps(), ...deps };
   const src = sourceFor(taskType.id);
-  // req-077: der Handbuch-Lauf ist noch nicht gebaut — bis dahin tut er nichts.
-  if (src.kind === "guide") return { kind: "skip" };
 
   // The work item, claimed further below. Declared up here so every decision
   // can report it (req-015) — including the ones taken before a claim happens.
@@ -597,7 +614,7 @@ async function runStep(
    * anything yet — an aborted step names no file, because it worked on none.
    */
   const runMd = (): string | null =>
-    isQueueDriven(src.kind) ? mdName : RECURRING_MD;
+    isQueueDriven(src.kind) || src.kind === "guide" ? mdName : RECURRING_MD;
 
   if (!d.token) {
     return {
@@ -690,6 +707,31 @@ async function runStep(
         shot: [],
         missing: [{ page: "/", reason: `Screenshot-Lauf abgebrochen: ${String(err)}` }],
       }));
+  }
+
+  // req-077: der Handbuch-Lauf nimmt EINE Seite auf ready, die vom zuletzt
+  // behandelten Stand abweicht. Wartet keine — auch, wenn es gar kein guide/
+  // gibt —, ist das kein Fehler: still, bis auf einmal am Tag den Hinweis,
+  // dass freigegebene Seiten dem gebauten Stand entsprechen (AC9, AC15).
+  let guide: GuideWork | null = null;
+  let guideReadyBefore: string[] = [];
+  let guideCommit: string | null = null;
+  if (src.kind === "guide") {
+    const picked = await pickGuidePage(d, dir, repo.name);
+    if (picked.kind === "none") {
+      if (
+        picked.built.length > 0 &&
+        !reportedTodayForRepo(recentLog, repo.name, taskType.label, GUIDE_UNCHANGED_PREFIX, d.now())
+      ) {
+        return { kind: "success", message: unchangedText(picked.built), md: RECURRING_MD };
+      }
+      return { kind: "skip" };
+    }
+    guide = picked.work;
+    mdName = guide.pagePath;
+    await d.setCurrentMd(mdName);
+    guideReadyBefore = await d.listReady(dir, readyDir(REQUIREMENTS_DIR));
+    guideCommit = await d.headCommit(dir).catch(() => null);
   }
 
   // Pick the work item and claim it by moving it into in-progress/ (req-008).
@@ -813,6 +855,19 @@ async function runStep(
       ideaDir: IDEA_DIR,
       feedbackDoneDir: doneDir("delivery/feedback"),
       visionFile: "delivery/vision.md",
+    });
+  } else if (src.kind === "guide" && guide) {
+    prompt = guidePrompt({
+      chapter: guide.chapter,
+      pagePath: guide.pagePath,
+      screens: guide.screens,
+      readyDir: readyDir(REQUIREMENTS_DIR),
+      doneRequirementsDir: DONE_REQUIREMENTS_DIR,
+      visionFile: "delivery/vision.md",
+      points: guidePoints(guide),
+      changes: guideChanges(guide),
+      againstVisionMarker: AGAINST_VISION_MARKER,
+      alreadyBuiltMarker: ALREADY_BUILT_MARKER,
     });
   } else if (src.kind === "security") {
     prompt = securityPrompt({ policyFile: SECURITY_POLICY_FILE });
@@ -974,6 +1029,25 @@ async function runStep(
       message: `${PHASE_CLAUDE}: ${outcome.summary}${homeNote}${keptErr}${parked}`,
       md: runMd(),
     };
+  }
+
+  // req-077: aus der Handbuchseite sind Requirements geworden — oder begründet
+  // keine. Gemerkt wird der gebaute Stand erst, wenn sie auf dem Server liegen.
+  if (src.kind === "guide" && guide) {
+    const fin = await finishGuide(
+      d,
+      dir,
+      repo.name,
+      guide,
+      guideReadyBefore,
+      guideCommit,
+      `${outcome.report}\n${outcome.summary}`,
+    );
+    if (fin.kind !== "push") return { ...fin, md: runMd() };
+    const pushed = await push(fin.commitMessage);
+    if (pushFailed(pushed)) return pushError(pushed);
+    await fin.afterPush();
+    return { kind: "success", message: `${fin.message} — ${pushed.detail}`, md: runMd() };
   }
 
   // The Ideen task is done when a new idea file exists — or honestly done when

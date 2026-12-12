@@ -15,7 +15,7 @@
 const CRITERION_LINE = /^(\s*)-\s*\[( |x|X)\]\s*(.*)$/;
 
 /** Die Überschrift, unter der die Kriterien stehen. */
-const CRITERIA_HEADING = /^#{1,6}\s+.*(acceptance criteria|akzeptanzkriterien)/i;
+const CRITERIA_HEADING = /^#{1,6}\s+.*(acceptance criteria|akzeptanzkriterien|abnahmekriterien)/i;
 const ANY_HEADING = /^#{1,6}\s/;
 
 export type Criterion = {

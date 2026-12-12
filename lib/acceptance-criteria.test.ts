@@ -66,6 +66,13 @@ describe("criteriaOf (req-036)", () => {
     expect(criteriaOf(de)).toHaveLength(1);
   });
 
+  // req-077: die Requirements dieses Repos (und die aus dem Handbuch)
+  // schreiben "# Abnahmekriterien".
+  it("erkennt auch \"Abnahmekriterien\"", () => {
+    const de = "# Abnahmekriterien\n\n- [ ] Gegeben X, wenn Y, dann Z";
+    expect(criteriaOf(de)).toHaveLength(1);
+  });
+
   it("ein grosses X gilt auch als erledigt", () => {
     expect(criteriaOf("# Acceptance Criteria\n- [X] fertig")[0].done).toBe(true);
   });

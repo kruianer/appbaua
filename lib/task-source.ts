@@ -124,7 +124,8 @@ export const TASK_SOURCES: Record<string, TaskTypeSource> = {
   // delivery/idea/ready/, and done/ is where implemented ideas already live.
   "idee-freigabe": { base: IDEA_DIR, kind: "idea-release" },
   // The handbook is read, never written (req-077); base names where it lies.
-  handbuch: { base: GUIDE_DIR, kind: "guide" },
+  // base null: no queue below guide/ — and nothing a failed run could park.
+  handbuch: { base: null, kind: "guide" },
 };
 
 export function sourceFor(taskId: string): TaskTypeSource {

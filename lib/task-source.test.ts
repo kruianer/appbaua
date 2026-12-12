@@ -3,6 +3,7 @@ import {
   DRAFT_REQUIREMENTS_DIR,
   IDEA_DIR,
   SELF_ASSIGN_DIR,
+  GUIDE_DIR,
   isQueueDriven,
   newMdFiles,
   oldestMd,
@@ -86,7 +87,8 @@ describe("sourceFor", () => {
 
 describe("Handbuch (req-077)", () => {
   it("reads the handbook under guide/ and is no queue", () => {
-    expect(sourceFor("handbuch")).toEqual({ base: "guide", kind: "guide" });
+    expect(sourceFor("handbuch")).toEqual({ base: null, kind: "guide" });
+    expect(GUIDE_DIR).toBe("guide");
   });
   it("runs again on the same day while pages wait (AC13)", () => {
     expect(runsOncePerDay(sourceFor("handbuch"))).toBe(false);

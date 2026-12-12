@@ -52,6 +52,14 @@ setzt ihn**: `draft` heißt „ich arbeite noch daran" — der Worker rührt
 die Seite nicht an; `ready` heißt „bau das". Einen Wert „gebaut" gibt
 es nicht: er wird aus dem Git-Vergleich abgeleitet.
 
+Eine Seite auf `ready`, die vom zuletzt gebauten Stand abweicht, macht
+der Task-Typ "Handbuch" (req-077) zu Requirements: je Punkt unter
+`## So funktioniert es` eines, bei einer schon gebauten Seite nur für
+den Unterschied. Sie tragen `guide: <kapitel>` im Frontmatter und gehen
+direkt nach `delivery/requirements/ready/`. Aus welchem Stand gebaut
+wurde, merkt sich der Worker außerhalb des Repos. Der Typ kommt
+ausgeschaltet an.
+
 Die Skills dazu: `write-guide` schreibt und pflegt eine Kapitelseite,
 `write-mockup` baut die Attrappen, `publish-guide` richtet die
 Veröffentlichung als Website ein.

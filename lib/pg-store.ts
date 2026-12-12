@@ -35,6 +35,7 @@ import type {
   NetworkAbortStore,
 } from "./network-abort-store";
 import type { IdeaMentions, IdeaReminderStore } from "./idea-reminder-store";
+import type { GuideRecords, GuideStore } from "./guide-store";
 import {
   type HeartbeatStatus,
   EMPTY_HEARTBEAT_STATUS,
@@ -577,6 +578,27 @@ export function createPgIdeaReminderStore(): IdeaReminderStore {
         `INSERT INTO idea_mentions (id, mentions) VALUES ('worker', $1)
          ON CONFLICT (id) DO UPDATE SET mentions = EXCLUDED.mentions`,
         [JSON.stringify(mentions)],
+      );
+    },
+  };
+}
+
+/** req-077: aus welchem Stand der Worker jede Handbuchseite gebaut hat. */
+export function createPgGuideStore(): GuideStore {
+  return {
+    async get(): Promise<GuideRecords> {
+      await ensureSchema();
+      const res = await getPool().query<{ records: GuideRecords }>(
+        "SELECT records FROM guide_builds WHERE id = 'worker'",
+      );
+      return res.rows[0]?.records ?? {};
+    },
+    async set(records: GuideRecords): Promise<void> {
+      await ensureSchema();
+      await getPool().query(
+        `INSERT INTO guide_builds (id, records) VALUES ('worker', $1)
+         ON CONFLICT (id) DO UPDATE SET records = EXCLUDED.records`,
+        [JSON.stringify(records)],
       );
     },
   };
