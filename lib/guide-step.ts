@@ -29,6 +29,7 @@ import {
   pickChapter,
   pointsOf,
   renumber,
+  requirementProblems,
   screensDir,
   serializeBuiltNote,
   type BuiltNote,
@@ -209,6 +210,18 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   for (const name of created) {
     const content = await d.readRepoFile(dir, `${target}/${name}`).catch(() => null);
     if (content !== null) written.push({ name, content });
+  }
+  // AC4: Nur was der Requirements-Lauf verarbeiten kann, geht nach ready/.
+  // Ein einziges fehlerhaftes hält die ganze Seite an — sonst stünde ein Teil
+  // der Fähigkeit in ready/ und der Rest nirgends.
+  const broken = written
+    .map((w) => ({ name: w.name, problems: requirementProblems(w.content) }))
+    .filter((b) => b.problems.length > 0);
+  if (broken.length > 0) {
+    return stop(
+      `Form stimmt nicht: ${broken.map((b) => `${b.name} — ${b.problems.join(", ")}`).join("; ")}`,
+      "error",
+    );
   }
   const filed = renumber(written, firstNumber, chapter);
 

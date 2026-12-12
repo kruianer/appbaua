@@ -17,7 +17,7 @@ import {
   writeRepoFile,
 } from "./workspace";
 import { frontmatterValue } from "./frontmatter";
-import { GUIDE_BUILT_FILE, NO_GUIDE_MESSAGE, parseBuiltNote } from "./guide";
+import { GUIDE_BUILT_FILE, NO_GUIDE_MESSAGE, parseBuiltNote, requirementProblems } from "./guide";
 
 // req-077: der Task "Handbuch", durchgespielt gegen ein echtes git-Repo. Nur
 // Claude und der Push sind gespielt: Claude schreibt, was ein Test ihm
@@ -248,6 +248,38 @@ describe("Handbuch-Lauf: eine freigegebene Seite wird zu Requirements", () => {
     expect(frontmatterValue(read(dir, `${READY}/req-042-drink-bestellen.md`), "id")).toBe("req-042");
     expect(prompts[0]).toContain("req-041");
     expect(decision.kind === "success" && decision.message).toContain("req-041-karte-oeffnen.md");
+  });
+
+  it("AC4: jede hat die Abschnitte eines handgeschriebenen und ein Kriterium \"dann passiert NICHT\"", async () => {
+    const dir = bestellenRepo();
+    const { prompts } = await runOnce(dir, writes(THREE));
+    for (const f of readyFiles(dir)) {
+      expect(requirementProblems(read(dir, `${READY}/${f}`))).toEqual([]);
+    }
+    expect(prompts[0]).toContain("dann passiert NICHT");
+    expect(prompts[0]).toContain("# Out of Scope");
+  });
+
+  it("AC4: fehlt einem das Negativ-Kriterium, geht KEINES nach ready/ — und die Seite wartet nicht bei jedem Durchgang erneut", async () => {
+    const dir = bestellenRepo();
+    const broken = { ...THREE, "req-003-bestellung-sehen.md": requirementMd("Bestellung sehen", { noNegative: true }) };
+    const { decision } = await runOnce(dir, writes(broken));
+    expect(decision.kind).toBe("error");
+    expect(decision.kind === "error" && decision.message).toContain("dann passiert NICHT");
+    expect(readyFiles(dir)).toEqual([]);
+    expect(git(dir, "status", "--porcelain")).toBe("");
+
+    const again = await runOnce(dir, writes(THREE));
+    expect(again.runClaude).not.toHaveBeenCalled();
+    expect(again.decision.kind === "success" && again.decision.message).toContain("angehalten");
+  });
+
+  it("AC4: fehlt ein Abschnitt, geht keines nach ready/", async () => {
+    const dir = bestellenRepo();
+    const broken = { ...THREE, "req-002-drink-bestellen.md": requirementMd("Drink bestellen", { drop: "Funktion (Was)" }) };
+    const { decision } = await runOnce(dir, writes(broken));
+    expect(decision.kind === "error" && decision.message).toContain('Abschnitt "Funktion (Was)" fehlt');
+    expect(readyFiles(dir)).toEqual([]);
   });
 
   it("AC19: die Seite ist danach unverändert — status bleibt ready, auch wenn Claude hineinschreibt", async () => {

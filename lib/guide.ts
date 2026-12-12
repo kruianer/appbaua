@@ -306,6 +306,70 @@ export function nothingToBuildText(chapters: ChapterState[]): string {
   return `${GUIDE_UNCHANGED_PREFIX} — ${parts.join("; ")}`;
 }
 
+/**
+ * Die Abschnitte eines von Hand geschriebenen Requirements (Vorlage aus
+ * capture-requirement), deutsch oder englisch überschrieben. Constraints ist
+ * dort freiwillig; was die Seite unter "## Technisch" verlangt, ergänzt der
+ * Worker selbst.
+ */
+export const REQUIRED_SECTIONS: { name: string; pattern: RegExp }[] = [
+  { name: "Ziel (Warum)", pattern: /^#\s+(ziel|goal)\b/i },
+  { name: "Funktion (Was)", pattern: /^#\s+(funktion|function)\b/i },
+  { name: "Abnahmekriterien", pattern: /^#\s+(abnahmekriterien|akzeptanzkriterien|acceptance criteria)\b/i },
+  { name: "Out of Scope", pattern: /^#\s+out of scope\b/i },
+];
+
+export const CRITERIA_HEADING = REQUIRED_SECTIONS[2].pattern;
+export const CONSTRAINTS_HEADING = /^#\s+constraints\b/i;
+export const OUT_OF_SCOPE_HEADING = REQUIRED_SECTIONS[3].pattern;
+
+/**
+ * Die Zeilen unter der ersten `# `-Überschrift, auf die `heading` passt, bis
+ * zur nächsten `# `-Überschrift — null, wenn es sie nicht gibt.
+ */
+export function sectionBody(md: string, heading: RegExp): string[] | null {
+  const lines = md.split(/\r?\n/);
+  const start = lines.findIndex((l) => heading.test(l.trim()));
+  if (start < 0) return null;
+  const out: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^#\s/.test(lines[i])) break;
+    out.push(lines[i]);
+  }
+  return out;
+}
+
+/** Die Kriterien eines Requirements: die Kästchen unter seiner Kriterien-Überschrift. */
+export function criteriaTexts(md: string): string[] {
+  return (sectionBody(md, CRITERIA_HEADING) ?? [])
+    .map((l) => l.match(/^\s*-\s*\[[ xX]\]\s*(.*)$/)?.[1]?.trim())
+    .filter((t): t is string => Boolean(t));
+}
+
+/** Ein Kriterium, das sagt, was NICHT passiert. */
+export function isNegativeCriterion(text: string): boolean {
+  return /\b(NICHT|NOT)\b/.test(text);
+}
+
+/**
+ * Was an einem geschriebenen Requirement fehlt, damit der Requirements-Lauf
+ * es verarbeiten kann — leer, wenn nichts. Fehlt ein Abschnitt oder das
+ * Negativ-Kriterium, kann der Lauf es nicht verarbeiten (Constraint der
+ * req-077).
+ */
+export function requirementProblems(md: string): string[] {
+  const headings = md.split(/\r?\n/).map((l) => l.trim());
+  const problems = REQUIRED_SECTIONS.filter(
+    (s) => !headings.some((h) => s.pattern.test(h)),
+  ).map((s) => `Abschnitt "${s.name}" fehlt`);
+  const criteria = criteriaTexts(md);
+  if (criteria.length === 0) problems.push("keine Abnahmekriterien");
+  else if (!criteria.some((c) => isNegativeCriterion(c))) {
+    problems.push('kein Abnahmekriterium der Form "dann passiert NICHT"');
+  }
+  return problems;
+}
+
 /** Was der Prompt über die Seite wissen muss. */
 export type GuidePromptArgs = {
   chapter: string;
@@ -343,6 +407,11 @@ export function guidePrompt(a: GuidePromptArgs): string {
     `Dateiname req-NNN-<slug>.md, Nummern lückenlos ab ${requirementId(a.firstNumber)}.`,
     `Frontmatter: id, title, app, area (aus der Area-Liste der CLAUDE.md),`,
     `priority, created und "${GUIDE_FIELD}: ${a.chapter}".`,
+    `Danach dieselben Abschnitte wie ein von Hand geschriebenes Requirement:`,
+    `"# Ziel (Warum)", "# Funktion (Was)", "# Abnahmekriterien" (Kästchen`,
+    `"- [ ] Gegeben …, wenn …, dann …" — mindestens eines davon der Form`,
+    `"Gegeben …, wenn …, dann passiert NICHT …"), "# Constraints" und`,
+    `"# Out of Scope".`,
     ``,
     `Ändere NICHTS unter ${GUIDE_DIR}/ — die Seite und ihr Status gehören dem Betreiber.`,
     `Ändere sonst nichts in diesem Repo, keinen Code. Committe/pushe NICHT selbst.`,

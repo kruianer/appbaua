@@ -56,7 +56,7 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       der Lauf durch ist, dann heißen die drei Dateien req-041, req-042
       und req-043.
 
-- [ ] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann hat
+- [x] Gegeben dasselbe, wenn ich eine der drei Dateien öffne, dann hat
       sie dieselben Abschnitte wie ein von Hand geschriebenes
       Requirement, darunter mindestens ein Abnahmekriterium der Form
       "dann passiert NICHT".

@@ -9,6 +9,7 @@ import {
   pickChapter,
   pointsOf,
   renumber,
+  requirementProblems,
   serializeBuiltNote,
   setFrontmatterValue,
   type ChapterState,
@@ -159,5 +160,47 @@ describe("pageItems", () => {
 
   it("leer, wenn es den Abschnitt nicht gibt", () => {
     expect(pageItems(page, "Technisch")).toEqual([]);
+  });
+});
+
+describe("requirementProblems (AC4)", () => {
+  const full = [
+    "---",
+    "id: req-041",
+    "---",
+    "# Ziel (Warum)",
+    "x",
+    "# Funktion (Was)",
+    "x",
+    "# Abnahmekriterien",
+    "- [ ] Gegeben a, wenn b, dann c.",
+    "- [ ] Gegeben a, wenn d, dann passiert NICHT e.",
+    "# Constraints",
+    "# Out of Scope",
+    "- y",
+  ].join("\n");
+
+  it("nichts zu beanstanden bei der Form eines handgeschriebenen", () => {
+    expect(requirementProblems(full)).toEqual([]);
+  });
+
+  it("nimmt auch die englischen Überschriften der Vorlage", () => {
+    const en = full
+      .replace("# Ziel (Warum)", "# Goal (Why)")
+      .replace("# Funktion (Was)", "# Function (What)")
+      .replace("# Abnahmekriterien", "# Acceptance Criteria");
+    expect(requirementProblems(en)).toEqual([]);
+  });
+
+  it("nennt einen fehlenden Abschnitt", () => {
+    expect(requirementProblems(full.replace("# Out of Scope", "# Sonstiges"))).toEqual([
+      'Abschnitt "Out of Scope" fehlt',
+    ]);
+  });
+
+  it("verlangt ein Kriterium der Form \"dann passiert NICHT\"", () => {
+    expect(requirementProblems(full.replace("passiert NICHT e", "passiert e"))).toEqual([
+      'kein Abnahmekriterium der Form "dann passiert NICHT"',
+    ]);
   });
 });
