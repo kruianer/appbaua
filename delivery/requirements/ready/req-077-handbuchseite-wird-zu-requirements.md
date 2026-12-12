@@ -27,8 +27,9 @@ zuletzt gebaut hat. Er nimmt je Lauf eine Seite und läuft wieder,
 solange Seiten warten.
 
 Aus der Seite macht er Requirements: je Punkt unter
-`## So funktioniert es` eines. `## Regeln` und `## Angaben` verteilt er
-auf die Punkte, die sie betreffen. Jedes Requirement trägt
+`## So funktioniert es` eines. Eine Regel oder Angabe, die mehrere
+Punkte betrifft, steht in JEDEM dieser Requirements — sie wird nicht
+einem zugeordnet und den anderen vorenthalten. Jedes Requirement trägt
 `guide: <kapitel>` im Frontmatter und geht direkt nach
 `delivery/requirements/ready/` — ohne Zwischenstufe.
 
@@ -59,6 +60,21 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       sie dieselben Abschnitte wie ein von Hand geschriebenes
       Requirement, darunter mindestens ein Abnahmekriterium der Form
       "dann passiert NICHT".
+
+- [ ] Gegeben `guide/lager/page.md` hat die Regel „Keine Restmenge
+      wird kleiner als 0" und zwei Punkte unter `## So funktioniert es`
+      betreffen Restmengen, wenn der Lauf durch ist, dann steht diese
+      Regel in BEIDEN zugehörigen Requirements.
+
+- [ ] Gegeben `guide/lager/page.md` hat fünf Einträge unter
+      `## Beispiele`, wenn der Lauf durch ist, dann ist jedes Beispiel
+      in einem Requirement als Abnahmekriterium mit seinen konkreten
+      Werten wiederzufinden.
+
+- [ ] Gegeben `guide/lager/page.md` sagt unter `## Bewusst nicht`
+      „Kein Scannen von Barcodes", wenn der Lauf durch ist, dann steht
+      dieser Satz im Out-of-Scope-Abschnitt mindestens eines
+      Requirements der Seite.
 
 - [ ] Gegeben `guide/bestellen/page.md` hat einen Abschnitt
       `## Technisch` mit dem Satz "Bestellungen als eigene Tabelle",
@@ -128,6 +144,13 @@ widerspricht der Vision —, steht der Grund im Verlauf.
   parallel** (`max_parallel`). Die Nummernvergabe geht je Repo von der
   höchsten vorhandenen Nummer aus; zwischen Repos darf nichts
   vermischt werden.
+
+- **Eine volle Seite ergibt bis zu fünf Requirements.**
+  `guide/README.md` erlaubt höchstens 5 Punkte unter
+  `## So funktioniert es`, 7 Regeln und etwa 15 Angaben. Gemessen an
+  Ischenkas acht Kapiteln am 12.12.2026 ist das der Normalfall, nicht
+  die Ausnahme — die Regeln dort sind echte Logik (Abbuch-Reihenfolge,
+  Einheitenumrechnung, Rollenrechte), nicht Erläuterung.
 
 - Die Zuordnung `guide: <kapitel>` muss die .md durch `ready/`,
   `in-progress/`, `done/` und `failed/` begleiten — req-074 liest sie
