@@ -15,6 +15,7 @@ import {
   hasTool,
   installCommandFrom,
   missingTools,
+  relatedTestCommand,
   runTestGate,
   splitCommand,
   testCommandFrom,
@@ -463,5 +464,47 @@ describe("Dauer der vollen Suite (req-067)", () => {
     expect(formatDuration(24 * 60_000)).toBe("24 min");
     expect(formatDuration(65 * 60_000)).toBe("1 h 5 min");
     expect(formatDuration(-5)).toBe("0 s");
+  });
+});
+
+describe("req-074: nur die betroffenen Tests", () => {
+  const PKG = JSON.stringify({ devDependencies: { vitest: "^3" } });
+
+  it("relatedTestCommand folgt mit vitest related dem Import-Graphen", () => {
+    expect(relatedTestCommand(["lib/a.ts", "README.md", "components/B.tsx"], PKG)).toEqual({
+      cmd: "npx",
+      args: ["vitest", "related", "--run", "--passWithNoTests", "lib/a.ts", "components/B.tsx"],
+    });
+  });
+
+  it("im Zweifel die volle Suite: kein Vitest, Manifest oder Konfiguration geändert, kein Code", () => {
+    expect(relatedTestCommand(["lib/a.ts"], JSON.stringify({ devDependencies: { jest: "1" } }))).toBeNull();
+    expect(relatedTestCommand(["lib/a.ts"], null)).toBeNull();
+    expect(relatedTestCommand(["lib/a.ts", "package.json"], PKG)).toBeNull();
+    expect(relatedTestCommand(["lib/a.ts", "vitest.config.ts"], PKG)).toBeNull();
+    expect(relatedTestCommand(["README.md"], PKG)).toBeNull();
+  });
+
+  it("runTestGate mit geänderten Dateien führt nur die betroffenen Tests aus", async () => {
+    const runImpl = runner(() => ok("2 passed"));
+    const gate = await runTestGate(
+      "/work/repo",
+      STACK,
+      { runImpl, removeDir: vi.fn(async () => {}), readPackageJson: async () => PKG },
+      ["lib/a.ts"],
+    );
+    expect(gate.status).toBe("green");
+    expect(gate.scope).toBe("related");
+    const ran = runImpl.mock.calls.map((c) => [c[0], ...c[1]].join(" "));
+    expect(ran).toContain("npx vitest related --run --passWithNoTests lib/a.ts");
+    expect(ran).not.toContain("npm test");
+    expect(testGateNote(gate)).toContain("nur betroffene Tests");
+  });
+
+  it("runTestGate ohne Angabe bleibt bei der vollen Suite", async () => {
+    const runImpl = runner(() => ok("2 passed"));
+    const gate = await runTestGate("/work/repo", STACK, { runImpl, removeDir: vi.fn(async () => {}) });
+    expect(gate.scope).toBe("full");
+    expect(runImpl.mock.calls.map((c) => [c[0], ...c[1]].join(" "))).toContain("npm test");
   });
 });

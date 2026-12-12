@@ -1162,7 +1162,22 @@ export type PushOptions = WorkspaceDeps & {
    * on; the appbaua rollout passes the branch it checked out (req-013).
    */
   branch?: string;
+  /**
+   * req-074: Dieser Push soll KEINEN Deploy auslösen. Die Commit-Nachricht
+   * bekommt `[skip ci]`, und weil GitHub nur den obersten Commit eines Pushs
+   * liest, entsteht notfalls ein leerer Commit, der es trägt — sonst stünde
+   * oben ein Etappen-Commit von Claude, und der löste den Deploy doch aus.
+   */
+  skipCi?: boolean;
+  /**
+   * req-074: Auch ohne Änderung einen (leeren) Commit machen und pushen —
+   * der Push selbst ist dann der Auslöser des Deploys.
+   */
+  allowEmpty?: boolean;
 };
+
+/** req-074: Was GitHub Actions in der obersten Commit-Nachricht liest, um nicht zu starten. */
+export const SKIP_CI_TOKEN = "[skip ci]";
 
 /**
  * Pushen, und bei einem Stand, der inzwischen veraltet ist, GENAU EINMAL
@@ -1253,10 +1268,23 @@ export async function commitAndPush(
   const auth = authEnv(token);
   await git("git", ["add", "-A"], { cwd: dir });
   const status = await git("git", ["status", "--porcelain"], { cwd: dir });
+  let empty = false;
   if (!status.stdout.trim()) {
-    return { pushed: false, detail: NO_CHANGES_DETAIL };
+    // req-074: Ohne Änderung gibt es nur dann einen Commit, wenn er gebraucht
+    // wird — als Auslöser (allowEmpty), oder damit oben auf noch ungepushten
+    // Etappen `[skip ci]` steht.
+    const wanted =
+      opts.allowEmpty ||
+      (opts.skipCi && (await unpushedCommitCount(dir, branch, { runImpl: git })) > 0);
+    if (!wanted) return { pushed: false, detail: NO_CHANGES_DETAIL };
+    empty = true;
   }
-  const commit = await git("git", ["commit", "-m", message], { cwd: dir });
+  const fullMessage = opts.skipCi ? `${message} ${SKIP_CI_TOKEN}` : message;
+  const commit = await git(
+    "git",
+    empty ? ["commit", "--allow-empty", "-m", fullMessage] : ["commit", "-m", fullMessage],
+    { cwd: dir },
+  );
   if (!commit.ok) {
     return { pushed: false, detail: `commit failed: ${redact(commit.stderr, [token])}` };
   }
@@ -1371,6 +1399,28 @@ export async function commitLocal(
   const commit = await git("git", ["commit", "-m", message], { cwd: dir });
   if (!commit.ok) return { committed: false, detail: `commit failed: ${commit.stderr}` };
   return { committed: true, detail: "committet" };
+}
+
+/**
+ * req-074: Die Dateien, die sich seit `base` geändert haben — committet,
+ * nur in der Arbeitskopie oder neu und noch unverfolgt. Daraus leitet der
+ * Worker die betroffenen Tests ab. Leer, wenn git nichts sagen kann; wirft nie.
+ */
+export async function changedFiles(
+  dir: string,
+  base: string | null,
+  deps: WorkspaceDeps = {},
+): Promise<string[]> {
+  const git = deps.runImpl ?? run;
+  const out = new Set<string>();
+  if (base) {
+    const diff = await git("git", ["diff", "--name-only", base], { cwd: dir });
+    if (!diff.ok) return [];
+    for (const l of diff.stdout.split("\n")) if (l.trim()) out.add(l.trim());
+  }
+  const untracked = await git("git", ["ls-files", "--others", "--exclude-standard"], { cwd: dir });
+  if (untracked.ok) for (const l of untracked.stdout.split("\n")) if (l.trim()) out.add(l.trim());
+  return [...out].sort();
 }
 
 /**

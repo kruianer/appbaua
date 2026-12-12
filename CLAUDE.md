@@ -64,6 +64,17 @@ Requirement mit `guide: <kapitel>` im Frontmatter, direkt nach
 Unterschied. Aus welchem Commit er eine Seite gebaut hat, vermerkt er in
 seiner eigenen Datei `delivery/guide-built.json` — nie in `guide/`.
 
+Ausgeliefert wird je Seite, nicht je Requirement (req-074): Ein
+Requirement mit `guide:` wird gepusht, aber mit `[skip ci]` — ohne
+Deploy — und nur mit den betroffenen Tests geprüft. Ist das letzte der
+Seite fertig, läuft einmal die volle Suite und danach EIN Deploy (über
+`workflow_dispatch`, sonst über einen Push; der Verlauf nennt dann, was
+dem Repo fehlt). Was fertig, aber noch nicht ausgeliefert ist, führt
+der Worker in `delivery/guide-pending.json`. Ist die Suite am Ende rot,
+gehen alle Requirements der Seite zurück nach `ready/`, die Kriterien
+bleiben abgehakt. Requirements ohne Seite, Bugs und alles mit
+`LAUFZEITVERHALTEN: ja` deployen weiter sofort.
+
 Die Skills dazu: `write-guide` schreibt und pflegt eine Kapitelseite,
 `write-mockup` baut die Attrappen, `publish-guide` richtet die
 Veröffentlichung als Website ein.
@@ -170,7 +181,7 @@ ergänzt.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
   req-058, req-059, req-060, req-061, req-062, req-070, req-072,
-  req-073, req-077)
+  req-073, req-074, req-077)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

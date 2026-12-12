@@ -44,7 +44,23 @@ import {
   gitRevParse,
   readAtCommit,
   resetSoft,
+  changedFiles,
 } from "./workspace";
+import {
+  dispatchWorkflow,
+  guideOfRequirement,
+  incompleteText,
+  withFinished,
+} from "./page-deploy";
+import {
+  type PageCtx,
+  deliverPage,
+  finishLeftoverPage,
+  openOfPage,
+  readPending,
+  requeuePage,
+  writePending,
+} from "./page-step";
 import { runGuide } from "./guide-step";
 import {
   NO_IDEA_MESSAGE,
@@ -390,8 +406,28 @@ export type ExecuteDeps = {
   repoPathExists: typeof repoPathExists;
   /** Photograph the app's dev environment into the docs folder (req-017). */
   captureScreenshots: (dir: string, baseUrl: string | null) => Promise<ShotResult>;
-  /** Run the target repo's full test suite before anything is called done (req-019). */
-  runTestGate: (dir: string, stack: string | null) => Promise<TestGateResult>;
+  /**
+   * Run the target repo's full test suite before anything is called done
+   * (req-019). With `related` (req-074) only the tests those changed files
+   * touch — the gate falls back to the full suite when they cannot be told.
+   */
+  runTestGate: (
+    dir: string,
+    stack: string | null,
+    related?: string[] | null,
+  ) => Promise<TestGateResult>;
+  /** Was sich seit `base` im Repo geändert hat (req-074: betroffene Tests). */
+  changedFiles: (dir: string, base: string | null) => Promise<string[]>;
+  /**
+   * Den Deploy-Workflow eines Repos ohne Push starten (req-074,
+   * workflow_dispatch). Wirft nie; ein Scheitern kommt als `ok: false`.
+   */
+  dispatchDeploy: (
+    repoUrl: string,
+    workflowFile: string,
+    ref: string,
+    token: string,
+  ) => Promise<{ ok: boolean; detail: string }>;
   /**
    * The tools the repo's gate commands need and the worker lacks (req-052).
    * Asked before a package is even claimed, so a repo that cannot be checked
@@ -525,7 +561,9 @@ const defaultDeps = (): ExecuteDeps => ({
   readRepoFile,
   repoPathExists,
   captureScreenshots: (dir, baseUrl) => captureDocScreenshots(dir, baseUrl),
-  runTestGate: (dir, stack) => runTestGate(dir, stack),
+  runTestGate: (dir, stack, related) => runTestGate(dir, stack, {}, related),
+  changedFiles: (dir, base) => changedFiles(dir, base),
+  dispatchDeploy: (repoUrl, file, ref, token) => dispatchWorkflow(repoUrl, file, ref, token),
   findMissingTools: (dir, stack) => missingTools(dir, stack),
   probeDev: (url) => probeDev(url),
   awaitDevCommit: (url, commit) => awaitDevCommit(url, commit),
@@ -706,8 +744,22 @@ async function runStep(
   // Pick the work item and claim it by moving it into in-progress/ (req-008).
   // Feedback shares this claim with "file" (req-043): same queue, different
   // prompt and no test gate, both wired in below.
+  /** req-074: was die Seiten-Helfer über dieses Repo wissen müssen. */
+  const pageCtx: PageCtx = { d, dir, branch, token, repoName: repo.name, repoUrl: repo.url };
+
   if (isQueueDriven(src.kind) && src.base) {
     await requeueStale(d, dir, src.base);
+
+    // req-074: Eine Seite, deren Requirements alle fertig sind, die aber nie
+    // ausgeliefert wurde (Abbruch zwischen Push und Deploy, oder das letzte
+    // offene Requirement liegt inzwischen in failed/), wird jetzt ausgeliefert
+    // — bevor neue Arbeit beginnt.
+    if (src.kind === "file" && src.base === REQUIREMENTS_DIR) {
+      const leftover = await finishLeftoverPage(pageCtx, async () =>
+        testGate(d, dir, await d.readRepoFile(dir, STACK_FILE).catch(() => null)),
+      );
+      if (leftover) return leftover;
+    }
 
     const files = await d.listReady(dir, readyDir(src.base));
     const md = oldestMd(files);
@@ -773,6 +825,14 @@ async function runStep(
     }
     await d.setCurrentMd(md);
   }
+
+  // req-074: Gehört das Requirement zu einer Handbuchseite (`guide:` aus
+  // req-077)? Dann wird es gemeinsam mit der Seite ausgeliefert. Bugs und
+  // Requirements ohne Seite bleiben, wie sie sind: jedes deployt sofort.
+  const pageChapter =
+    src.kind === "file" && src.base === REQUIREMENTS_DIR && mdRel
+      ? guideOfRequirement(await d.readRepoFile(dir, mdRel).catch(() => null))
+      : null;
 
   // Which ideas the repo already had, so the step can tell a proposal from an
   // empty-handed run afterwards (req-011).
@@ -893,6 +953,9 @@ async function runStep(
   // zeigen danach, ob er (etwa in einem Worktree) daneben gearbeitet hat.
   const workItem = src.kind === "file" && Boolean(src.base && mdName);
   const tipsBefore = workItem ? await d.branchTips(dir).catch(() => null) : null;
+  // req-074: der Stand vor dem Lauf — was sich seitdem geändert hat, bestimmt
+  // die betroffenen Tests.
+  const headBefore = pageChapter ? await d.gitRevParse(dir, "HEAD").catch(() => null) : null;
 
   const outcome = await claude(prompt);
 
@@ -1207,10 +1270,29 @@ async function runStep(
     };
   }
 
+  // req-074: Ein Requirement einer Handbuchseite wartet mit seinem Deploy auf
+  // die Seite — außer es muss in dev nachgewiesen werden (req-059): Der
+  // Nachweis braucht einen ausgelieferten Stand, so ein Requirement deployt
+  // weiter selbst (das zusammenzuführen ist req-075).
+  const pageMode = pageChapter !== null && !needsDevProof(outcome.report);
+  /** Die Requirements der Seite, die nach diesem noch warten. */
+  const pageOpen = pageMode && pageChapter ? await openOfPage(pageCtx, pageChapter, mdName) : [];
+  /** Ist dieses das letzte der Seite? Dann läuft die volle Suite — einmal. */
+  const pageComplete = pageMode && pageOpen.length === 0;
+  /**
+   * Nur die betroffenen Tests, solange die Seite nicht vollständig ist; null
+   * heißt volle Suite.
+   */
+  const relatedFiles = async (): Promise<string[] | null> => {
+    if (!pageMode || pageComplete) return null;
+    const files = await d.changedFiles(dir, headBefore).catch(() => [] as string[]);
+    return files.length > 0 ? files : null;
+  };
+
   let gateNote = "";
   if (src.kind === "file" && src.base && mdRel && mdName) {
     const stack = await d.readRepoFile(dir, STACK_FILE).catch(() => null);
-    let gate = await testGate(d, dir, stack);
+    let gate = await testGate(d, dir, stack, await relatedFiles());
     // req-053: repair as long as it gets somewhere — fewer failing checks than
     // the time before — and at most MAX_REPAIR_ATTEMPTS times for this package.
     // The history is local to this step, so the next package starts afresh.
@@ -1230,7 +1312,24 @@ async function runStep(
         };
         break;
       }
-      gate = await testGate(d, dir, stack);
+      gate = await testGate(d, dir, stack, await relatedFiles());
+    }
+    if (gate.status === "red" && pageComplete && pageChapter) {
+      // req-074: Die volle Suite am Ende der Seite ist rot — alle
+      // Requirements der Seite gehen zurück nach ready/, nicht nach failed/.
+      const finished = (await readPending(pageCtx))[pageChapter] ?? [];
+      const back = await requeuePage(
+        pageCtx,
+        pageChapter,
+        [...finished, mdName],
+        gate.reason,
+        [mdRel],
+      );
+      return {
+        kind: "error",
+        message: `${GATE_RED_MESSAGE}: ${gate.reason}${back}`,
+        md: runMd(),
+      };
     }
     if (gate.status === "red") {
       const parked = await parkFailed(
@@ -1449,6 +1548,37 @@ async function runStep(
   const commitMsg = mdName
     ? `worker: ${mdName} abgearbeitet`
     : `worker: ${taskType.label} durchgeführt`;
+
+  // req-074: Ein Requirement einer Handbuchseite geht sofort hinaus — nach
+  // einem Abbruch ist nichts verloren —, aber ohne Deploy. Es kommt in die
+  // Liste der Seite; erst das letzte der Seite löst EINEN Deploy aus.
+  if (pageMode && pageChapter && mdName) {
+    const pending = withFinished(await readPending(pageCtx), pageChapter, mdName);
+    await writePending(pageCtx, pending);
+    const extra =
+      (reportRel ? ` (Bericht: ${reportRel})` : "") +
+      (releaseInfoRel ? ` (Release-Info: ${releaseInfoRel})` : "") +
+      releaseInfoWarning;
+    if (!pageComplete) {
+      const held = await d.commitAndPush(dir, commitMsg, token, { branch, skipCi: true });
+      if (pushFailed(held)) return pushError(held, `${gateNote}${extra}`);
+      return {
+        kind: "success",
+        message: `${outcome.summary} — ${held.detail}${homeNote}${gateNote}${proofNote}${extra} — ${incompleteText(pageChapter, pageOpen)}`,
+        md: runMd(),
+      };
+    }
+    const delivered = await deliverPage(pageCtx, pageChapter, pending[pageChapter], commitMsg);
+    if (!delivered.ok) {
+      return pushError({ pushed: false, detail: delivered.detail }, `${gateNote}${extra}`);
+    }
+    return {
+      kind: "success",
+      message: `${outcome.summary} — ${delivered.pushDetail}${homeNote}${gateNote}${proofNote}${extra} — ${delivered.text}`,
+      md: runMd(),
+    };
+  }
+
   const pushed = await push(commitMsg);
 
   // The log stays a short message; it only names the file so the full report
@@ -1508,8 +1638,9 @@ async function testGate(
   d: ExecuteDeps,
   dir: string,
   stack: string | null,
+  related: string[] | null = null,
 ): Promise<TestGateResult> {
-  return d.runTestGate(dir, stack).catch(
+  return (related ? d.runTestGate(dir, stack, related) : d.runTestGate(dir, stack)).catch(
     (err: unknown): TestGateResult => ({
       status: "red",
       command: null,

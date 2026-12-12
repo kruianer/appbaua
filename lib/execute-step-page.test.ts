@@ -1,0 +1,422 @@
+import { describe, it, expect, vi } from "vitest";
+import { executeStep, type ExecuteDeps } from "./execute-step";
+import { defaultTaskTypes } from "./task-types";
+import type { Repo } from "./repos";
+import { GATE_RED_MESSAGE, type TestGateResult } from "./test-gate";
+import { NO_CHANGES_DETAIL } from "./workspace";
+import { PAGE_PENDING_FILE, RED_SUITE_HEADING, parsePending } from "./page-deploy";
+import { RELEASE_INFO_MARKER } from "./release-info";
+
+// req-074: Ein Deploy je Handbuchseite statt je Requirement — der Ablauf im
+// Worker, gegen ein Repo im Speicher. Jeder Push wird mitgeschrieben, samt
+// der Frage, ob er einen Deploy auslöst (ohne `skipCi`), und jeder Start des
+// Deploy-Workflows ohne Push.
+
+const requirement = defaultTaskTypes().find((t) => t.id === "requirement")!;
+const bug = defaultTaskTypes().find((t) => t.id === "bug")!;
+const now = new Date(2026, 11, 12, 10, 0, 0);
+
+const R = "delivery/requirements";
+
+const req = (id: string, guide: string | null, ticked = false) =>
+  [
+    "---",
+    `id: ${id}`,
+    `title: ${id}`,
+    ...(guide ? [`guide: ${guide}`] : []),
+    "---",
+    "",
+    "# Abnahmekriterien",
+    "",
+    `- [${ticked ? "x" : " "}] Gegeben etwas, wenn etwas, dann etwas.`,
+    "",
+  ].join("\n");
+
+const DEPLOY_WITH_DISPATCH = "name: deploy\non:\n  push:\n    branches: [dev]\n  workflow_dispatch:\njobs: {}\n";
+const DEPLOY_PUSH_ONLY = "name: deploy\non:\n  push:\n    branches: [dev, main]\njobs: {}\n";
+
+type Push = { message: string; skipCi: boolean; allowEmpty: boolean; pending: string | null };
+
+/** Ein Repo im Speicher: Dateien, Pushes, Deploys. */
+function fakeRepo(name: string, files: Record<string, string>) {
+  const fs = new Map(Object.entries(files));
+  const pushes: Push[] = [];
+  const dispatches: { url: string; file: string; ref: string }[] = [];
+  const gates: (string[] | null)[] = [];
+  const dir = `/work/${name}`;
+  const list = (rel: string) =>
+    [...fs.keys()]
+      .filter((k) => k.startsWith(`${rel}/`) && !k.slice(rel.length + 1).includes("/"))
+      .map((k) => k.slice(rel.length + 1));
+  const deps = (over: Partial<ExecuteDeps> & { gate?: () => TestGateResult } = {}): Partial<ExecuteDeps> => ({
+    token: "tok",
+    now: () => now,
+    prepareRepo: vi.fn(async () => ({ dir, branch: "dev" })),
+    listReady: vi.fn(async (_d: string, rel: string) => list(rel)),
+    readRepoFile: vi.fn(async (_d: string, rel: string) => fs.get(rel) ?? null),
+    writeRepoFile: vi.fn(async (_d: string, rel: string, content: string) => {
+      fs.set(rel, content);
+    }),
+    moveMd: vi.fn(async (_d: string, from: string, to: string) => {
+      const c = fs.get(from);
+      if (c === undefined) throw new Error(`ENOENT ${from}`);
+      fs.delete(from);
+      fs.set(to, c);
+    }),
+    repoPathExists: vi.fn(async (_d: string, rel: string) => fs.has(rel)),
+    runClaude: vi.fn(async () => ({ ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" })),
+    getRunTimeoutMs: vi.fn(async () => 60 * 60_000),
+    commitAndPush: vi.fn(async (_d: string, message: string, _t: string, opts?: { skipCi?: boolean; allowEmpty?: boolean }) => {
+      pushes.push({
+        message,
+        skipCi: Boolean(opts?.skipCi),
+        allowEmpty: Boolean(opts?.allowEmpty),
+        pending: fs.get(PAGE_PENDING_FILE) ?? null,
+      });
+      return { pushed: true, detail: "auf dev gepusht" };
+    }),
+    pushStages: vi.fn(async () => ({ pushed: 0, detail: "" })),
+    discardChanges: vi.fn(async () => {}),
+    headCommit: vi.fn(async () => "abc1234"),
+    gitRevParse: vi.fn(async () => "abc1234abc1234"),
+    branchTips: vi.fn(async () => null),
+    bringWorkHome: vi.fn(async () => ({ notes: [], stranded: [] })),
+    workDelivered: vi.fn(async () => ({ ok: true }) as const),
+    changedFiles: vi.fn(async () => ["lib/bestellen.ts"]),
+    runTestGate: vi.fn(async (_d: string, _s: string | null, related?: string[] | null) => {
+      gates.push(related ?? null);
+      const result = over.gate ? over.gate() : null;
+      return (
+        result ?? {
+          status: "green" as const,
+          command: related ? "npx vitest related --run" : "npm test",
+          reason: "",
+          scope: related ? ("related" as const) : ("full" as const),
+        }
+      );
+    }),
+    findMissingTools: vi.fn(async () => [] as string[]),
+    findStranded: vi.fn(async () => null),
+    dispatchDeploy: vi.fn(async (url: string, file: string, ref: string) => {
+      dispatches.push({ url, file, ref });
+      return { ok: true, detail: `${file} auf ${ref} gestartet` };
+    }),
+    setCurrentMd: vi.fn(async () => {}),
+    setCurrentOutput: vi.fn(async () => {}),
+    setCurrentModel: vi.fn(async () => {}),
+    getNetworkAbortCounts: vi.fn(async () => ({})),
+    setNetworkAbortCounts: vi.fn(async () => {}),
+    getIdeaMentions: vi.fn(async () => ({})),
+    setIdeaMentions: vi.fn(async () => {}),
+    ...over,
+  });
+  /** Ein Push, der einen Deploy auslöst: alles ohne `[skip ci]`. */
+  const deploys = () => pushes.filter((p) => !p.skipCi).length + dispatches.length;
+  return { fs, pushes, dispatches, gates, deps, deploys, repo: { id: name, name, url: `github.com/kruianer/${name}`, active: true, monitored: false } as Repo };
+}
+
+/** Drei Requirements der Seite "bestellen", req-201 bis req-203 in ready/. */
+function bestellen(workflow = DEPLOY_WITH_DISPATCH, name = "ischenka") {
+  return fakeRepo(name, {
+    [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+    [`${R}/ready/req-202-b.md`]: req("req-202", "bestellen"),
+    [`${R}/ready/req-203-c.md`]: req("req-203", "bestellen"),
+    ".github/workflows/deploy.yml": workflow,
+  });
+}
+
+describe("req-074: ein Deploy je Handbuchseite", () => {
+  it("AC1: req-201 fertig, zwei der Seite warten noch — der Commit ist auf dev, es läuft KEIN Deploy", async () => {
+    const r = bestellen();
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(d.kind).toBe("success");
+    expect(r.pushes).toHaveLength(1);
+    expect(r.pushes[0].message).toContain("req-201-a.md");
+    expect(r.pushes[0].skipCi).toBe(true);
+    expect(r.dispatches).toHaveLength(0);
+    expect(r.deploys()).toBe(0);
+    // Gepusht mitsamt der Liste der Seite — der nächste Lauf weiß, was fertig ist.
+    expect(parsePending(r.pushes[0].pending)).toEqual({ bestellen: ["req-201-a.md"] });
+    expect(r.fs.has(`${R}/done/req-201-a.md`)).toBe(true);
+  });
+
+  it("AC2: beim Bau von req-201 laufen nur die betroffenen Tests, nicht die volle Suite", async () => {
+    const r = bestellen();
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(r.gates).toEqual([["lib/bestellen.ts"]]);
+    expect(d.kind === "success" && d.message).toContain("nur betroffene Tests");
+  });
+
+  it("AC2: lassen sich keine geänderten Dateien bestimmen, läuft die volle Suite", async () => {
+    const r = bestellen();
+    await executeStep(r.repo, requirement, [], r.deps({ changedFiles: vi.fn(async () => []) }));
+    expect(r.gates).toEqual([null]);
+  });
+
+  it("AC3+AC4: req-203 vollendet die Seite — volle Suite genau EINMAL, dann genau EIN Deploy; der Verlauf nennt alle drei und die Seite", async () => {
+    const r = bestellen();
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    r.gates.length = 0;
+    const before = r.deploys();
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(d.kind).toBe("success");
+    // Genau einmal die volle Suite (null = keine Einschränkung auf betroffene Tests).
+    expect(r.gates).toEqual([null]);
+    expect(before).toBe(0);
+    expect(r.deploys()).toBe(1);
+    expect(r.dispatches).toEqual([{ url: "github.com/kruianer/ischenka", file: "deploy.yml", ref: "dev" }]);
+    const msg = d.kind === "success" ? d.message : "";
+    expect(msg).toContain("Seite bestellen");
+    expect(msg).toContain("req-201");
+    expect(msg).toContain("req-202");
+    expect(msg).toContain("req-203");
+    // Ausgeliefert: die Seite steht nicht mehr in der Liste.
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+  });
+
+  it("AC3: auch die volle Suite am Ende läuft nur einmal — nicht je Requirement der Seite", async () => {
+    const r = bestellen();
+    for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], r.deps());
+    expect(r.gates.filter((g) => g === null)).toHaveLength(1);
+  });
+
+  it("AC5: req-203 wartet noch in ready/ — kein Deploy, der Verlauf nennt die Seite als unvollständig", async () => {
+    const r = bestellen();
+    await executeStep(r.repo, requirement, [], r.deps());
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(r.deploys()).toBe(0);
+    expect(d.kind === "success" && d.message).toContain("Seite bestellen unvollständig");
+    expect(d.kind === "success" && d.message).toContain("req-203");
+    expect(d.kind === "success" && d.message).toContain("kein Deploy");
+  });
+
+  it("AC6: alle drei fertig und die volle Suite rot — alle drei .md in ready/, keine in failed/", async () => {
+    const r = bestellen();
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    const d = await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        gate: () => ({ status: "red", command: "npm test", reason: "npm test: FAIL lib/x.test.ts", failures: 1 }),
+        // Die Reparatur bringt nichts, damit es rot bleibt.
+        runClaude: vi
+          .fn()
+          .mockResolvedValueOnce({ ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" })
+          .mockResolvedValue({ ok: false, summary: "Reparatur ging nicht", report: "" }),
+      }),
+    );
+    expect(d.kind).toBe("error");
+    expect(d.kind === "error" && d.message).toContain(GATE_RED_MESSAGE);
+    for (const md of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) {
+      expect(r.fs.has(`${R}/ready/${md}`)).toBe(true);
+      expect(r.fs.has(`${R}/failed/${md}`)).toBe(false);
+      expect(r.fs.has(`${R}/done/${md}`)).toBe(false);
+    }
+    expect(r.deploys()).toBe(0);
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+  });
+
+  it("AC7: der nächste Lauf findet die erfüllten Kriterien von req-201 noch abgehakt vor", async () => {
+    const r = bestellen();
+    // Claude hakt die Kriterien ab, wie es der Auftrag verlangt.
+    const ticking = (mdPath: string) => {
+      r.fs.set(mdPath, (r.fs.get(mdPath) ?? "").replace("- [ ]", "- [x]"));
+    };
+    const claude = vi.fn(async () => {
+      for (const k of [...r.fs.keys()]) if (k.includes("/in-progress/")) ticking(k);
+      return { ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" };
+    });
+    await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude }));
+    await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude }));
+    let calls = 0;
+    await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        gate: () => ({ status: "red", command: "npm test", reason: "npm test: FAIL lib/x.test.ts", failures: 1 }),
+        runClaude: vi.fn(async () => {
+          calls += 1;
+          if (calls === 1) return claude();
+          return { ok: false, summary: "Reparatur ging nicht", report: "" };
+        }),
+      }),
+    );
+    // Der nächste Lauf nimmt req-201 auf — und findet es so vor.
+    let seen = "";
+    await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        runClaude: vi.fn(async () => {
+          seen = r.fs.get(`${R}/in-progress/req-201-a.md`) ?? "";
+          return { ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" };
+        }),
+      }),
+    );
+    expect(seen).toContain("- [x] Gegeben etwas");
+    expect(seen).not.toContain("- [ ]");
+    // ... und erfährt, was rot war.
+    expect(seen).toContain(RED_SUITE_HEADING);
+    expect(seen).toContain("FAIL lib/x.test.ts");
+  });
+
+  it("AC8: ein von Hand geschriebenes Requirement OHNE guide: deployt sofort, volle Suite", async () => {
+    const r = fakeRepo("ischenka", {
+      [`${R}/ready/req-300-hand.md`]: req("req-300", null),
+      [`${R}/ready/req-301-x.md`]: req("req-301", "bestellen"),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    });
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(d.kind).toBe("success");
+    expect(r.pushes).toHaveLength(1);
+    expect(r.pushes[0].skipCi).toBe(false);
+    expect(r.deploys()).toBe(1);
+    expect(r.gates).toEqual([null]);
+    expect(r.fs.get(PAGE_PENDING_FILE)).toBeUndefined();
+  });
+
+  it("AC9: ein Bug deployt sofort und wartet NICHT auf eine Seite — auch mit guide: im Frontmatter", async () => {
+    const r = fakeRepo("ischenka", {
+      "delivery/bugs/ready/bug-100-x.md": req("bug-100", "bestellen"),
+      [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    });
+    const d = await executeStep(r.repo, bug, [], r.deps());
+    expect(d.kind).toBe("success");
+    expect(r.pushes).toHaveLength(1);
+    expect(r.pushes[0].skipCi).toBe(false);
+    expect(r.deploys()).toBe(1);
+    expect(r.gates).toEqual([null]);
+  });
+
+  it("Constraint: ein Requirement der Seite mit LAUFZEITVERHALTEN: ja deployt weiter selbst", async () => {
+    const r = bestellen();
+    const d = await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        runClaude: vi
+          .fn()
+          .mockResolvedValueOnce({ ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: ja" })
+          .mockResolvedValue({ ok: true, summary: "nachgewiesen", report: "DEV-NACHWEIS: gelungen\nalles da" }),
+        probeDev: vi.fn(async () => ({ ok: true }) as const),
+        awaitDevCommit: vi.fn(async () => ({ state: "unbekannt" as const })),
+        devProofKey: () => null,
+        readRepoFile: vi.fn(async (_d: string, rel: string) =>
+          rel === "delivery/devops.md"
+            ? "## Environments\n\n| Environment | Branch | URL |\n|---|---|---|\n| dev | dev | https://dev.x.de |\n"
+            : r.fs.get(rel) ?? null,
+        ),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    expect(r.pushes.every((p) => !p.skipCi)).toBe(true);
+    expect(r.gates).toEqual([null]);
+  });
+
+  it("AC10: zwei Repos gleichzeitig — nur das Repo, das seine Seite vollendet, deployt", async () => {
+    const a = fakeRepo("ischenka", {
+      [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    });
+    const b = fakeRepo("mitdenka", {
+      [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+      [`${R}/ready/req-202-b.md`]: req("req-202", "bestellen"),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    });
+    await Promise.all([
+      executeStep(a.repo, requirement, [], a.deps()),
+      executeStep(b.repo, requirement, [], b.deps()),
+    ]);
+    expect(a.deploys()).toBe(1);
+    expect(a.dispatches[0].url).toBe("github.com/kruianer/ischenka");
+    expect(b.deploys()).toBe(0);
+    expect(parsePending(b.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({ bestellen: ["req-201-a.md"] });
+    expect(parsePending(a.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+  });
+
+  it("AC11: Deploy-Workflow ohne Auslöser für den Worker — die Seite wird über den Push deployt, und der Verlauf nennt Repo und was fehlt", async () => {
+    const r = fakeRepo("mitdenka", {
+      [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+      ".github/workflows/deploy.yml": DEPLOY_PUSH_ONLY,
+    });
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(d.kind).toBe("success");
+    expect(r.dispatches).toHaveLength(0);
+    expect(r.deploys()).toBe(1);
+    const deployPush = r.pushes.find((p) => !p.skipCi)!;
+    expect(deployPush.allowEmpty).toBe(true);
+    // Die Liste ist im Deploy-Push schon bereinigt.
+    expect(parsePending(deployPush.pending)).toEqual({});
+    const msg = d.kind === "success" ? d.message : "";
+    expect(msg).toContain("mitdenka");
+    expect(msg).toContain("workflow_dispatch");
+    expect(msg).toContain("deploy.yml");
+  });
+
+  it("AC11: scheitert der Start ohne Push, geht der Deploy über einen Push hinaus und der Verlauf sagt warum", async () => {
+    const r = fakeRepo("ischenka", {
+      [`${R}/ready/req-201-a.md`]: req("req-201", "bestellen"),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    });
+    const d = await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({ dispatchDeploy: vi.fn(async () => ({ ok: false, detail: "deploy.yml nicht gestartet: HTTP 403" })) }),
+    );
+    expect(d.kind).toBe("success");
+    expect(r.pushes.filter((p) => !p.skipCi)).toHaveLength(1);
+    expect(d.kind === "success" && d.message).toContain("HTTP 403");
+  });
+
+  it("Constraint: bricht ein Lauf zwischen Push und Deploy ab, liefert der nächste Lauf dieses Repos die Seite aus", async () => {
+    const r = fakeRepo("ischenka", {
+      // req-201 und req-202 sind fertig und gepusht, der Deploy kam nie.
+      [`${R}/done/req-201-a.md`]: req("req-201", "bestellen", true),
+      [`${R}/done/req-202-b.md`]: req("req-202", "bestellen", true),
+      [PAGE_PENDING_FILE]: JSON.stringify({ bestellen: ["req-201-a.md", "req-202-b.md"] }),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+    });
+    const d = await executeStep(r.repo, requirement, [], r.deps());
+    expect(d.kind).toBe("success");
+    expect(r.gates).toEqual([null]);
+    expect(r.deploys()).toBe(1);
+    expect(d.kind === "success" && d.message).toContain("req-201");
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+  });
+
+  it("die Release-Info eines Requirements der Seite entsteht wie bisher", async () => {
+    const r = bestellen();
+    await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        runClaude: vi.fn(async () => ({
+          ok: true,
+          summary: "fertig",
+          report: `LAUFZEITVERHALTEN: nein\n${RELEASE_INFO_MARKER}\nBestellen geht jetzt.`,
+        })),
+      }),
+    );
+    expect([...r.fs.keys()].some((k) => k.includes("release-info") || k.includes("release"))).toBe(true);
+  });
+
+  it("ein Push ohne Änderung gilt nicht als gescheitert", async () => {
+    const r = bestellen();
+    const d = await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({ commitAndPush: vi.fn(async () => ({ pushed: false, detail: NO_CHANGES_DETAIL })) }),
+    );
+    expect(d.kind).toBe("success");
+  });
+});

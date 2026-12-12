@@ -50,48 +50,48 @@ Kriterien abgehakt vor und arbeitet nur das Rote nach.
 
 # Abnahmekriterien
 
-- [ ] Gegeben der Worker hat req-201 mit `guide: bestellen`
+- [x] Gegeben der Worker hat req-201 mit `guide: bestellen`
       fertiggebaut und zwei weitere der Seite warten noch, wenn er
       pusht, dann ist der Commit auf `dev` und es läuft KEIN Deploy an.
 
-- [ ] Gegeben dasselbe, wenn er req-201 baut, dann läuft NICHT die
+- [x] Gegeben dasselbe, wenn er req-201 baut, dann läuft NICHT die
       vollständige Test-Suite, sondern nur die von der Änderung
       betroffenen Tests.
 
-- [ ] Gegeben req-201, req-202 und req-203 tragen alle
+- [x] Gegeben req-201, req-202 und req-203 tragen alle
       `guide: bestellen` und zwei sind fertig, wenn der Worker req-203
       fertigstellt, dann läuft die vollständige Test-Suite genau EINMAL.
 
-- [ ] Gegeben dasselbe und die Suite ist grün, wenn sie durch ist, dann
+- [x] Gegeben dasselbe und die Suite ist grün, wenn sie durch ist, dann
       löst der Worker genau EINEN Deploy aus, und der Verlauf nennt alle
       drei Requirements und die Seite.
 
-- [ ] Gegeben req-201 und req-202 tragen `guide: bestellen` und req-203
+- [x] Gegeben req-201 und req-202 tragen `guide: bestellen` und req-203
       wartet noch in `ready/`, wenn der Worker die Runde verlässt, dann
       löst er KEINEN Deploy aus und der Verlauf nennt die Seite als
       unvollständig.
 
-- [ ] Gegeben alle drei Requirements der Seite "bestellen" sind fertig
+- [x] Gegeben alle drei Requirements der Seite "bestellen" sind fertig
       und die vollständige Suite ist rot, wenn der Worker das
       feststellt, dann liegen alle drei .md in `ready/` und KEINE in
       `failed/`.
 
-- [ ] Gegeben dasselbe, wenn der nächste Lauf req-201 aufnimmt, dann
+- [x] Gegeben dasselbe, wenn der nächste Lauf req-201 aufnimmt, dann
       findet er dessen erfüllte Abnahmekriterien noch abgehakt vor.
 
-- [ ] Gegeben ein von Hand geschriebenes Requirement OHNE Feld `guide:`,
+- [x] Gegeben ein von Hand geschriebenes Requirement OHNE Feld `guide:`,
       wenn der Worker es fertigstellt, dann deployt er es sofort und
       wartet NICHT auf eine Seite.
 
-- [ ] Gegeben ein Bug statt eines Requirements, wenn der Worker ihn
+- [x] Gegeben ein Bug statt eines Requirements, wenn der Worker ihn
       fertigstellt, dann deployt er ihn sofort und wartet NICHT auf eine
       Seite.
 
-- [ ] Gegeben zwei Repos laufen gleichzeitig und in beiden werden
+- [x] Gegeben zwei Repos laufen gleichzeitig und in beiden werden
       Requirements einer Seite fertig, wenn eines seine Seite
       vollendet, dann deployt NUR dieses Repo.
 
-- [ ] Gegeben ein Repo, dessen Deploy-Workflow keinen Auslöser für den
+- [x] Gegeben ein Repo, dessen Deploy-Workflow keinen Auslöser für den
       Worker hat, wenn eine Seite vollständig ist, dann bleibt sie NICHT
       stillschweigend liegen — der Verlauf nennt das Repo und was fehlt.
 
