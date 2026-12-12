@@ -12,6 +12,7 @@ import {
 } from "./task-source";
 import { DONE_REQUIREMENTS_DIR } from "./doc-site";
 import { NO_CHANGES_DETAIL } from "./workspace";
+import { ideaVerdict } from "./idea-release";
 import {
   applyPage,
   changeScope,
@@ -232,8 +233,26 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   }
 
   const created = newMdFiles(readyBefore, await d.listReady(dir, target));
+  // AC14: Die Vision ist bindend. Sagt Claude, die Seite widerspreche ihr,
+  // geht nichts nach ready/ — auch nicht, was es trotzdem geschrieben hat.
+  const verdict = ideaVerdict(`${outcome.report}\n${outcome.summary}`);
+  if (verdict?.kind === "against-vision") {
+    return stop(`widerspricht der Vision: ${verdict.reason}`, "success");
+  }
   if (created.length === 0) {
-    return stop(`Claude hat keines geschrieben: ${outcome.summary}`, "error");
+    if (verdict?.kind === "already-built") {
+      // Nichts zu tun, weil es die App schon kann: gilt als gebaut.
+      await d.discardChanges(dir).catch(() => {});
+      await d.writeRepoFile(dir, GUIDE_BUILT_FILE, serializeBuiltNote({ ...note, [chapter]: { built: head } }));
+      const pushed = await push(`worker: ${GUIDE_LABEL} ${chapter} — schon gebaut`);
+      if (!pushed.pushed && pushed.detail !== NO_CHANGES_DETAIL) return pushError(pushed.detail);
+      return {
+        kind: "success",
+        message: `${GUIDE_LABEL} ${chapter}: kein Requirement — schon gebaut: ${verdict.reason}`,
+        md,
+      };
+    }
+    return stop(`Claude hat keines geschrieben und keinen Grund genannt: ${outcome.summary}`, "error");
   }
 
   const written: Written[] = [];

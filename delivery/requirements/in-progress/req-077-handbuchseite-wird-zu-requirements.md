@@ -104,7 +104,7 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       Handbuch-Lauf läuft, dann entsteht KEIN Requirement für diese
       Seite.
 
-- [ ] Gegeben `guide/bestellen/page.md` steht auf `ready` und
+- [x] Gegeben `guide/bestellen/page.md` steht auf `ready` und
       widerspricht einem Prinzip aus `delivery/vision.md`, wenn der Lauf
       durch ist, dann entsteht KEIN Requirement und der Verlauf nennt
       das Prinzip.

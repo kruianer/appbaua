@@ -410,6 +410,57 @@ describe("Handbuch-Lauf: eine gebaute Seite", () => {
   });
 });
 
+describe("Handbuch-Lauf: Vision", () => {
+  const VISION = "# Vision\n\n## Prinzipien\n\n- Kein Geld in der App — nichts wird bezahlt.\n";
+  const AGAINST = "Die Seite verlangt Preise.\nVERWORFEN: Prinzip „Kein Geld in der App“ — die Seite will Preise je Drink";
+
+  it("AC14: widerspricht die Seite einem Prinzip, entsteht KEIN Requirement, und der Verlauf nennt das Prinzip", async () => {
+    const dir = bestellenRepo({ "delivery/vision.md": VISION });
+    const { decision, prompts } = await runOnce(dir, null, [], AGAINST);
+    expect(readyFiles(dir)).toEqual([]);
+    expect(decision.kind).toBe("success");
+    expect(decision.kind === "success" && decision.message).toContain("Kein Geld in der App");
+    expect(decision.kind === "success" && decision.message).toContain("widerspricht der Vision");
+    expect(prompts[0]).toContain("delivery/vision.md");
+    expect(prompts[0]).toContain("VERWORFEN:");
+  });
+
+  it("AC14: auch was Claude trotzdem geschrieben hat, geht nicht nach ready/", async () => {
+    const dir = bestellenRepo({ "delivery/vision.md": VISION });
+    await runOnce(dir, writes(THREE), [], AGAINST);
+    expect(readyFiles(dir)).toEqual([]);
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  it("AC14: der verworfene Stand wird nicht bei jedem Durchgang neu geprüft — erst wieder nach einer Änderung", async () => {
+    const dir = bestellenRepo({ "delivery/vision.md": VISION });
+    await runOnce(dir, null, [], AGAINST);
+    const again = await runOnce(dir, writes(THREE));
+    expect(again.runClaude).not.toHaveBeenCalled();
+    operatorCommits(dir, { "guide/bestellen/page.md": BESTELLEN.replace("Keine Preise", "Ohne Preise") });
+    const changed = await runOnce(dir, writes(THREE));
+    expect(changed.runClaude).toHaveBeenCalledTimes(1);
+    // Nie gebaut: wieder ein Erstbau, kein Unterschied zu einer alten Fassung.
+    expect(changed.prompts[0]).toContain("GENAU EIN Requirement je Punkt");
+    expect(readyFiles(dir)).toHaveLength(3);
+  });
+
+  it("ist schon alles gebaut, entsteht keines und die Seite gilt als gebaut", async () => {
+    const dir = bestellenRepo();
+    const first = await runOnce(dir, null, [], "SCHON GEBAUT: app/bestellen/ kann das alles");
+    expect(first.decision.kind === "success" && first.decision.message).toContain("schon gebaut");
+    const again = await runOnce(dir, writes(THREE));
+    expect(again.runClaude).not.toHaveBeenCalled();
+    expect(again.decision.kind === "success" && again.decision.message).toContain("entspricht dem gebauten Stand");
+  });
+
+  it("ohne Requirement und ohne Grund ist der Lauf fehlgeschlagen", async () => {
+    const dir = bestellenRepo();
+    const { decision } = await runOnce(dir, null, [], "fertig");
+    expect(decision.kind).toBe("error");
+  });
+});
+
 describe("Handbuch-Lauf: Technisch, Attrappen, Immer gilt", () => {
   it("AC8: „Bestellungen als eigene Tabelle“ steht in den Constraints JEDES der drei Requirements", async () => {
     const dir = bestellenRepo();

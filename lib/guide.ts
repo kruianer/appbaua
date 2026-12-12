@@ -1,4 +1,5 @@
 import { frontmatterValue } from "./frontmatter";
+import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
 
 // req-077: aus einer freigegebenen Handbuchseite werden Requirements.
 //
@@ -457,6 +458,13 @@ export function guidePrompt(a: GuidePromptArgs): string {
     `- "## Immer gilt": Jeder Satz wird ein Abnahmekriterium der Form "Gegeben …,`,
     `  wenn …, dann passiert NICHT, dass …" in einem Requirement — den Satz`,
     `  wörtlich in „…“ zitiert.`,
+    ``,
+    `Schreibe KEIN Requirement, wenn die Seite einem Prinzip aus ${a.visionFile}`,
+    `widerspricht (die Vision ist bindend, auch für eine freigegebene Seite) —`,
+    `antworte dann mit einer Zeile "${AGAINST_VISION_MARKER} Prinzip „<das Prinzip,`,
+    `wie es in der Vision steht>“ — <warum die Seite ihm widerspricht>".`,
+    `Ist alles, was die Seite${a.change ? " an Änderung" : ""} verlangt, schon gebaut, schreibe`,
+    `ebenfalls keines und antworte mit einer Zeile "${ALREADY_BUILT_MARKER} <wo es gebaut ist>".`,
     ``,
     `Ändere NICHTS unter ${GUIDE_DIR}/ — die Seite und ihr Status gehören dem Betreiber.`,
     `Ändere sonst nichts in diesem Repo, keinen Code. Committe/pushe NICHT selbst.`,
