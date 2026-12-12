@@ -410,6 +410,67 @@ describe("Handbuch-Lauf: eine gebaute Seite", () => {
   });
 });
 
+describe("Handbuch-Lauf: mehrere wartende Seiten", () => {
+  function twoPages() {
+    return makeRepo({
+      "guide/bestellen/page.md": BESTELLEN,
+      "guide/lager/page.md": LAGER,
+      "delivery/requirements/done/req-040-frueher.md": "# alt",
+    });
+  }
+  const LAGER_TWO = {
+    "req-001-mixen.md": requirementMd("Zutaten beim Mixen abbuchen"),
+    "req-002-regler.md": requirementMd("Restmenge per Regler korrigieren"),
+  };
+
+  it("AC15: ein Lauf bearbeitet genau EINE der beiden Seiten", async () => {
+    const dir = twoPages();
+    const { decision, runClaude, prompts } = await runOnce(dir, writes(THREE));
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(prompts[0]).toContain("guide/bestellen/page.md");
+    expect(prompts[0]).not.toContain("guide/lager/page.md");
+    expect(decision.md).toBe("guide/bestellen/page.md");
+    const guides = readyFiles(dir).map((f) => frontmatterValue(read(dir, `${READY}/${f}`), "guide"));
+    expect(new Set(guides)).toEqual(new Set(["bestellen"]));
+    const note = parseBuiltNote(read(dir, GUIDE_BUILT_FILE));
+    expect(Object.keys(note)).toEqual(["bestellen"]);
+  });
+
+  it("AC16: ein weiterer Lauf desselben Repos am selben Tag bearbeitet die zweite Seite", async () => {
+    const dir = twoPages();
+    const first = await runOnce(dir, writes(THREE));
+    expect(first.decision.kind).toBe("success");
+    // Der erste Lauf steht heute schon im Verlauf — das hält den zweiten nicht auf.
+    const log: RunLogEntry[] = [
+      {
+        id: 1,
+        repo: "ischenka",
+        taskType: "Handbuch",
+        status: "success",
+        message: first.decision.kind === "success" ? first.decision.message : "",
+        startedAt: now.toISOString(),
+        endedAt: now.toISOString(),
+        md: "guide/bestellen/page.md",
+      },
+    ];
+    const second = await runOnce(dir, writes(LAGER_TWO), log);
+    expect(second.decision.kind).toBe("success");
+    expect(second.prompts[0]).toContain("guide/lager/page.md");
+    expect(readyFiles(dir)).toEqual([
+      "req-041-karte-oeffnen.md",
+      "req-042-drink-bestellen.md",
+      "req-043-bestellung-sehen.md",
+      "req-044-mixen.md",
+      "req-045-regler.md",
+    ]);
+    expect(frontmatterValue(read(dir, `${READY}/req-045-regler.md`), "guide")).toBe("lager");
+
+    // Danach wartet keine mehr.
+    const third = await runOnce(dir, writes(THREE), log);
+    expect(third.runClaude).not.toHaveBeenCalled();
+  });
+});
+
 describe("Handbuch-Lauf: Vision", () => {
   const VISION = "# Vision\n\n## Prinzipien\n\n- Kein Geld in der App — nichts wird bezahlt.\n";
   const AGAINST = "Die Seite verlangt Preise.\nVERWORFEN: Prinzip „Kein Geld in der App“ — die Seite will Preise je Drink";

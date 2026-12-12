@@ -109,10 +109,10 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       durch ist, dann entsteht KEIN Requirement und der Verlauf nennt
       das Prinzip.
 
-- [ ] Gegeben zwei Seiten stehen auf `ready` und weichen ab, wenn ein
+- [x] Gegeben zwei Seiten stehen auf `ready` und weichen ab, wenn ein
       Handbuch-Lauf durch ist, dann hat er genau EINE davon bearbeitet.
 
-- [ ] Gegeben dasselbe, wenn der Durchgang weiterläuft, dann bearbeitet
+- [x] Gegeben dasselbe, wenn der Durchgang weiterläuft, dann bearbeitet
       ein weiterer Handbuch-Lauf desselben Repos am selben Tag die
       zweite Seite.
 
