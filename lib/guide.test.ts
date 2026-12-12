@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONSTRAINTS_HEADING,
+  OUT_OF_SCOPE_HEADING,
+  appendToSection,
+  applyPage,
   chapterVerdict,
+  mentions,
   highestRequirementNumber,
   isChapterName,
   pageItems,
@@ -202,5 +207,65 @@ describe("requirementProblems (AC4)", () => {
     expect(requirementProblems(full.replace("passiert NICHT e", "passiert e"))).toEqual([
       'kein Abnahmekriterium der Form "dann passiert NICHT"',
     ]);
+  });
+});
+
+describe("mentions", () => {
+  it("findet einen Satz auch mit anderen Anführungszeichen, Groß/klein und ohne Schlusspunkt", () => {
+    expect(mentions(["- [ ] … „keine restmenge wird kleiner als 0“"], "Keine Restmenge wird kleiner als 0.")).toBe(true);
+    expect(mentions(["- [ ] etwas anderes"], "Keine Restmenge wird kleiner als 0.")).toBe(false);
+  });
+});
+
+describe("appendToSection", () => {
+  const md = "# A\n\n- a\n\n# Out of Scope\n\n- o\n";
+
+  it("hängt an das Ende des Abschnitts, vor den nächsten", () => {
+    expect(appendToSection(md, /^#\s+a\b/i, "A", ["- b"])).toBe("# A\n\n- a\n- b\n\n# Out of Scope\n\n- o\n");
+  });
+
+  it("hängt an den letzten Abschnitt", () => {
+    expect(appendToSection(md, OUT_OF_SCOPE_HEADING, "Out of Scope", ["- p"])).toBe(
+      "# A\n\n- a\n\n# Out of Scope\n\n- o\n- p\n",
+    );
+  });
+
+  it("legt einen fehlenden Abschnitt vor dem genannten an", () => {
+    expect(appendToSection(md, CONSTRAINTS_HEADING, "Constraints", ["- c"], OUT_OF_SCOPE_HEADING)).toBe(
+      "# A\n\n- a\n\n# Constraints\n\n- c\n\n# Out of Scope\n\n- o\n",
+    );
+  });
+});
+
+describe("applyPage (AC5–AC7)", () => {
+  const req = (title: string) => ({
+    name: `${title}.md`,
+    content: `# Ziel (Warum)\n\n${title}\n\n# Abnahmekriterien\n\n- [ ] Gegeben x, dann passiert NICHT y.\n\n# Out of Scope\n\n- nichts\n`,
+  });
+
+  it("eine Regel, die nirgends steht, kommt in jedes Requirement", () => {
+    const out = applyPage([req("Mixen"), req("Regler")], { rules: ["Keine Restmenge wird kleiner als 0."], examples: [], notIntended: [] });
+    for (const r of out) expect(r.content).toContain("„Keine Restmenge wird kleiner als 0.“");
+  });
+
+  it("eine Regel, die schon in einem steht, wird nicht verteilt — das entscheidet Claude", () => {
+    const withRule = { ...req("Mixen"), content: req("Mixen").content.replace("- nichts", "- nichts\n\nKeine Restmenge wird kleiner als 0.") };
+    const out = applyPage([withRule, req("Regler")], { rules: ["Keine Restmenge wird kleiner als 0."], examples: [], notIntended: [] });
+    expect(out[1].content).not.toContain("Restmenge");
+  });
+
+  it("ein Beispiel landet als Kriterium bei dem Requirement, mit dem es am meisten teilt", () => {
+    const out = applyPage([req("Mixen"), req("Regler korrigieren")], {
+      rules: [],
+      examples: ["Der Regler steht auf 350 ml: die Flasche hat danach 350 ml."],
+      notIntended: [],
+    });
+    expect(out[1].content).toContain("- [ ] Beispiel aus dem Handbuch, mit genau diesen Werten: „Der Regler steht auf 350 ml");
+    expect(out[0].content).not.toContain("350 ml");
+  });
+
+  it("Bewusst nicht landet im Out of Scope", () => {
+    const out = applyPage([req("Mixen")], { rules: [], examples: [], notIntended: ["Kein Scannen von Barcodes"] });
+    expect(out[0].content).toMatch(/# Out of Scope\n\n- nichts\n- Kein Scannen von Barcodes\n$/);
   });
 });

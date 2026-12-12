@@ -17,7 +17,15 @@ import {
   writeRepoFile,
 } from "./workspace";
 import { frontmatterValue } from "./frontmatter";
-import { GUIDE_BUILT_FILE, NO_GUIDE_MESSAGE, parseBuiltNote, requirementProblems } from "./guide";
+import {
+  GUIDE_BUILT_FILE,
+  NO_GUIDE_MESSAGE,
+  OUT_OF_SCOPE_HEADING,
+  criteriaTexts,
+  parseBuiltNote,
+  requirementProblems,
+  sectionBody,
+} from "./guide";
 
 // req-077: der Task "Handbuch", durchgespielt gegen ein echtes git-Repo. Nur
 // Claude und der Push sind gespielt: Claude schreibt, was ein Test ihm
@@ -220,6 +228,104 @@ function bestellenRepo(extra: Record<string, string> = {}) {
     ...extra,
   });
 }
+
+const LAGER = [
+  "---",
+  "title: Lager",
+  "status: ready",
+  "---",
+  "",
+  "# Lager",
+  "",
+  "Was da ist, was knapp wird, was fehlt.",
+  "",
+  "## So funktioniert es",
+  "",
+  "- Beim Mixen eines Drinks bucht die App die Zutaten von den Flaschen ab.",
+  "- Mit einem Regler korrigiert man die Restmenge einer Flasche von Hand.",
+  "",
+  "## Regeln",
+  "",
+  "- Keine Restmenge wird kleiner als 0.",
+  "- Abgebucht wird aus der Flasche mit der kleinsten Restmenge, bei Gleichstand aus der mit dem frühesten Ablaufdatum.",
+  "",
+  "## Beispiele",
+  "",
+  "- Gin hat 700 ml, ein Negroni braucht 3 cl Gin: danach hat der Gin 670 ml.",
+  "- Campari hat 20 ml, ein Negroni braucht 3 cl: danach hat der Campari 0 ml, nicht -10 ml.",
+  "- Ein Spritzer Angostura bucht nichts ab.",
+  "- Zwei Flaschen Gin mit 200 ml und 500 ml: abgebucht wird aus der mit 200 ml.",
+  "- Der Regler steht auf 350 ml: die Flasche hat danach 350 ml.",
+  "",
+  "## Bewusst nicht",
+  "",
+  "- Kein Scannen von Barcodes",
+  "",
+].join("\n");
+
+const RULE = "Keine Restmenge wird kleiner als 0.";
+
+function lagerRepo() {
+  return makeRepo({
+    "guide/lager/page.md": LAGER,
+    "delivery/requirements/done/req-040-frueher.md": "# alt",
+  });
+}
+
+/** Die Requirements der Lager-Seite, wie sie nach dem Lauf in ready/ liegen. */
+function lagerReqs(dir: string): string[] {
+  return readyFiles(dir).map((f) => read(dir, `${READY}/${f}`));
+}
+
+describe("Handbuch-Lauf: was von der Seite wohin gehört", () => {
+  it("AC5: eine Regel für beide Punkte steht in BEIDEN Requirements — Claude schreibt sie in beide", async () => {
+    const dir = lagerRepo();
+    const { prompts } = await runOnce(dir, writes({
+      "req-041-mixen.md": requirementMd("Zutaten beim Mixen abbuchen", { criteria: [`Gegeben Restmenge 0, wenn gemixt wird, dann passiert NICHT, dass sie kleiner wird — „${RULE}“`] }),
+      "req-042-regler.md": requirementMd("Restmenge per Regler korrigieren", { criteria: [`Gegeben der Regler, wenn ich unter 0 ziehe, dann passiert NICHT, dass die Restmenge negativ wird — „${RULE}“`] }),
+    }));
+    const reqs = lagerReqs(dir);
+    expect(reqs).toHaveLength(2);
+    for (const r of reqs) expect(r).toContain("Keine Restmenge wird kleiner als 0");
+    expect(prompts[0]).toMatch(/in JEDEM dieser Requirements/);
+  });
+
+  it("AC5: lässt Claude die Regel ganz weg, setzt der Worker sie in BEIDE", async () => {
+    const dir = lagerRepo();
+    await runOnce(dir, writes({
+      "req-041-mixen.md": requirementMd("Zutaten beim Mixen abbuchen"),
+      "req-042-regler.md": requirementMd("Restmenge per Regler korrigieren"),
+    }));
+    for (const r of lagerReqs(dir)) expect(r).toContain("Keine Restmenge wird kleiner als 0");
+  });
+
+  it("AC6: jedes der fünf Beispiele ist mit seinen Werten Abnahmekriterium eines Requirements", async () => {
+    const dir = lagerRepo();
+    const { prompts } = await runOnce(dir, writes({
+      "req-041-mixen.md": requirementMd("Zutaten beim Mixen abbuchen", {
+        criteria: ["Gegeben Gin 700 ml, wenn ein Negroni mit 3 cl gemixt wird, dann hat der Gin 670 ml (Beispiel: „Gin hat 700 ml, ein Negroni braucht 3 cl Gin: danach hat der Gin 670 ml.“)"],
+      }),
+      "req-042-regler.md": requirementMd("Restmenge per Regler korrigieren"),
+    }));
+    const criteria = lagerReqs(dir).flatMap((r) => criteriaTexts(r)).join("\n");
+    for (const value of ["670 ml", "0 ml, nicht -10 ml", "Spritzer Angostura bucht nichts ab", "200 ml und 500 ml", "Regler steht auf 350 ml"]) {
+      expect(criteria).toContain(value);
+    }
+    // Was Claude schon als Kriterium geschrieben hat, steht nicht doppelt da.
+    expect(criteria.split("Gin hat 700 ml, ein Negroni braucht 3 cl Gin").length - 1).toBe(1);
+    expect(prompts[0]).toContain("## Beispiele");
+  });
+
+  it("AC7: „Kein Scannen von Barcodes“ steht im Out of Scope mindestens eines Requirements", async () => {
+    const dir = lagerRepo();
+    await runOnce(dir, writes({
+      "req-041-mixen.md": requirementMd("Zutaten beim Mixen abbuchen"),
+      "req-042-regler.md": requirementMd("Restmenge per Regler korrigieren"),
+    }));
+    const outOfScope = lagerReqs(dir).flatMap((r) => sectionBody(r, OUT_OF_SCOPE_HEADING) ?? []);
+    expect(outOfScope.join("\n")).toContain("Kein Scannen von Barcodes");
+  });
+});
 
 describe("Handbuch-Lauf: eine freigegebene Seite wird zu Requirements", () => {
   it("AC1: drei Punkte, nie gebaut → drei neue .md in ready/", async () => {

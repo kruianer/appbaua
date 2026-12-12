@@ -61,17 +61,17 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       Requirement, darunter mindestens ein Abnahmekriterium der Form
       "dann passiert NICHT".
 
-- [ ] Gegeben `guide/lager/page.md` hat die Regel „Keine Restmenge
+- [x] Gegeben `guide/lager/page.md` hat die Regel „Keine Restmenge
       wird kleiner als 0" und zwei Punkte unter `## So funktioniert es`
       betreffen Restmengen, wenn der Lauf durch ist, dann steht diese
       Regel in BEIDEN zugehörigen Requirements.
 
-- [ ] Gegeben `guide/lager/page.md` hat fünf Einträge unter
+- [x] Gegeben `guide/lager/page.md` hat fünf Einträge unter
       `## Beispiele`, wenn der Lauf durch ist, dann ist jedes Beispiel
       in einem Requirement als Abnahmekriterium mit seinen konkreten
       Werten wiederzufinden.
 
-- [ ] Gegeben `guide/lager/page.md` sagt unter `## Bewusst nicht`
+- [x] Gegeben `guide/lager/page.md` sagt unter `## Bewusst nicht`
       „Kein Scannen von Barcodes", wenn der Lauf durch ist, dann steht
       dieser Satz im Out-of-Scope-Abschnitt mindestens eines
       Requirements der Seite.

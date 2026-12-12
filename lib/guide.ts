@@ -413,9 +413,152 @@ export function guidePrompt(a: GuidePromptArgs): string {
     `"Gegeben …, wenn …, dann passiert NICHT …"), "# Constraints" und`,
     `"# Out of Scope".`,
     ``,
+    `Was von der Seite wohin gehört:`,
+    `- "## Regeln" und "## Angaben": Eine Regel oder Angabe, die mehrere Punkte`,
+    `  betrifft, steht in JEDEM dieser Requirements — wörtlich, nicht nur in`,
+    `  einem. Ordne sie nie einem Punkt zu und enthalte sie den anderen vor.`,
+    `- "## Beispiele": Jedes Beispiel wird ein Abnahmekriterium in dem Requirement,`,
+    `  zu dem es gehört, mit seinen konkreten Werten — zitiere es dabei wörtlich`,
+    `  in „…“.`,
+    `- "## Bewusst nicht": Jeder Satz steht wörtlich unter "# Out of Scope"`,
+    `  mindestens eines Requirements der Seite.`,
+    ``,
     `Ändere NICHTS unter ${GUIDE_DIR}/ — die Seite und ihr Status gehören dem Betreiber.`,
     `Ändere sonst nichts in diesem Repo, keinen Code. Committe/pushe NICHT selbst.`,
     `Arbeite vollständig autonom; frage nichts.`,
   ];
   return lines.join("\n");
+}
+
+/** Ein Satz zum Vergleichen: ohne Groß/klein, Anführungszeichen, Leerraum-Varianten und Schlusspunkt. */
+export function normalizeSentence(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[„“”"‚‘’'«»`*_]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/[.!?;:,\s]+$/, "")
+    .trim();
+}
+
+/** Steht dieser Satz (sinngleich geschrieben) in einer dieser Zeilen? */
+export function mentions(lines: string[], sentence: string): boolean {
+  const want = normalizeSentence(sentence);
+  if (!want) return true;
+  return lines.some((l) => normalizeSentence(l).includes(want));
+}
+
+/** Hängt Zeilen an das Ende eines Abschnitts — oder legt ihn an, wenn es ihn nicht gibt. */
+export function appendToSection(
+  md: string,
+  heading: RegExp,
+  title: string,
+  add: string[],
+  /** Vor welchem Abschnitt ein neuer eingefügt wird; ohne: ans Ende. */
+  before?: RegExp,
+): string {
+  if (add.length === 0) return md;
+  const lines = md.replace(/\s*$/, "").split(/\r?\n/);
+  const start = lines.findIndex((l) => heading.test(l.trim()));
+  if (start < 0) {
+    const at = before ? lines.findIndex((l) => before.test(l.trim())) : -1;
+    const block = [`# ${title}`, "", ...add, ""];
+    if (at < 0) return `${[...lines, "", ...block].join("\n").replace(/\s*$/, "")}\n`;
+    lines.splice(at, 0, ...block);
+    return `${lines.join("\n")}\n`;
+  }
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^#\s/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  let last = end;
+  while (last > start + 1 && lines[last - 1].trim() === "") last -= 1;
+  const tail = end < lines.length ? [""] : [];
+  lines.splice(last, end - last, ...add, ...tail);
+  return `${lines.join("\n")}\n`;
+}
+
+/** Wörter eines Texts, die etwas tragen (ab vier Buchstaben). */
+function words(text: string): Set<string> {
+  return new Set(
+    normalizeSentence(text)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 4),
+  );
+}
+
+/** Das Requirement, das am meisten mit dem Satz gemein hat — bei Gleichstand das erste. */
+export function bestMatch(reqs: Written[], sentence: string): number {
+  const want = words(sentence);
+  let best = 0;
+  let score = -1;
+  reqs.forEach((r, i) => {
+    const have = words(r.content);
+    let n = 0;
+    for (const w of want) if (have.has(w)) n += 1;
+    if (n > score) {
+      score = n;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** Was aus der Seite in den Requirements landen muss — beim Erstbau alles, bei einer Änderung das Neue. */
+export type PageScope = {
+  rules: string[];
+  examples: string[];
+  notIntended: string[];
+};
+
+/** Alles von der Seite, für einen Erstbau. */
+export function fullScope(page: string): PageScope {
+  return {
+    rules: pageItems(page, PAGE_SECTIONS.rules),
+    examples: pageItems(page, PAGE_SECTIONS.examples),
+    notIntended: pageItems(page, PAGE_SECTIONS.notIntended),
+  };
+}
+
+/**
+ * Was die Seite verlangt, ohne sich auf Claude zu verlassen. Claude soll es
+ * selbst richtig machen (der Prompt sagt wie); fehlt danach etwas, ergänzt
+ * der Worker es — an der Stelle, die die req-077 dafür nennt:
+ *
+ *  - Eine Regel, die in KEINEM Requirement steht, kommt in jedes: welchen
+ *    Punkten sie gilt, kann der Worker nicht wissen, und in einem fehlen
+ *    darf sie nicht (AC5).
+ *  - Ein Beispiel wird Abnahmekriterium, mit seinem Wortlaut und damit
+ *    seinen Werten, in dem Requirement, das am meisten mit ihm teilt (AC6).
+ *  - "Bewusst nicht" steht im Out of Scope mindestens eines Requirements (AC7).
+ */
+export function applyPage(reqs: Written[], scope: PageScope): Written[] {
+  const out = reqs.map((r) => ({ ...r }));
+  const all = () => out.flatMap((r) => r.content.split(/\r?\n/));
+
+  for (const rule of scope.rules) {
+    if (mentions(all(), rule)) continue;
+    for (const r of out) {
+      r.content = appendToSection(r.content, CONSTRAINTS_HEADING, "Constraints", [
+        `- Regel aus dem Handbuch: „${rule}“`,
+      ], OUT_OF_SCOPE_HEADING);
+    }
+  }
+
+  for (const example of scope.examples) {
+    if (mentions(out.flatMap((r) => criteriaTexts(r.content)), example)) continue;
+    const i = bestMatch(out, example);
+    out[i].content = appendToSection(out[i].content, CRITERIA_HEADING, "Abnahmekriterien", [
+      `- [ ] Beispiel aus dem Handbuch, mit genau diesen Werten: „${example}“`,
+    ]);
+  }
+
+  for (const not of scope.notIntended) {
+    if (mentions(out.flatMap((r) => sectionBody(r.content, OUT_OF_SCOPE_HEADING) ?? []), not)) continue;
+    const i = bestMatch(out, not);
+    out[i].content = appendToSection(out[i].content, OUT_OF_SCOPE_HEADING, "Out of Scope", [`- ${not}`]);
+  }
+  return out;
 }

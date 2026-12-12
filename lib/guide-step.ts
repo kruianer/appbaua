@@ -13,6 +13,8 @@ import {
 import { DONE_REQUIREMENTS_DIR } from "./doc-site";
 import { NO_CHANGES_DETAIL } from "./workspace";
 import {
+  applyPage,
+  fullScope,
   GUIDE_BUILT_FILE,
   GUIDE_DIR,
   GUIDE_LABEL,
@@ -223,7 +225,7 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
       "error",
     );
   }
-  const filed = renumber(written, firstNumber, chapter);
+  const filed = renumber(applyPage(written, fullScope(page)), firstNumber, chapter);
 
   // Nur das Geprüfte bleibt: alles andere, was der Lauf angefasst hat —
   // auch unter guide/ —, wird verworfen, bevor die Requirements geschrieben
