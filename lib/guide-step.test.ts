@@ -18,6 +18,7 @@ import {
 } from "./workspace";
 import { frontmatterValue } from "./frontmatter";
 import {
+  CONSTRAINTS_HEADING,
   GUIDE_BUILT_FILE,
   NO_GUIDE_MESSAGE,
   OUT_OF_SCOPE_HEADING,
@@ -324,6 +325,58 @@ describe("Handbuch-Lauf: was von der Seite wohin gehört", () => {
     }));
     const outOfScope = lagerReqs(dir).flatMap((r) => sectionBody(r, OUT_OF_SCOPE_HEADING) ?? []);
     expect(outOfScope.join("\n")).toContain("Kein Scannen von Barcodes");
+  });
+});
+
+const REGELN = [
+  "---",
+  "title: Regeln",
+  "status: ready",
+  "---",
+  "",
+  "# Regeln",
+  "",
+  "## So funktioniert es",
+  "",
+  "- Ein Spieler zieht eine Karte.",
+  "",
+  "## Immer gilt",
+  "",
+  "Kein Spieler hat mehr als sieben Karten auf der Hand. Der Stapel wird nie negativ.",
+  "",
+].join("\n");
+
+describe("Handbuch-Lauf: Technisch, Attrappen, Immer gilt", () => {
+  it("AC8: „Bestellungen als eigene Tabelle“ steht in den Constraints JEDES der drei Requirements", async () => {
+    const dir = bestellenRepo();
+    const { prompts } = await runOnce(dir, writes(THREE));
+    const reqs = readyFiles(dir).map((f) => read(dir, `${READY}/${f}`));
+    expect(reqs).toHaveLength(3);
+    for (const r of reqs) {
+      expect((sectionBody(r, CONSTRAINTS_HEADING) ?? []).join("\n")).toContain("Bestellungen als eigene Tabelle");
+    }
+    expect(prompts[0]).toContain("JEDES");
+  });
+
+  it("AC9: mindestens ein Requirement nennt guide/bestellen/screens/karte.html und sagt, dass ihr eng zu folgen ist", async () => {
+    const dir = bestellenRepo({ "guide/bestellen/screens/karte.html": "<html>Karte</html>" });
+    const { prompts } = await runOnce(dir, writes(THREE));
+    const lines = readyFiles(dir)
+      .flatMap((f) => read(dir, `${READY}/${f}`).split("\n"))
+      .filter((l) => l.includes("guide/bestellen/screens/karte.html"));
+    expect(lines.some((l) => /eng zu folgen/.test(l))).toBe(true);
+    expect(prompts[0]).toContain("guide/bestellen/screens/karte.html");
+  });
+
+  it("AC10: jeder der beiden Sätze unter „Immer gilt“ ist ein Kriterium „dann passiert NICHT“", async () => {
+    const dir = makeRepo({ "guide/regeln/page.md": REGELN });
+    const { prompts } = await runOnce(dir, writes({ "req-001-ziehen.md": requirementMd("Karte ziehen") }));
+    const negatives = readyFiles(dir)
+      .flatMap((f) => criteriaTexts(read(dir, `${READY}/${f}`)))
+      .filter((c) => c.includes("passiert NICHT"));
+    expect(negatives.some((c) => c.includes("Kein Spieler hat mehr als sieben Karten auf der Hand."))).toBe(true);
+    expect(negatives.some((c) => c.includes("Der Stapel wird nie negativ."))).toBe(true);
+    expect(prompts[0]).toContain("## Immer gilt");
   });
 });
 

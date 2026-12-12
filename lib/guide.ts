@@ -422,6 +422,14 @@ export function guidePrompt(a: GuidePromptArgs): string {
     `  in „…“.`,
     `- "## Bewusst nicht": Jeder Satz steht wörtlich unter "# Out of Scope"`,
     `  mindestens eines Requirements der Seite.`,
+    `- "## Technisch": Jeder Satz steht wörtlich unter "# Constraints" JEDES`,
+    `  Requirements der Seite.`,
+    `- Attrappen: Das Requirement, das einen Bildschirm baut, nennt seine Attrappe`,
+    `  mit Pfad (z.B. ${a.screens[0] ?? `${screensDir(a.chapter)}/<bildschirm>.html`}) und sagt, dass ihr`,
+    `  eng zu folgen ist.`,
+    `- "## Immer gilt": Jeder Satz wird ein Abnahmekriterium der Form "Gegeben …,`,
+    `  wenn …, dann passiert NICHT, dass …" in einem Requirement — den Satz`,
+    `  wörtlich in „…“ zitiert.`,
     ``,
     `Ändere NICHTS unter ${GUIDE_DIR}/ — die Seite und ihr Status gehören dem Betreiber.`,
     `Ändere sonst nichts in diesem Repo, keinen Code. Committe/pushe NICHT selbst.`,
@@ -511,15 +519,39 @@ export type PageScope = {
   rules: string[];
   examples: string[];
   notIntended: string[];
+  /** "## Technisch": gilt für JEDES Requirement der Seite, auch bei einer Änderung. */
+  technical: string[];
+  /** Die Attrappen als Pfade im Repo, z.B. guide/bestellen/screens/karte.html. */
+  screens: string[];
+  /** "## Immer gilt": Sätze, die nie verletzt werden dürfen. */
+  always: string[];
 };
 
 /** Alles von der Seite, für einen Erstbau. */
-export function fullScope(page: string): PageScope {
+export function fullScope(page: string, screens: string[] = []): PageScope {
   return {
     rules: pageItems(page, PAGE_SECTIONS.rules),
     examples: pageItems(page, PAGE_SECTIONS.examples),
     notIntended: pageItems(page, PAGE_SECTIONS.notIntended),
+    technical: pageItems(page, PAGE_SECTIONS.technical),
+    screens,
+    always: pageItems(page, PAGE_SECTIONS.always),
   };
+}
+
+/** Sagt diese Zeile, dass einer Attrappe eng zu folgen ist? */
+export function saysFollowClosely(line: string): boolean {
+  return /eng\s+(zu\s+)?folgen|follow\s+closely/i.test(line);
+}
+
+/** Die Zeile, mit der der Worker eine Attrappe in ein Requirement schreibt. */
+export function screenLine(screen: string): string {
+  return `- Bildschirm-Attrappe \`${screen}\` — ihr ist eng zu folgen.`;
+}
+
+/** Das Kriterium, mit dem der Worker einen Satz aus "Immer gilt" festhält. */
+export function alwaysCriterion(sentence: string): string {
+  return `- [ ] Gegeben ein beliebiger Ablauf dieser Seite, wenn er durchläuft, dann passiert NICHT, dass gegen „${sentence}“ verstoßen wird.`;
 }
 
 /**
@@ -533,6 +565,9 @@ export function fullScope(page: string): PageScope {
  *  - Ein Beispiel wird Abnahmekriterium, mit seinem Wortlaut und damit
  *    seinen Werten, in dem Requirement, das am meisten mit ihm teilt (AC6).
  *  - "Bewusst nicht" steht im Out of Scope mindestens eines Requirements (AC7).
+ *  - "Technisch" steht in den Constraints JEDES Requirements (AC8).
+ *  - Jede Attrappe nennt mindestens ein Requirement, mit "eng zu folgen" (AC9).
+ *  - Jeder Satz aus "Immer gilt" ist ein Kriterium "dann passiert NICHT" (AC10).
  */
 export function applyPage(reqs: Written[], scope: PageScope): Written[] {
   const out = reqs.map((r) => ({ ...r }));
@@ -559,6 +594,42 @@ export function applyPage(reqs: Written[], scope: PageScope): Written[] {
     if (mentions(out.flatMap((r) => sectionBody(r.content, OUT_OF_SCOPE_HEADING) ?? []), not)) continue;
     const i = bestMatch(out, not);
     out[i].content = appendToSection(out[i].content, OUT_OF_SCOPE_HEADING, "Out of Scope", [`- ${not}`]);
+  }
+
+  for (const r of out) {
+    const have = sectionBody(r.content, CONSTRAINTS_HEADING) ?? [];
+    const missing = scope.technical.filter((t) => !mentions(have, t));
+    r.content = appendToSection(
+      r.content,
+      CONSTRAINTS_HEADING,
+      "Constraints",
+      missing.map((t) => `- ${t}`),
+      OUT_OF_SCOPE_HEADING,
+    );
+  }
+
+  for (const screen of scope.screens) {
+    const lines = out.map((r) => r.content.split(/\r?\n/).filter((l) => l.includes(screen)));
+    if (lines.some((ls) => ls.some(saysFollowClosely))) continue;
+    const named = lines.findIndex((ls) => ls.length > 0);
+    const name = screen.split("/").pop()?.replace(/\.html?$/i, "") ?? screen;
+    const i = named >= 0 ? named : bestMatch(out, name.replace(/-/g, " "));
+    out[i].content = appendToSection(
+      out[i].content,
+      CONSTRAINTS_HEADING,
+      "Constraints",
+      [screenLine(screen)],
+      OUT_OF_SCOPE_HEADING,
+    );
+  }
+
+  for (const sentence of scope.always) {
+    const negatives = out.flatMap((r) => criteriaTexts(r.content)).filter(isNegativeCriterion);
+    if (mentions(negatives, sentence)) continue;
+    const i = bestMatch(out, sentence);
+    out[i].content = appendToSection(out[i].content, CRITERIA_HEADING, "Abnahmekriterien", [
+      alwaysCriterion(sentence),
+    ]);
   }
   return out;
 }

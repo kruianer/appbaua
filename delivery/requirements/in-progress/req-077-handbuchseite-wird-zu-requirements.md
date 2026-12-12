@@ -76,16 +76,16 @@ widerspricht der Vision —, steht der Grund im Verlauf.
       dieser Satz im Out-of-Scope-Abschnitt mindestens eines
       Requirements der Seite.
 
-- [ ] Gegeben `guide/bestellen/page.md` hat einen Abschnitt
+- [x] Gegeben `guide/bestellen/page.md` hat einen Abschnitt
       `## Technisch` mit dem Satz "Bestellungen als eigene Tabelle",
       wenn der Lauf durch ist, dann steht dieser Satz in den Constraints
       JEDES der drei Requirements.
 
-- [ ] Gegeben `guide/bestellen/screens/karte.html` existiert, wenn der
+- [x] Gegeben `guide/bestellen/screens/karte.html` existiert, wenn der
       Lauf durch ist, dann nennt mindestens ein Requirement diese Datei
       und sagt, dass ihr eng zu folgen ist.
 
-- [ ] Gegeben `guide/regeln/page.md` hat einen Abschnitt
+- [x] Gegeben `guide/regeln/page.md` hat einen Abschnitt
       `## Immer gilt` mit zwei Sätzen, wenn der Lauf durch ist, dann
       steht jeder der beiden Sätze als Abnahmekriterium der Form "dann
       passiert NICHT" in einem Requirement.

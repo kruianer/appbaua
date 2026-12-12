@@ -225,7 +225,7 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
       "error",
     );
   }
-  const filed = renumber(applyPage(written, fullScope(page)), firstNumber, chapter);
+  const filed = renumber(applyPage(written, fullScope(page, screens)), firstNumber, chapter);
 
   // Nur das Geprüfte bleibt: alles andere, was der Lauf angefasst hat —
   // auch unter guide/ —, wird verworfen, bevor die Requirements geschrieben

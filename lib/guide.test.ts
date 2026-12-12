@@ -18,6 +18,7 @@ import {
   serializeBuiltNote,
   setFrontmatterValue,
   type ChapterState,
+  type PageScope,
 } from "./guide";
 import { frontmatterValue } from "./frontmatter";
 
@@ -237,35 +238,77 @@ describe("appendToSection", () => {
   });
 });
 
-describe("applyPage (AC5–AC7)", () => {
+const scope = (over: Partial<PageScope>): PageScope => ({
+  rules: [],
+  examples: [],
+  notIntended: [],
+  technical: [],
+  screens: [],
+  always: [],
+  ...over,
+});
+
+describe("applyPage (AC5–AC10)", () => {
   const req = (title: string) => ({
     name: `${title}.md`,
     content: `# Ziel (Warum)\n\n${title}\n\n# Abnahmekriterien\n\n- [ ] Gegeben x, dann passiert NICHT y.\n\n# Out of Scope\n\n- nichts\n`,
   });
 
   it("eine Regel, die nirgends steht, kommt in jedes Requirement", () => {
-    const out = applyPage([req("Mixen"), req("Regler")], { rules: ["Keine Restmenge wird kleiner als 0."], examples: [], notIntended: [] });
+    const out = applyPage([req("Mixen"), req("Regler")], scope({ rules: ["Keine Restmenge wird kleiner als 0."], examples: [], notIntended: [] }));
     for (const r of out) expect(r.content).toContain("„Keine Restmenge wird kleiner als 0.“");
   });
 
   it("eine Regel, die schon in einem steht, wird nicht verteilt — das entscheidet Claude", () => {
     const withRule = { ...req("Mixen"), content: req("Mixen").content.replace("- nichts", "- nichts\n\nKeine Restmenge wird kleiner als 0.") };
-    const out = applyPage([withRule, req("Regler")], { rules: ["Keine Restmenge wird kleiner als 0."], examples: [], notIntended: [] });
+    const out = applyPage([withRule, req("Regler")], scope({ rules: ["Keine Restmenge wird kleiner als 0."], examples: [], notIntended: [] }));
     expect(out[1].content).not.toContain("Restmenge");
   });
 
   it("ein Beispiel landet als Kriterium bei dem Requirement, mit dem es am meisten teilt", () => {
-    const out = applyPage([req("Mixen"), req("Regler korrigieren")], {
+    const out = applyPage([req("Mixen"), req("Regler korrigieren")], scope({
       rules: [],
       examples: ["Der Regler steht auf 350 ml: die Flasche hat danach 350 ml."],
       notIntended: [],
-    });
+    }));
     expect(out[1].content).toContain("- [ ] Beispiel aus dem Handbuch, mit genau diesen Werten: „Der Regler steht auf 350 ml");
     expect(out[0].content).not.toContain("350 ml");
   });
 
   it("Bewusst nicht landet im Out of Scope", () => {
-    const out = applyPage([req("Mixen")], { rules: [], examples: [], notIntended: ["Kein Scannen von Barcodes"] });
+    const out = applyPage([req("Mixen")], scope({ rules: [], examples: [], notIntended: ["Kein Scannen von Barcodes"] }));
     expect(out[0].content).toMatch(/# Out of Scope\n\n- nichts\n- Kein Scannen von Barcodes\n$/);
+  });
+
+  it("Technisch steht in den Constraints JEDES Requirements", () => {
+    const out = applyPage([req("Karte"), req("Bestellen"), req("Liste")], scope({ technical: ["Bestellungen als eigene Tabelle"] }));
+    for (const r of out) {
+      expect(r.content).toMatch(/# Constraints\n\n- Bestellungen als eigene Tabelle\n\n# Out of Scope/);
+    }
+  });
+
+  it("steht Technisch schon in den Constraints, kommt es nicht doppelt", () => {
+    const has = { ...req("Karte"), content: req("Karte").content.replace("# Out of Scope", "# Constraints\n\n- Bestellungen als eigene Tabelle.\n\n# Out of Scope") };
+    const out = applyPage([has], scope({ technical: ["Bestellungen als eigene Tabelle"] }));
+    expect(out[0].content.split("eigene Tabelle").length - 1).toBe(1);
+  });
+
+  it("eine Attrappe, die niemand nennt, kommt mit \"eng zu folgen\" zum passendsten Requirement", () => {
+    const out = applyPage([req("Liste"), req("Karte öffnen")], scope({ screens: ["guide/bestellen/screens/karte.html"] }));
+    expect(out[1].content).toContain("- Bildschirm-Attrappe `guide/bestellen/screens/karte.html` — ihr ist eng zu folgen.");
+    expect(out[0].content).not.toContain("karte.html");
+  });
+
+  it("nennt ein Requirement die Attrappe schon mit \"eng zu folgen\", bleibt es dabei", () => {
+    const has = { ...req("Karte"), content: req("Karte").content.replace("- nichts", "- nichts\n\nMockup: guide/bestellen/screens/karte.html — follow closely") };
+    const out = applyPage([has], scope({ screens: ["guide/bestellen/screens/karte.html"] }));
+    expect(out[0].content).not.toContain("Bildschirm-Attrappe");
+  });
+
+  it("jeder Satz aus Immer gilt wird ein Kriterium \"dann passiert NICHT\"", () => {
+    const out = applyPage([req("Spielzug")], scope({ always: ["Kein Konto wird negativ.", "Niemand zieht zweimal."] }));
+    const criteria = out[0].content;
+    expect(criteria).toContain("dann passiert NICHT, dass gegen „Kein Konto wird negativ.“ verstoßen wird.");
+    expect(criteria).toContain("dann passiert NICHT, dass gegen „Niemand zieht zweimal.“ verstoßen wird.");
   });
 });
