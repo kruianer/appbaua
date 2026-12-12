@@ -686,6 +686,34 @@ describe("req-075: ein Nachweis in dev je Handbuchseite", () => {
     expect("message" in last && last.message).toContain("req-201: Nachweis in dev ohne Zugang zu Teilen");
   });
 
+  it("AC9: ein Requirement OHNE guide: mit LAUFZEITVERHALTEN: ja wird einzeln nachgewiesen wie heute", async () => {
+    const r = fakeRepo("ischenka", {
+      [`${R}/ready/req-210-x.md`]: req("req-210", null),
+      [`${R}/ready/req-211-y.md`]: req("req-211", null),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+      "delivery/devops.md": DEVOPS,
+    });
+    const dev = devDeps();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce({ ok: true, summary: "nachgewiesen", report: "DEV-NACHWEIS: gelungen\nseite da" });
+    const d = await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...dev.deps }));
+    expect(d.kind).toBe("success");
+    // Sein eigener Deploy, sofort — kein Warten auf eine Seite.
+    expect(r.pushes.every((p) => !p.skipCi)).toBe(true);
+    expect(r.dispatches).toHaveLength(0);
+    expect(dev.probes).toEqual(["https://dev.x.de"]);
+    // Der bisherige Nachweis-Lauf für genau dieses Requirement.
+    const p = prompts(claude);
+    expect(p).toHaveLength(2);
+    expect(p[1]).toContain(`${R}/in-progress/req-210-x.md`);
+    expect(p[1]).not.toContain("Handbuchseite");
+    expect(r.fs.has(`${R}/done/req-210-x.md`)).toBe(true);
+    expect(r.fs.get(PAGE_PENDING_FILE)).toBeUndefined();
+    expect(d.kind === "success" && d.message).toContain("Nachweis in dev: seite da");
+  });
+
   it("Constraint: bricht ein Lauf vor dem Deploy ab, liefert der nächste die Seite aus und weist die wartenden nach", async () => {
     const r = fakeRepo("ischenka", {
       [`${R}/done/req-201-a.md`]: req("req-201", "bestellen", true),

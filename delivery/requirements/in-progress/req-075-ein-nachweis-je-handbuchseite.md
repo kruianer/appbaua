@@ -79,7 +79,7 @@ brauchen — sie sind nicht fertig.
       fehlenden Zugang („ohne Zugang"), wenn der Lauf endet, dann liegt
       KEIN Requirement der Seite in `failed/`.
 
-- [ ] Gegeben ein Requirement OHNE Feld `guide:` mit
+- [x] Gegeben ein Requirement OHNE Feld `guide:` mit
       `LAUFZEITVERHALTEN: ja`, wenn der Worker es fertigstellt, dann
       wird es einzeln nachgewiesen wie heute.
 
