@@ -14,6 +14,7 @@ import {
   readAtCommit,
   readRepoFile,
   repoPathExists,
+  resetSoft,
   writeRepoFile,
 } from "./workspace";
 import { frontmatterValue } from "./frontmatter";
@@ -193,6 +194,7 @@ function stepDeps(dir: string, claudeWrites: Write | null, answer = "fertig") {
     discardChanges,
     gitRevParse,
     readAtCommit,
+    resetSoft,
     commitAndPush: vi.fn(async (cwd: string, message: string) => {
       git(cwd, "add", "-A");
       if (!git(cwd, "status", "--porcelain").trim()) return { pushed: false, detail: "keine Aenderungen" };
@@ -429,7 +431,7 @@ describe("Handbuch-Lauf: mehrere wartende Seiten", () => {
     expect(runClaude).toHaveBeenCalledTimes(1);
     expect(prompts[0]).toContain("guide/bestellen/page.md");
     expect(prompts[0]).not.toContain("guide/lager/page.md");
-    expect(decision.md).toBe("guide/bestellen/page.md");
+    expect(decision.kind === "success" && decision.md).toBe("guide/bestellen/page.md");
     const guides = readyFiles(dir).map((f) => frontmatterValue(read(dir, `${READY}/${f}`), "guide"));
     expect(new Set(guides)).toEqual(new Set(["bestellen"]));
     const note = parseBuiltNote(read(dir, GUIDE_BUILT_FILE));
@@ -626,6 +628,21 @@ describe("Handbuch-Lauf: eine freigegebene Seite wird zu Requirements", () => {
     expect(read(dir, "guide/bestellen/page.md")).toBe(BESTELLEN);
     expect(git(dir, "status", "--porcelain")).toBe("");
     expect(git(dir, "log", "-1", "--name-only", "--format=")).not.toContain("guide/");
+  });
+
+  it("AC19: auch wenn Claude selbst committet, geht seine Änderung an guide/ nicht hinaus", async () => {
+    const dir = bestellenRepo();
+    const start = git(dir, "rev-parse", "HEAD").trim();
+    await runOnce(dir, (cwd, prompt) => {
+      writes(THREE)(cwd, prompt);
+      writeFileSync(path.join(cwd, "guide/bestellen/page.md"), BESTELLEN.replace("status: ready", "status: built"));
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-q", "-m", "claude committet selbst");
+    });
+    expect(read(dir, "guide/bestellen/page.md")).toBe(BESTELLEN);
+    expect(git(dir, "diff", "--name-only", start, "HEAD")).not.toContain("guide/");
+    expect(git(dir, "log", "--format=%s", `${start}..HEAD`)).not.toContain("claude committet selbst");
+    expect(readyFiles(dir)).toHaveLength(3);
   });
 
   it("merkt sich den gebauten Stand außerhalb von guide/", async () => {

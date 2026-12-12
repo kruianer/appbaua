@@ -1396,6 +1396,16 @@ export async function gitRevParse(dir: string, spec: string): Promise<string | n
 }
 
 /**
+ * req-077: HEAD auf `commit` zurücksetzen, die Dateien bleiben liegen. Hat
+ * ein Lauf entgegen dem Auftrag selbst committet, ist sein Stand danach
+ * wieder bloße Änderung in der Arbeitskopie — und `discardChanges` erreicht
+ * ihn. Wirft nie.
+ */
+export async function resetSoft(dir: string, commit: string): Promise<void> {
+  await run("git", ["reset", "--soft", commit], { cwd: dir });
+}
+
+/**
  * req-077: Eine Datei so, wie sie in `commit` stand — die alte Fassung einer
  * Handbuchseite. Null, wenn es sie dort nicht gibt. Wirft nie.
  */

@@ -214,6 +214,13 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
     }),
   );
 
+  // Committet Claude entgegen dem Auftrag selbst, ist das ab hier wieder
+  // bloße Änderung in der Arbeitskopie: Was davon bleibt, entscheidet der
+  // Worker — und was er verwirft, geht so auch nicht mit dem Push hinaus.
+  if ((await d.gitRevParse(dir, "HEAD")) !== head) {
+    await d.resetSoft(dir, head).catch(() => {});
+  }
+
   if (!outcome.ok) {
     // Ein gedrosseltes Konto, eine abgelaufene Anmeldung oder ein Netzabbruch
     // sagen nichts über die Seite — sie bleibt dran, der Worker pausiert.

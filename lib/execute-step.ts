@@ -43,6 +43,7 @@ import {
   workDelivered,
   gitRevParse,
   readAtCommit,
+  resetSoft,
 } from "./workspace";
 import { runGuide } from "./guide-step";
 import {
@@ -381,6 +382,8 @@ export type ExecuteDeps = {
   gitRevParse: typeof gitRevParse;
   /** Eine Datei, wie sie in einem Commit stand (req-077: alte Fassung einer Seite). */
   readAtCommit: typeof readAtCommit;
+  /** HEAD zurücksetzen, Dateien behalten (req-077: Commits eines Laufs zurücknehmen). */
+  resetSoft: typeof resetSoft;
   /** Read the repo's doc-site spec (req-016). */
   readRepoFile: typeof readRepoFile;
   /** Is the design template the spec names actually there (req-016)? */
@@ -518,6 +521,7 @@ const defaultDeps = (): ExecuteDeps => ({
   writeRepoFile,
   gitRevParse,
   readAtCommit,
+  resetSoft,
   readRepoFile,
   repoPathExists,
   captureScreenshots: (dir, baseUrl) => captureDocScreenshots(dir, baseUrl),
