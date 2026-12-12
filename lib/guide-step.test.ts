@@ -163,8 +163,14 @@ function readyFiles(dir: string): string[] {
   return existsSync(p) ? readdirSync(p).filter((f) => f.endsWith(".md")).sort() : [];
 }
 
+/**
+ * Eine Datei der Arbeitskopie, Zeilenenden auf LF vereinheitlicht. Git checkt
+ * unter Windows mit CRLF aus (`core.autocrlf`), die Vorlagen hier stehen mit
+ * LF im Test — ohne das Vereinheitlichen scheitert jeder Vergleich auf einem
+ * Windows-Rechner, obwohl inhaltlich nichts abweicht.
+ */
 function read(dir: string, rel: string): string {
-  return readFileSync(path.join(dir, rel), "utf8");
+  return readFileSync(path.join(dir, rel), "utf8").replace(/\r\n/g, "\n");
 }
 
 type Write = (dir: string, prompt: string) => void;
