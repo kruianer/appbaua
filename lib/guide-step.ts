@@ -24,6 +24,8 @@ import {
   GUIDE_DIR,
   GUIDE_LABEL,
   GUIDE_UNCHANGED_PREFIX,
+  GUIDE_WORKER_VERSION,
+  stopHolds,
   NO_GUIDE_MESSAGE,
   chapterDir,
   guidePrompt,
@@ -99,7 +101,8 @@ async function readChapters(
       status: pageStatus(page),
       tree: await treeAt(head),
       builtTree: await treeAt(entry.built),
-      stoppedTree: await treeAt(entry.stopped?.commit),
+      // bug-055: Ein Vermerk aus einer älteren Fassung des Workers hält nicht.
+      stoppedTree: stopHolds(entry.stopped) ? await treeAt(entry.stopped?.commit) : null,
     });
   }
   return { states, pages };
@@ -149,11 +152,15 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   /**
    * Aus diesem Stand entsteht nichts. Der Stand wird vermerkt, damit nicht
    * jeder Durchgang denselben Lauf wiederholt; ändert der Betreiber die
-   * Seite, ist sie wieder dran.
+   * Seite — oder ändert sich die Fassung des Workers (bug-055) —, ist sie
+   * wieder dran.
    */
   const stop = async (reason: string, kind: "success" | "error"): Promise<StepDecision> => {
     await d.discardChanges(dir).catch(() => {});
-    const entry = { ...(note[chapter] ?? {}), stopped: { commit: head, reason } };
+    const entry = {
+      ...(note[chapter] ?? {}),
+      stopped: { commit: head, reason, worker: GUIDE_WORKER_VERSION },
+    };
     await d.writeRepoFile(dir, GUIDE_BUILT_FILE, serializeBuiltNote({ ...note, [chapter]: entry }));
     const pushed = await push(`worker: ${GUIDE_LABEL} ${chapter} — kein Requirement`);
     if (!pushed.pushed && pushed.detail !== NO_CHANGES_DETAIL) {
@@ -269,23 +276,30 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   }
   // AC4: Nur was der Requirements-Lauf verarbeiten kann, geht nach ready/.
   // Ein einziges fehlerhaftes hält die ganze Seite an — sonst stünde ein Teil
-  // der Fähigkeit in ready/ und der Rest nirgends.
-  const broken = written
-    .map((w) => ({ name: w.name, problems: requirementProblems(w.content) }))
-    .filter((b) => b.problems.length > 0);
-  if (broken.length > 0) {
-    return stop(
-      `Form stimmt nicht: ${broken.map((b) => `${b.name} — ${b.problems.join(", ")}`).join("; ")}`,
+  // der Fähigkeit in ready/ und der Rest nirgends. Das Negativ-Kriterium
+  // prüft der Worker erst, nachdem er es aus der Seite abgeleitet hat
+  // (bug-055) — gefordert bleibt es.
+  const formStop = (problems: { name: string; problems: string[] }[]) =>
+    stop(
+      `Form stimmt nicht: ${problems.map((b) => `${b.name} — ${b.problems.join(", ")}`).join("; ")}`,
       "error",
     );
-  }
+  const broken = written
+    .map((w) => ({ name: w.name, problems: requirementProblems(w.content, { negative: false }) }))
+    .filter((b) => b.problems.length > 0);
+  if (broken.length > 0) return formStop(broken);
   const tooMany = countProblem(
     written.length,
     change ? { limit: changeLimit } : { points: points.length },
   );
   if (tooMany) return stop(tooMany, "error");
   const scope = change ? changeScope(change, page, changedScreens) : fullScope(page, screens);
-  const filed = renumber(applyPage(written, scope), firstNumber, chapter);
+  const applied = applyPage(written, scope);
+  const stillBroken = applied
+    .map((w) => ({ name: w.name, problems: requirementProblems(w.content) }))
+    .filter((b) => b.problems.length > 0);
+  if (stillBroken.length > 0) return formStop(stillBroken);
+  const filed = renumber(applied, firstNumber, chapter);
 
   // Nur das Geprüfte bleibt: alles andere, was der Lauf angefasst hat —
   // auch unter guide/ —, wird verworfen, bevor die Requirements geschrieben
