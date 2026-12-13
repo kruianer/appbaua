@@ -56,6 +56,11 @@ describe("Texte im Verlauf", () => {
       "Seite bestellen unvollständig — es wartet noch req-203; kein Deploy",
     );
   });
+  it("bug-056: ging Code mit, nennt sie den Deploy über den Push", () => {
+    expect(incompleteText("bestellen", ["req-203-c.md"], true)).toBe(
+      "Seite bestellen unvollständig — es wartet noch req-203; Deploy über den Push, weil Code dabei ist",
+    );
+  });
   it("vollständige Seite nennt alle Requirements", () => {
     expect(completeText("bestellen", ["req-203-c.md", "req-201-a.md", "req-202-b.md"], "x")).toContain(
       "req-201, req-202 und req-203",

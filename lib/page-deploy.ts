@@ -8,9 +8,10 @@ import { GUIDE_FIELD, isChapterName } from "./guide";
 // gehört zu EINER Seite, und die Seite ist die Einheit der Auslieferung:
 //
 //  - Jedes fertige Requirement der Seite wird weiter sofort gepusht — nach
-//    einem Abbruch ist nichts verloren —, aber der Push löst keinen Deploy aus
-//    (`[skip ci]` im obersten Commit). Geprüft wird es nur mit den Tests, die
-//    seine Änderung betrifft.
+//    einem Abbruch ist nichts verloren. Geprüft wird es nur mit den Tests, die
+//    seine Änderung betrifft. `[skip ci]` bekommt der Push nur, wenn er
+//    ausschließlich Verwaltungsdateien trägt (bug-056): Code geht immer mit
+//    einem dev-Deploy hinaus.
 //  - Ist das letzte Requirement der Seite fertig, läuft einmal die volle
 //    Suite, und danach EIN Deploy für die ganze Seite.
 //  - Welche Requirements einer Seite fertig, aber noch nicht ausgeliefert
@@ -101,8 +102,10 @@ export function listLabels(mds: string[]): string {
 }
 
 /** Was der Verlauf sagt, wenn ein Requirement fertig ist, seine Seite aber nicht. */
-export function incompleteText(chapter: string, open: string[]): string {
-  return `Seite ${chapter} unvollständig — es ${open.length === 1 ? "wartet" : "warten"} noch ${listLabels(open)}; kein Deploy`;
+export function incompleteText(chapter: string, open: string[], deployed = false): string {
+  // bug-056: Trug der Push Code, ging er ohne `[skip ci]` hinaus — dann läuft der dev-Deploy.
+  const deploy = deployed ? "Deploy über den Push, weil Code dabei ist" : "kein Deploy";
+  return `Seite ${chapter} unvollständig — es ${open.length === 1 ? "wartet" : "warten"} noch ${listLabels(open)}; ${deploy}`;
 }
 
 /** Was der Verlauf sagt, wenn die Seite vollständig ausgeliefert wird. */

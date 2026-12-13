@@ -148,6 +148,23 @@ export async function deliverPage(
   if (trigger?.dispatch && !/^(main|master)$/.test(ctx.branch)) {
     const first = await push(ctx, commitMsg, { skipCi: true });
     if (pushFailed(first)) return { ok: false, detail: first.detail };
+    // bug-056: Trug der Push Code, bekam er kein `[skip ci]` und hat den
+    // Deploy schon selbst ausgelöst — ein Start per workflow_dispatch wäre
+    // ein zweiter Deploy desselben Stands.
+    if (first.skippedCi === false) {
+      const deployed = await headOf(ctx);
+      await writePending(ctx, withoutPage(await readPending(ctx), chapter));
+      const cleared = await push(ctx, `worker: Seite ${chapter} ausgeliefert`, { skipCi: true });
+      const note = pushFailed(cleared)
+        ? ` — Liste ${PAGE_PENDING_FILE} nicht gepusht: ${cleared.detail}`
+        : "";
+      return {
+        ok: true,
+        text: completeText(chapter, mds, "über den Push"),
+        pushDetail: `${first.detail}${note}`,
+        commit: deployed,
+      };
+    }
     // Der Workflow baut, was beim Start auf dem Branch liegt — das ist der
     // Stand der Seite, nicht der des Aufräum-Commits danach.
     const dispatched = await headOf(ctx);

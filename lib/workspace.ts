@@ -1180,6 +1180,41 @@ export type PushOptions = WorkspaceDeps & {
 export const SKIP_CI_TOKEN = "[skip ci]";
 
 /**
+ * bug-056: Verwaltungsdateien des Workers — Requirements, Bugs, Listen,
+ * Berichte. Nur ein Push, der AUSSCHLIESSLICH solche Dateien trägt, darf
+ * `[skip ci]` bekommen.
+ */
+export const ADMIN_DIR = "delivery/";
+
+/** bug-056: Ist diese Datei eine Verwaltungsdatei (und kein Code)? */
+export function isAdminPath(file: string): boolean {
+  return file.startsWith(ADMIN_DIR);
+}
+
+/** bug-056: Was der Verlauf sagt, wenn ein Push ohne Deploy gewollt war, aber Code mitnimmt. */
+export const DEPLOY_WITH_CODE_DETAIL = "mit Deploy, weil Code dabei ist";
+
+/**
+ * bug-056: Trägt der anstehende Push (ungepushte Commits + Index) nur
+ * Verwaltungsdateien? GitHub liest `[skip ci]` im obersten Commit für den
+ * GANZEN Push — steht es über Code, läuft für diesen Code kein Deploy
+ * (ischenka req-017, 13.12.). Lässt es sich nicht feststellen, gilt der Push
+ * als Code: lieber ein Deploy zu viel als Code, der nie in dev ankommt.
+ */
+async function onlyAdminFiles(git: typeof run, dir: string, branch: string): Promise<boolean> {
+  const diff = await git("git", ["diff", "--cached", "--name-only", `origin/${branch}`], {
+    cwd: dir,
+  });
+  // Auch ein Branch, den der Server noch nicht kennt (bug-050), landet hier.
+  if (!diff.ok) return false;
+  return diff.stdout
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .every(isAdminPath);
+}
+
+/**
  * Pushen, und bei einem Stand, der inzwischen veraltet ist, GENAU EINMAL
  * erneut — nach fetch und rebase.
  *
@@ -1262,31 +1297,37 @@ export async function commitAndPush(
   message: string,
   token: string,
   opts: PushOptions = {},
-): Promise<{ pushed: boolean; detail: string }> {
+): Promise<{ pushed: boolean; detail: string; skippedCi?: boolean }> {
   const git = opts.runImpl ?? run;
   const branch = opts.branch ?? DEV_BRANCH;
   const auth = authEnv(token);
   await git("git", ["add", "-A"], { cwd: dir });
   const status = await git("git", ["status", "--porcelain"], { cwd: dir });
+  // bug-056: `[skip ci]` nur, wenn der Push keinen Code mitnimmt.
+  const skipCi = Boolean(opts.skipCi) && (await onlyAdminFiles(git, dir, branch));
+  const ciDropped = Boolean(opts.skipCi) && !skipCi;
   let empty = false;
+  let commitNeeded = true;
   if (!status.stdout.trim()) {
     // req-074: Ohne Änderung gibt es nur dann einen Commit, wenn er gebraucht
     // wird — als Auslöser (allowEmpty), oder damit oben auf noch ungepushten
-    // Etappen `[skip ci]` steht.
-    const wanted =
-      opts.allowEmpty ||
-      (opts.skipCi && (await unpushedCommitCount(dir, branch, { runImpl: git })) > 0);
-    if (!wanted) return { pushed: false, detail: NO_CHANGES_DETAIL };
-    empty = true;
+    // Etappen `[skip ci]` steht. bug-056: Tragen diese Etappen Code, kommt
+    // kein `[skip ci]` darüber — sie gehen so hinaus, wie sie sind.
+    const unpushed = opts.skipCi ? await unpushedCommitCount(dir, branch, { runImpl: git }) : 0;
+    if (!opts.allowEmpty && unpushed === 0) return { pushed: false, detail: NO_CHANGES_DETAIL };
+    if (opts.allowEmpty || skipCi) empty = true;
+    else commitNeeded = false;
   }
-  const fullMessage = opts.skipCi ? `${message} ${SKIP_CI_TOKEN}` : message;
-  const commit = await git(
-    "git",
-    empty ? ["commit", "--allow-empty", "-m", fullMessage] : ["commit", "-m", fullMessage],
-    { cwd: dir },
-  );
-  if (!commit.ok) {
-    return { pushed: false, detail: `commit failed: ${redact(commit.stderr, [token])}` };
+  if (commitNeeded) {
+    const fullMessage = skipCi ? `${message} ${SKIP_CI_TOKEN}` : message;
+    const commit = await git(
+      "git",
+      empty ? ["commit", "--allow-empty", "-m", fullMessage] : ["commit", "-m", fullMessage],
+      { cwd: dir },
+    );
+    if (!commit.ok) {
+      return { pushed: false, detail: `commit failed: ${redact(commit.stderr, [token])}` };
+    }
   }
 
   // bug-053: wie viele Commits dieser Push hinausträgt — steht im Verlauf,
@@ -1307,12 +1348,14 @@ export async function commitAndPush(
   const extras = [
     ...(count > 0 ? [commitCountText(count)] : []),
     ...(res.rebased ? [REBASED_DETAIL] : []),
+    ...(ciDropped ? [DEPLOY_WITH_CODE_DETAIL] : []),
   ];
   return {
     pushed: true,
     detail: extras.length
       ? `auf ${branch} gepusht (${extras.join(", ")})`
       : `auf ${branch} gepusht`,
+    ...(opts.skipCi ? { skippedCi: skipCi } : {}),
   };
 }
 

@@ -1580,7 +1580,7 @@ async function runStep(
       if (pushFailed(held)) return pushError(held, `${gateNote}${extra}`);
       return {
         kind: "success",
-        message: `${outcome.summary} — ${held.detail}${homeNote}${gateNote}${proofNote}${extra} — ${incompleteText(pageChapter, pageOpen)}`,
+        message: `${outcome.summary} — ${held.detail}${homeNote}${gateNote}${proofNote}${extra} — ${incompleteText(pageChapter, pageOpen, held.skippedCi === false)}`,
         md: runMd(),
       };
     }

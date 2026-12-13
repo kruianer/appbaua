@@ -164,7 +164,7 @@ export function pageProofLine(md: string, text: string): string {
 
 /** Was der Verlauf über ein fertiges Requirement sagt, das auf den Nachweis seiner Seite wartet. */
 export function pageProofPendingText(chapter: string): string {
-  return `Nachweis in dev folgt mit der Seite ${chapter} — kein eigener Deploy`;
+  return `Nachweis in dev folgt mit der Seite ${chapter}`;
 }
 
 /** Was der Verlauf sagt, wenn der Seiten-Nachweis für alle Requirements an dev scheitert. */

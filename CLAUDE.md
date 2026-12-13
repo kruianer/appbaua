@@ -65,8 +65,10 @@ Unterschied. Aus welchem Commit er eine Seite gebaut hat, vermerkt er in
 seiner eigenen Datei `delivery/guide-built.json` — nie in `guide/`.
 
 Ausgeliefert wird je Seite, nicht je Requirement (req-074): Ein
-Requirement mit `guide:` wird gepusht, aber mit `[skip ci]` — ohne
-Deploy — und nur mit den betroffenen Tests geprüft. Ist das letzte der
+Requirement mit `guide:` wird gepusht und nur mit den betroffenen Tests
+geprüft. `[skip ci]` bekommt ein Push nur, wenn er ausschließlich
+Verwaltungsdateien unter `delivery/` trägt (bug-056) — GitHub liest es
+für den ganzen Push, und Code soll immer in dev ankommen. Ist das letzte der
 Seite fertig, läuft einmal die volle Suite und danach EIN Deploy (über
 `workflow_dispatch`, sonst über einen Push; der Verlauf nennt dann, was
 dem Repo fehlt). Was fertig, aber noch nicht ausgeliefert ist, führt
@@ -75,7 +77,7 @@ gehen alle Requirements der Seite zurück nach `ready/`, die Kriterien
 bleiben abgehakt. Requirements ohne Seite und Bugs deployen weiter sofort.
 
 Auch der Nachweis in dev läuft je Seite (req-075): Ein Requirement mit
-`guide:` und `LAUFZEITVERHALTEN: ja` löst keinen eigenen Deploy aus;
+`guide:` und `LAUFZEITVERHALTEN: ja` wird nicht einzeln nachgewiesen;
 seine .md bleibt in `in-progress/` (und steht in `guide-pending.json`),
 bis die Seite deployt ist. Danach weist EIN Lauf alle wartenden
 Requirements der Seite nach und spielt dabei die `## Beispiele` der

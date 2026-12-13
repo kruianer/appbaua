@@ -744,3 +744,48 @@ describe("req-075: ein Nachweis in dev je Handbuchseite", () => {
     for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/ready/${f}`)).toBe(true);
   });
 });
+
+// bug-056: `[skip ci]` im obersten Commit gilt für den ganzen Push. Trägt der
+// Push Code, lässt commitAndPush es weg (skippedCi: false) — dann ist der Push
+// selbst der dev-Deploy, und der Verlauf darf nicht "kein Deploy" sagen.
+describe("bug-056: ein Push mit Code löst den dev-Deploy aus", () => {
+  const withCode = (r: ReturnType<typeof bestellen>) => {
+    const pushes: { message: string; skipCi: boolean }[] = [];
+    const commitAndPush = vi.fn(
+      async (_d: string, message: string, _t: string, opts?: { skipCi?: boolean }) => {
+        // Der erste Push eines Requirements trägt seinen Code; der Aufräum-Push danach nicht.
+        const code = !message.includes("ausgeliefert");
+        pushes.push({ message, skipCi: Boolean(opts?.skipCi) && !code });
+        return {
+          pushed: true,
+          detail: "auf dev gepusht",
+          ...(opts?.skipCi ? { skippedCi: !code } : {}),
+        };
+      },
+    );
+    return { pushes, deps: () => r.deps({ commitAndPush }) };
+  };
+
+  it("Seite unvollständig: der Verlauf nennt den Deploy über den Push statt 'kein Deploy'", async () => {
+    const r = bestellen();
+    const w = withCode(r);
+    const d = await executeStep(r.repo, requirement, [], w.deps());
+    expect(d.kind).toBe("success");
+    const msg = d.kind === "success" ? d.message : "";
+    expect(msg).toContain("Seite bestellen unvollständig");
+    expect(msg).toContain("Deploy über den Push");
+    expect(msg).not.toContain("kein Deploy");
+    expect(w.pushes[0].skipCi).toBe(false);
+  });
+
+  it("Seite vollständig: der Push hat deployt — kein zweiter Deploy per workflow_dispatch, die Liste wird geleert", async () => {
+    const r = bestellen();
+    const w = withCode(r);
+    for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], w.deps());
+    expect(r.dispatches).toHaveLength(0);
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+    const last = w.pushes[w.pushes.length - 1];
+    expect(last.message).toContain("ausgeliefert");
+    expect(last.skipCi).toBe(true);
+  });
+});
