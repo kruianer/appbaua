@@ -56,6 +56,34 @@ es nicht: die Ansicht leitet ihn aus dem Git-Vergleich gegen den
 Commit ab, aus dem der Worker die Seite zuletzt gebaut hat. Darum muss
 nichts in eine Datei des Betreibers schreiben.
 
+Aus einer Seite auf `ready` macht der Worker Requirements (Task-Typ
+"Handbuch", req-077, kommt ausgeschaltet an): je Lauf eine Seite, die
+vom gebauten Stand abweicht, je Punkt unter `## So funktioniert es` ein
+Requirement mit `guide: <kapitel>` im Frontmatter, direkt nach
+`delivery/requirements/ready/`. Ist die Seite schon gebaut, nur für den
+Unterschied. Aus welchem Commit er eine Seite gebaut hat, vermerkt er in
+seiner eigenen Datei `delivery/guide-built.json` — nie in `guide/`.
+
+Ausgeliefert wird je Seite, nicht je Requirement (req-074): Ein
+Requirement mit `guide:` wird gepusht, aber mit `[skip ci]` — ohne
+Deploy — und nur mit den betroffenen Tests geprüft. Ist das letzte der
+Seite fertig, läuft einmal die volle Suite und danach EIN Deploy (über
+`workflow_dispatch`, sonst über einen Push; der Verlauf nennt dann, was
+dem Repo fehlt). Was fertig, aber noch nicht ausgeliefert ist, führt
+der Worker in `delivery/guide-pending.json`. Ist die Suite am Ende rot,
+gehen alle Requirements der Seite zurück nach `ready/`, die Kriterien
+bleiben abgehakt. Requirements ohne Seite und Bugs deployen weiter sofort.
+
+Auch der Nachweis in dev läuft je Seite (req-075): Ein Requirement mit
+`guide:` und `LAUFZEITVERHALTEN: ja` löst keinen eigenen Deploy aus;
+seine .md bleibt in `in-progress/` (und steht in `guide-pending.json`),
+bis die Seite deployt ist. Danach weist EIN Lauf alle wartenden
+Requirements der Seite nach und spielt dabei die `## Beispiele` der
+Handbuchseite durch; der Verlauf nennt je Requirement, was festgestellt
+wurde. Misslingt eines, geht nur dieses nach `failed/`; antwortet dev
+nicht oder liefert es den Stand des Sammel-Deploys nicht aus, gehen alle
+wartenden der Seite nach `failed/`. „ohne Zugang" zählt als erbracht.
+
 Die Skills dazu: `write-guide` schreibt und pflegt eine Kapitelseite,
 `write-mockup` baut die Attrappen, `publish-guide` richtet die
 Veröffentlichung als Website ein.
@@ -162,7 +190,7 @@ ergänzt.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
   req-058, req-059, req-060, req-061, req-062, req-070, req-072,
-  req-073)
+  req-073, req-074, req-075, req-077)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

@@ -113,6 +113,11 @@ export type TestGateResult = {
    * not counted. Absent when the suite never ran (no command, failed install).
    */
   durationMs?: number;
+  /**
+   * req-074: Was geprüft wurde — die volle Suite oder nur die von der Änderung
+   * betroffenen Tests. Fehlt, wenn gar nichts lief.
+   */
+  scope?: "full" | "related";
 };
 
 export type TestGateDeps = {
@@ -123,7 +128,52 @@ export type TestGateDeps = {
   timeoutMs?: number;
   /** Seam for the clock the suite's duration is measured with (req-067). */
   now?: () => number;
+  /** Seam for reading the repo's package.json (req-074). */
+  readPackageJson?: (dir: string) => Promise<string | null>;
 };
+
+/**
+ * req-074: Dateien, deren Änderung sich nicht über den Import-Graphen auf
+ * einzelne Tests zurückführen lässt — Manifest, Lockfile, Konfiguration der
+ * Werkzeuge, Test-Setup. Ändert sich eine davon, kann JEDER Test betroffen
+ * sein, also läuft die volle Suite.
+ */
+const WHOLE_SUITE_FILES =
+  /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|tsconfig[^/]*\.json|[^/]*\.config\.[cm]?[jt]s|vitest\.setup\.[cm]?[jt]sx?|\.env[^/]*)$/i;
+
+/** Dateien, denen Vitest über den Import-Graphen folgen kann. */
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
+
+/**
+ * req-074: Der Befehl, der nur die von `files` betroffenen Tests laufen lässt
+ * — oder null, wenn er sich nicht sicher bestimmen lässt. Dann läuft die
+ * volle Suite: im Zweifel mehr, nicht weniger (req-067).
+ *
+ * Abgeleitet, nicht geraten: `vitest related` folgt dem Import-Graphen der
+ * geänderten Dateien, ein nur indirekt betroffener Test wird mitgenommen. Das
+ * gibt es nur, wenn das Repo Vitest benutzt; für jeden anderen Runner null.
+ */
+export function relatedTestCommand(
+  files: string[],
+  packageJson: string | null,
+): { cmd: string; args: string[] } | null {
+  if (!packageJson) return null;
+  let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  try {
+    pkg = JSON.parse(packageJson);
+  } catch {
+    return null;
+  }
+  const hasVitest = Boolean(pkg.devDependencies?.vitest ?? pkg.dependencies?.vitest);
+  if (!hasVitest) return null;
+  if (files.some((f) => WHOLE_SUITE_FILES.test(f))) return null;
+  const code = files.filter((f) => CODE_FILE.test(f));
+  if (code.length === 0) return null;
+  return {
+    cmd: "npx",
+    args: ["vitest", "related", "--run", "--passWithNoTests", ...code],
+  };
+}
 
 /** The `## Commands` section of stack.md — a machine contract per the skill. */
 const COMMANDS_HEADING = /^#{1,6}\s+.*(commands|befehle)/i;
@@ -315,6 +365,17 @@ async function exec(
       reason: `${command}: kein ausführbarer Befehl`,
     };
   }
+  return execParts(runImpl, parts, command, dir, timeoutMs, env);
+}
+
+async function execParts(
+  runImpl: typeof run,
+  parts: { cmd: string; args: string[] },
+  command: string,
+  dir: string,
+  timeoutMs: number,
+  env?: Record<string, string>,
+): Promise<TestGateResult | null> {
   const res = await runImpl(parts.cmd, parts.args, {
     cwd: dir,
     timeoutMs,
@@ -352,6 +413,12 @@ export async function runTestGate(
   dir: string,
   stack: string | null,
   deps: TestGateDeps = {},
+  /**
+   * req-074: Nur die Tests prüfen, die diese geänderten Dateien betreffen.
+   * Fehlt die Angabe — oder lassen sich die Tests nicht bestimmen —, läuft
+   * die volle Suite.
+   */
+  related?: string[] | null,
 ): Promise<TestGateResult> {
   const test = testCommandFrom(stack);
   if (!test) {
@@ -389,11 +456,23 @@ export async function runTestGate(
   // is the number that shows whether that paid off — so it is measured here,
   // around the suite alone, and carried into the Verlauf.
   const now = deps.now ?? (() => Date.now());
+  // req-074: nur die betroffenen Tests, wo sie sich ableiten lassen.
+  let scoped: { cmd: string; args: string[] } | null = null;
+  if (related) {
+    const readPkg =
+      deps.readPackageJson ??
+      ((d: string) => fs.readFile(path.join(d, "package.json"), "utf8").catch(() => null));
+    scoped = relatedTestCommand(related, await readPkg(dir).catch(() => null));
+  }
+  const command = scoped ? [scoped.cmd, ...scoped.args].join(" ") : test;
+  const scope = scoped ? ("related" as const) : ("full" as const);
   const started = now();
-  const testFailed = await exec(runImpl, test, dir, timeoutMs, DEV_TEST_ENV);
+  const testFailed = scoped
+    ? await execParts(runImpl, scoped, command, dir, timeoutMs, DEV_TEST_ENV)
+    : await exec(runImpl, test, dir, timeoutMs, DEV_TEST_ENV);
   const durationMs = Math.max(0, now() - started);
-  if (testFailed) return { ...testFailed, durationMs };
-  return { status: "green", command: test, reason: "", durationMs };
+  if (testFailed) return { ...testFailed, durationMs, scope };
+  return { status: "green", command, reason: "", durationMs, scope };
 }
 
 /**
@@ -432,9 +511,12 @@ export function testGateNote(gate: TestGateResult): string {
   if (gate.status === "not-runnable") {
     return ` (${NOT_RUNNABLE_MESSAGE}: ${gate.reason})`;
   }
+  const what = gate.scope === "related" ? "nur betroffene Tests" : "volle Suite";
   const took =
     typeof gate.durationMs === "number"
-      ? `, volle Suite in ${formatDuration(gate.durationMs)}`
-      : "";
+      ? `, ${what} in ${formatDuration(gate.durationMs)}`
+      : gate.scope === "related"
+        ? `, ${what}`
+        : "";
   return ` (${GATE_GREEN_MESSAGE}: ${gate.command}${took})`;
 }

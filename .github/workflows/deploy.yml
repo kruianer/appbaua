@@ -9,6 +9,11 @@ name: deploy
 on:
   push:
     branches: [dev, main]
+  # req-074: Requirements einer Handbuchseite pusht der Worker mit [skip ci]
+  # und startet den Deploy erst, wenn die ganze Seite fertig ist — ohne
+  # eigenen Push, über diesen Auslöser. Er startet ihn nur für seinen
+  # Arbeits-Branch (dev); prod bleibt beim Human-Gate (delivery/devops.md).
+  workflow_dispatch:
 
 concurrency:
   group: deploy-${{ github.ref_name }}
