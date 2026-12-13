@@ -6,6 +6,7 @@ import { GATE_RED_MESSAGE, type TestGateResult } from "./test-gate";
 import { NO_CHANGES_DETAIL } from "./workspace";
 import { PAGE_PENDING_FILE, RED_SUITE_HEADING, parsePending } from "./page-deploy";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import { GUIDE_BUILT_FILE, parseBuiltNote } from "./guide";
 
 // req-074: Ein Deploy je Handbuchseite statt je Requirement — der Ablauf im
 // Worker, gegen ein Repo im Speicher. Jeder Push wird mitgeschrieben, samt
@@ -35,7 +36,7 @@ const req = (id: string, guide: string | null, ticked = false) =>
 const DEPLOY_WITH_DISPATCH = "name: deploy\non:\n  push:\n    branches: [dev]\n  workflow_dispatch:\njobs: {}\n";
 const DEPLOY_PUSH_ONLY = "name: deploy\non:\n  push:\n    branches: [dev, main]\njobs: {}\n";
 
-type Push = { message: string; skipCi: boolean; allowEmpty: boolean; pending: string | null };
+type Push = { message: string; skipCi: boolean; allowEmpty: boolean; pending: string | null; built: string | null };
 
 /** Ein Repo im Speicher: Dateien, Pushes, Deploys. */
 function fakeRepo(name: string, files: Record<string, string>) {
@@ -72,6 +73,7 @@ function fakeRepo(name: string, files: Record<string, string>) {
         skipCi: Boolean(opts?.skipCi),
         allowEmpty: Boolean(opts?.allowEmpty),
         pending: fs.get(PAGE_PENDING_FILE) ?? null,
+        built: fs.get(GUIDE_BUILT_FILE) ?? null,
       });
       return { pushed: true, detail: "auf dev gepusht" };
     }),
@@ -787,5 +789,62 @@ describe("bug-056: ein Push mit Code löst den dev-Deploy aus", () => {
     const last = w.pushes[w.pushes.length - 1];
     expect(last.message).toContain("ausgeliefert");
     expect(last.skipCi).toBe(true);
+  });
+});
+
+describe("bug-057: gebaut ist eine Seite erst, wenn ihre Requirements abgearbeitet sind", () => {
+  const handed = (r: ReturnType<typeof bestellen>, entry: Record<string, string>) =>
+    r.fs.set(GUIDE_BUILT_FILE, JSON.stringify({ bestellen: entry }));
+
+  it("zwei von drei Requirements fertig — der Eintrag bleibt übergeben, `built` fehlt", async () => {
+    const r = bestellen();
+    handed(r, { handed: "neu1234" });
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({ handed: "neu1234" });
+  });
+
+  it("zwei von drei fertig — ein alter gebauter Stand bleibt stehen", async () => {
+    const r = bestellen();
+    handed(r, { built: "alt1234", handed: "neu1234" });
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({
+      built: "alt1234",
+      handed: "neu1234",
+    });
+  });
+
+  it("das letzte Requirement vollendet die Seite — der übergebene Stand wird gebaut und mit hinausgeschickt", async () => {
+    const r = bestellen();
+    handed(r, { built: "alt1234", handed: "neu1234" });
+    for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], r.deps());
+    expect(r.deploys()).toBe(1);
+    const raw = JSON.parse(r.fs.get(GUIDE_BUILT_FILE) ?? "{}") as Record<string, unknown>;
+    // Das Format, das der Handbuch-Generator liest.
+    expect(raw).toEqual({ bestellen: { built: "neu1234" } });
+    // Der letzte Push trägt die Notiz schon — sie bleibt nicht lokal liegen.
+    const last = r.pushes[r.pushes.length - 1];
+    expect(parseBuiltNote(last.built).bestellen).toEqual({ built: "neu1234" });
+  });
+
+  it("volle Suite rot am Ende — die Seite gilt NICHT als gebaut", async () => {
+    const r = bestellen();
+    handed(r, { handed: "neu1234" });
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        gate: () => ({ status: "red", command: "npm test", reason: "npm test: FAIL", failures: 1 }),
+        runClaude: vi
+          .fn()
+          .mockResolvedValueOnce({ ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" })
+          .mockResolvedValue({ ok: false, summary: "Reparatur ging nicht", report: "" }),
+      }),
+    );
+    expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({ handed: "neu1234" });
   });
 });

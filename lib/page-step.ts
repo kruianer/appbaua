@@ -20,7 +20,7 @@ import {
   type ProbeResult,
 } from "./dev-proof";
 import { DEVOPS_FILE, devUrlFrom } from "./doc-screenshots";
-import { pagePath } from "./guide";
+import { GUIDE_BUILT_FILE, pagePath, parseBuiltNote, serializeBuiltNote, withBuilt } from "./guide";
 import {
   pageDevDownText,
   pageExamples,
@@ -84,6 +84,25 @@ export async function readPending(ctx: PageCtx): Promise<PagePending> {
 
 export async function writePending(ctx: PageCtx, pending: PagePending): Promise<void> {
   await ctx.d.writeRepoFile(ctx.dir, PAGE_PENDING_FILE, serializePending(pending));
+}
+
+/**
+ * bug-057: Die Seite ist ausgeliefert — erst jetzt gilt der Stand, aus dem
+ * ihre Requirements entstanden, als gebaut. Die Notiz geht mit dem Commit
+ * hinaus, der die Liste der Seite bereinigt.
+ */
+export async function markPageBuilt(ctx: PageCtx, chapter: string): Promise<void> {
+  const text = await ctx.d.readRepoFile(ctx.dir, GUIDE_BUILT_FILE).catch(() => null);
+  const note = parseBuiltNote(text);
+  const next = withBuilt(note, chapter);
+  if (next === note) return;
+  await ctx.d.writeRepoFile(ctx.dir, GUIDE_BUILT_FILE, serializeBuiltNote(next));
+}
+
+/** Die Seite ist fertig: aus der Liste der wartenden, als gebaut vermerkt. */
+async function closePage(ctx: PageCtx, chapter: string): Promise<void> {
+  await writePending(ctx, withoutPage(await readPending(ctx), chapter));
+  await markPageBuilt(ctx, chapter).catch(() => {});
 }
 
 /**
@@ -153,7 +172,7 @@ export async function deliverPage(
     // ein zweiter Deploy desselben Stands.
     if (first.skippedCi === false) {
       const deployed = await headOf(ctx);
-      await writePending(ctx, withoutPage(await readPending(ctx), chapter));
+      await closePage(ctx, chapter);
       const cleared = await push(ctx, `worker: Seite ${chapter} ausgeliefert`, { skipCi: true });
       const note = pushFailed(cleared)
         ? ` — Liste ${PAGE_PENDING_FILE} nicht gepusht: ${cleared.detail}`
@@ -171,7 +190,7 @@ export async function deliverPage(
     const started = await d
       .dispatchDeploy(ctx.repoUrl, trigger.file, ctx.branch, ctx.token)
       .catch((err: unknown) => ({ ok: false, detail: String(err) }));
-    await writePending(ctx, withoutPage(await readPending(ctx), chapter));
+    await closePage(ctx, chapter);
     if (started.ok) {
       const cleared = await push(ctx, `worker: Seite ${chapter} ausgeliefert`, { skipCi: true });
       const note = pushFailed(cleared)
@@ -198,7 +217,7 @@ export async function deliverPage(
     };
   }
 
-  await writePending(ctx, withoutPage(await readPending(ctx), chapter));
+  await closePage(ctx, chapter);
   const pushed = await push(ctx, commitMsg, { allowEmpty: true });
   if (pushFailed(pushed)) return { ok: false, detail: pushed.detail };
   return {

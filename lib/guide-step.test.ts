@@ -28,6 +28,8 @@ import {
   parseBuiltNote,
   requirementProblems,
   sectionBody,
+  serializeBuiltNote,
+  withBuilt,
 } from "./guide";
 
 // req-077: der Task "Handbuch", durchgespielt gegen ein echtes git-Repo. Nur
@@ -401,6 +403,11 @@ describe("Handbuch-Lauf: eine gebaute Seite", () => {
   it("AC12: unverändert → KEIN Requirement, und der Verlauf sagt, dass die Seite dem gebauten Stand entspricht", async () => {
     const dir = bestellenRepo();
     await runOnce(dir, writes(THREE));
+    // bug-057: gebaut ist die Seite erst, wenn sie ausgeliefert ist (page-step.ts).
+    const delivered = withBuilt(parseBuiltNote(read(dir, GUIDE_BUILT_FILE)), "bestellen");
+    writeFileSync(path.join(dir, GUIDE_BUILT_FILE), serializeBuiltNote(delivered));
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "Seite ausgeliefert");
     const { decision, runClaude } = await runOnce(dir, writes(THREE));
     expect(runClaude).not.toHaveBeenCalled();
     expect(readyFiles(dir)).toHaveLength(3);
@@ -697,12 +704,46 @@ describe("Handbuch-Lauf: eine freigegebene Seite wird zu Requirements", () => {
     expect(readyFiles(dir)).toHaveLength(3);
   });
 
-  it("merkt sich den gebauten Stand außerhalb von guide/", async () => {
+  it("merkt sich den übergebenen Stand außerhalb von guide/", async () => {
     const dir = bestellenRepo();
     const head = git(dir, "rev-parse", "HEAD").trim();
     await runOnce(dir, writes(THREE));
     const note = parseBuiltNote(read(dir, GUIDE_BUILT_FILE));
-    expect(note.bestellen.built).toBe(head);
+    expect(note.bestellen.handed).toBe(head);
+  });
+
+  it("bug-057: aus Requirements erzeugt heißt NICHT gebaut — `built` bleibt leer, solange sie offen sind", async () => {
+    const dir = bestellenRepo();
+    await runOnce(dir, writes(THREE));
+    const raw = JSON.parse(read(dir, GUIDE_BUILT_FILE)) as Record<string, Record<string, unknown>>;
+    expect(raw.bestellen.built).toBeUndefined();
+  });
+
+  it("bug-057: ein übergebener Stand wird nicht noch einmal zu Requirements", async () => {
+    const dir = bestellenRepo();
+    await runOnce(dir, writes(THREE));
+    const { decision, runClaude } = await runOnce(dir, writes(THREE));
+    expect(runClaude).not.toHaveBeenCalled();
+    expect(readyFiles(dir)).toHaveLength(3);
+    expect(decision.kind === "success" && decision.message).toContain("übergeben");
+  });
+
+  it("bug-057: eine schon gebaute Seite behält ihren gebauten Stand, bis die neuen Requirements fertig sind", async () => {
+    const dir = bestellenRepo();
+    const builtAt = git(dir, "rev-parse", "HEAD").trim();
+    writeFileSync(
+      path.join(dir, GUIDE_BUILT_FILE),
+      JSON.stringify({ bestellen: { built: builtAt } }),
+    );
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "gebaut");
+    operatorCommits(dir, { "guide/bestellen/page.md": BESTELLEN_PLUS });
+    const changedAt = git(dir, "rev-parse", "HEAD").trim();
+    await runOnce(dir, writes({ "req-044-stornieren.md": requirementMd("Bestellung stornieren", {
+      criteria: [`Gegeben eine Bestellung in Arbeit, wenn der Gast storniert, dann passiert NICHT, dass sie storniert wird („${STORNO}“)`],
+    }) }));
+    const note = parseBuiltNote(read(dir, GUIDE_BUILT_FILE));
+    expect(note.bestellen).toEqual({ built: builtAt, handed: changedAt });
   });
 
   it("AC13: eine Seite auf draft ergibt KEIN Requirement", async () => {

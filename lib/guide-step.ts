@@ -25,6 +25,7 @@ import {
   GUIDE_LABEL,
   GUIDE_UNCHANGED_PREFIX,
   GUIDE_WORKER_VERSION,
+  handedEntry,
   stopHolds,
   NO_GUIDE_MESSAGE,
   chapterDir,
@@ -101,6 +102,7 @@ async function readChapters(
       status: pageStatus(page),
       tree: await treeAt(head),
       builtTree: await treeAt(entry.built),
+      handedTree: await treeAt(entry.handed),
       // bug-055: Ein Vermerk aus einer älteren Fassung des Workers hält nicht.
       stoppedTree: stopHolds(entry.stopped) ? await treeAt(entry.stopped?.commit) : null,
     });
@@ -186,8 +188,14 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   const points = pointsOf(page);
 
   // AC11: Ist die Seite schon gebaut, zählt nur der Unterschied zur alten
-  // Fassung — aus dem Commit, aus dem sie gebaut wurde.
-  const builtCommit = picked.builtTree ? note[chapter]?.built : undefined;
+  // Fassung — aus dem Commit, aus dem sie gebaut wurde. Ist sie übergeben,
+  // aber noch nicht fertig gebaut (bug-057), gibt es die Requirements aus
+  // dem übergebenen Stand schon: dann zählt der Unterschied zu diesem.
+  const builtCommit = picked.handedTree
+    ? note[chapter]?.handed
+    : picked.builtTree
+      ? note[chapter]?.built
+      : undefined;
   const oldPage = builtCommit ? await d.readAtCommit(dir, builtCommit, md) : null;
   const change = builtCommit && oldPage !== null ? pageChange(oldPage, page) : null;
   const changedScreens: string[] = [];
@@ -257,7 +265,10 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
     if (verdict?.kind === "already-built") {
       // Nichts zu tun, weil es die App schon kann: gilt als gebaut.
       await d.discardChanges(dir).catch(() => {});
-      await d.writeRepoFile(dir, GUIDE_BUILT_FILE, serializeBuiltNote({ ...note, [chapter]: { built: head } }));
+      // Liegen aus einem früheren Stand noch Requirements offen (bug-057),
+      // bleibt die Seite übergeben, bis sie ausgeliefert ist.
+      const entry = note[chapter]?.handed ? handedEntry(note[chapter], head) : { built: head };
+      await d.writeRepoFile(dir, GUIDE_BUILT_FILE, serializeBuiltNote({ ...note, [chapter]: entry }));
       const pushed = await push(`worker: ${GUIDE_LABEL} ${chapter} — schon gebaut`);
       if (!pushed.pushed && pushed.detail !== NO_CHANGES_DETAIL) return pushError(pushed.detail);
       return {
@@ -306,7 +317,9 @@ export async function runGuide(r: GuideRun): Promise<StepDecision> {
   // werden.
   await d.discardChanges(dir).catch(() => {});
   for (const req of filed) await d.writeRepoFile(dir, `${target}/${req.name}`, req.content);
-  const nextNote: BuiltNote = { ...note, [chapter]: { built: head } };
+  // bug-057: Gebaut ist die Seite erst, wenn diese Requirements abgearbeitet
+  // und ausgeliefert sind (page-step.ts) — bis dahin ist sie nur übergeben.
+  const nextNote: BuiltNote = { ...note, [chapter]: handedEntry(note[chapter], head) };
   await d.writeRepoFile(dir, GUIDE_BUILT_FILE, serializeBuiltNote(nextNote));
 
   const names = filed.map((f) => f.name);
