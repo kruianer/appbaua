@@ -6,7 +6,15 @@ import {
   applyPage,
   chapterVerdict,
   changeScope,
+  GUIDE_WORKER_VERSION,
   countProblem,
+  criteriaTexts,
+  deriveNegative,
+  fullScope,
+  guidePrompt,
+  isBoundary,
+  negativeSources,
+  stopHolds,
   mentions,
   pageChange,
   highestRequirementNumber,
@@ -349,5 +357,136 @@ describe("pageChange / countProblem (AC11)", () => {
     expect(countProblem(1, { limit: 1 })).toBeNull();
     expect(countProblem(2, { limit: 1 })).toContain("eines je Änderung");
     expect(countProblem(1, { limit: 0 })).toBeNull();
+  });
+});
+
+describe("Negativ-Kriterium aus der Seite (bug-055)", () => {
+  const KI = [
+    "---",
+    "title: KI",
+    "status: ready",
+    "---",
+    "",
+    "# KI",
+    "",
+    "## So funktioniert es",
+    "",
+    "- In den Einstellungen gibt es einen Bereich KI.",
+    "- Der OpenAI-Schlüssel wird dort gespeichert.",
+    "- Ein Knopf testet die Verbindung.",
+    "- Die Auswahl Textmodell wählt das Modell für Texte.",
+    "- Die Auswahl Bildmodell wählt das Modell für Bilder.",
+    "",
+    "## Regeln",
+    "",
+    "- Ohne gespeicherten Schlüssel sind beide Auswahlen und der Test gesperrt.",
+    "- Die Auswahl Textmodell zeigt nur Modelle, die Text schreiben.",
+    "- Der Schlüssel wird nach dem Speichern nie wieder ganz angezeigt.",
+    "- Die Liste der Modelle kommt von OpenAI.",
+    "",
+    "## Bewusst nicht",
+    "",
+    "- Kein Probebild aus diesem Bereich.",
+    "",
+  ].join("\n");
+
+  const req = (title: string, body: string) => ({
+    name: `${title}.md`,
+    content: [
+      "# Ziel (Warum)", "", body, "", "# Funktion (Was)", "", body, "",
+      "# Abnahmekriterien", "", `- [ ] Gegeben ein Betreiber, wenn er ${title} nutzt, dann klappt es.`, "",
+      "# Constraints", "", "# Out of Scope", "", "- nichts", "",
+    ].join("\n"),
+  });
+
+  it("erkennt Regeln, die eine Grenze beschreiben", () => {
+    expect(isBoundary("Ohne gespeicherten Schlüssel sind beide Auswahlen und der Test gesperrt.")).toBe(true);
+    expect(isBoundary("Die Auswahl Textmodell zeigt nur Modelle, die Text schreiben.")).toBe(true);
+    expect(isBoundary("Der Schlüssel wird nach dem Speichern nie wieder ganz angezeigt.")).toBe(true);
+    expect(isBoundary("Keine Preise.")).toBe(true);
+    expect(isBoundary("Die Liste der Modelle kommt von OpenAI.")).toBe(false);
+    expect(isBoundary("Nurse und Niemand")).toBe(false);
+  });
+
+  it("1. aus einer Regel, die das Requirement betrifft und eine Grenze beschreibt", () => {
+    const c = deriveNegative(
+      req("Textmodell", "Die Auswahl Textmodell zeigt Modelle, die Text schreiben.").content,
+      negativeSources(KI),
+    );
+    expect(c).toContain("dann passiert NICHT");
+    expect(c).toContain("Die Auswahl Textmodell zeigt nur Modelle, die Text schreiben.");
+  });
+
+  it("2. sonst aus \"Bewusst nicht\"", () => {
+    const c = deriveNegative(req("Bereich", "Ein Menüpunkt öffnet den Abschnitt.").content, negativeSources(KI));
+    expect(c).toContain("dann passiert NICHT");
+    expect(c).toContain("Kein Probebild aus diesem Bereich.");
+  });
+
+  it("3. sonst aus \"Immer gilt\"", () => {
+    const c = deriveNegative("# x", { rules: [], notIntended: [], always: ["Der Stapel wird nie negativ."] });
+    expect(c).toContain("dann passiert NICHT");
+    expect(c).toContain("Der Stapel wird nie negativ.");
+  });
+
+  it("null, wenn die Seite nichts hergibt — die Pflicht bleibt", () => {
+    expect(deriveNegative("# x", { rules: ["Die Liste kommt von OpenAI."], notIntended: [], always: [] })).toBeNull();
+  });
+
+  it("die KI-Seite: alle fünf Requirements haben danach ein Negativ-Kriterium und keine Beanstandung", () => {
+    const five = [
+      req("KI-Bereich", "In den Einstellungen gibt es einen Bereich KI."),
+      req("Schlüssel speichern", "Der OpenAI-Schlüssel wird gespeichert und danach nur gekürzt angezeigt."),
+      req("Verbindung testen", "Ein Knopf testet die Verbindung mit dem gespeicherten Schlüssel."),
+      req("Textmodell", "Die Auswahl Textmodell wählt das Modell für Texte."),
+      req("Bildmodell", "Die Auswahl Bildmodell wählt das Modell für Bilder."),
+    ];
+    for (const r of five) expect(requirementProblems(r.content)).toEqual(['kein Abnahmekriterium der Form "dann passiert NICHT"']);
+    const out = applyPage(five, fullScope(KI));
+    for (const r of out) expect(requirementProblems(r.content)).toEqual([]);
+    const negativeOf = (i: number) => criteriaTexts(out[i].content).find((c) => c.includes("passiert NICHT")) ?? "";
+    expect(negativeOf(1)).toContain("Der Schlüssel wird nach dem Speichern nie wieder ganz angezeigt.");
+    expect(negativeOf(3)).toContain("Die Auswahl Textmodell zeigt nur Modelle, die Text schreiben.");
+    expect(negativeOf(0)).toContain("Kein Probebild aus diesem Bereich.");
+  });
+
+  it("ein vorhandenes Negativ-Kriterium bleibt allein", () => {
+    const r = req("Textmodell", "Die Auswahl Textmodell.");
+    r.content = r.content.replace("dann klappt es.", "dann passiert NICHT, dass etwas bricht.");
+    expect(criteriaTexts(applyPage([r], fullScope(KI))[0].content)).toEqual(criteriaTexts(r.content));
+  });
+
+  it("bei einer Änderung zählt die ganze Seite als Quelle, nicht nur das Neue", () => {
+    const change = pageChange(KI, KI.replace("- Ein Knopf testet die Verbindung.", "- Ein Knopf testet die Verbindung.\n- Ein Hinweis nennt das Datum."));
+    const s = changeScope(change, KI, []);
+    expect(s.rules).toEqual([]);
+    const out = applyPage([req("Hinweis", "Ein Hinweis nennt das Datum.")], s);
+    expect(requirementProblems(out[0].content)).toEqual([]);
+  });
+
+  it("der Auftrag an Claude sagt, woraus das Negativ-Kriterium kommt", () => {
+    const p = guidePrompt({
+      chapter: "ki", screens: [], readyDir: "r", firstNumber: 1, points: 5,
+      visionFile: "v", doneRequirementsDir: "d",
+    });
+    expect(p).toContain('sonst aus "## Bewusst nicht", sonst aus "## Immer gilt"');
+  });
+});
+
+describe("stopped-Vermerk und Fassung des Workers (bug-055)", () => {
+  it("ein Vermerk ohne Fassung stammt von vorher und hält nicht mehr", () => {
+    expect(stopHolds({ commit: "c", reason: "r" })).toBe(false);
+    expect(stopHolds({ commit: "c", reason: "r" }, 1)).toBe(true);
+  });
+
+  it("ein Vermerk der jetzigen Fassung hält, einer älteren nicht", () => {
+    expect(stopHolds({ commit: "c", reason: "r", worker: GUIDE_WORKER_VERSION })).toBe(true);
+    expect(stopHolds({ commit: "c", reason: "r", worker: GUIDE_WORKER_VERSION - 1 })).toBe(false);
+    expect(stopHolds(undefined)).toBe(false);
+  });
+
+  it("die Notiz behält die Fassung", () => {
+    const note = { ki: { stopped: { commit: "c", reason: "r", worker: 2 } } };
+    expect(parseBuiltNote(serializeBuiltNote(note))).toEqual(note);
   });
 });

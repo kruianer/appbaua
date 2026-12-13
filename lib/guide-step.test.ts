@@ -21,6 +21,7 @@ import { frontmatterValue } from "./frontmatter";
 import {
   CONSTRAINTS_HEADING,
   GUIDE_BUILT_FILE,
+  GUIDE_WORKER_VERSION,
   NO_GUIDE_MESSAGE,
   OUT_OF_SCOPE_HEADING,
   criteriaTexts,
@@ -603,8 +604,24 @@ describe("Handbuch-Lauf: eine freigegebene Seite wird zu Requirements", () => {
     expect(prompts[0]).toContain("# Out of Scope");
   });
 
-  it("AC4: fehlt einem das Negativ-Kriterium, geht KEINES nach ready/ — und die Seite wartet nicht bei jedem Durchgang erneut", async () => {
+  it("bug-055: fehlt einem das Negativ-Kriterium, leitet der Worker es aus der Seite ab — alle gehen nach ready/", async () => {
     const dir = bestellenRepo();
+    const broken = { ...THREE, "req-003-bestellung-sehen.md": requirementMd("Bestellung sehen", { noNegative: true }) };
+    const { decision } = await runOnce(dir, writes(broken));
+    expect(decision.kind).toBe("success");
+    expect(readyFiles(dir)).toHaveLength(3);
+    const sehen = read(dir, `${READY}/req-043-bestellung-sehen.md`);
+    expect(requirementProblems(sehen)).toEqual([]);
+    const negatives = criteriaTexts(sehen).filter((c) => c.includes("passiert NICHT"));
+    expect(negatives.some((c) => c.includes("Keine Preise, keine Bezahlung."))).toBe(true);
+  });
+
+  it("bug-055: gibt die Seite nichts her, bleibt die Pflicht — KEINES geht nach ready/, und die Seite wartet nicht bei jedem Durchgang erneut", async () => {
+    const bare = BESTELLEN.replace(/## Regeln[\s\S]*?## Beispiele/, "## Beispiele").replace(
+      /## Bewusst nicht[\s\S]*?## Bildschirme/,
+      "## Bildschirme",
+    );
+    const dir = bestellenRepo({ "guide/bestellen/page.md": bare });
     const broken = { ...THREE, "req-003-bestellung-sehen.md": requirementMd("Bestellung sehen", { noNegative: true }) };
     const { decision } = await runOnce(dir, writes(broken));
     expect(decision.kind).toBe("error");
@@ -615,6 +632,35 @@ describe("Handbuch-Lauf: eine freigegebene Seite wird zu Requirements", () => {
     const again = await runOnce(dir, writes(THREE));
     expect(again.runClaude).not.toHaveBeenCalled();
     expect(again.decision.kind === "success" && again.decision.message).toContain("angehalten");
+  });
+
+  it("bug-055: ein Vermerk aus einer älteren Fassung des Workers hält nicht — die unveränderte Seite ist wieder dran", async () => {
+    const dir = bestellenRepo();
+    const head = git(dir, "rev-parse", "HEAD").trim();
+    operatorCommits(dir, {
+      [GUIDE_BUILT_FILE]: JSON.stringify({
+        bestellen: { stopped: { commit: head, reason: 'Form stimmt nicht: kein Abnahmekriterium der Form "dann passiert NICHT"' } },
+      }),
+    });
+    const { decision, runClaude } = await runOnce(dir, writes(THREE));
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(decision.kind).toBe("success");
+    expect(readyFiles(dir)).toHaveLength(3);
+    expect(read(dir, "guide/bestellen/page.md")).toBe(BESTELLEN);
+  });
+
+  it("bug-055: ein Vermerk der jetzigen Fassung hält weiter, und er trägt die Fassung", async () => {
+    const bare = BESTELLEN.replace(/## Regeln[\s\S]*?## Beispiele/, "## Beispiele").replace(
+      /## Bewusst nicht[\s\S]*?## Bildschirme/,
+      "## Bildschirme",
+    );
+    const dir = bestellenRepo({ "guide/bestellen/page.md": bare });
+    const broken = { ...THREE, "req-001-karte-oeffnen.md": requirementMd("Karte öffnen", { noNegative: true }) };
+    await runOnce(dir, writes(broken));
+    const note = parseBuiltNote(read(dir, GUIDE_BUILT_FILE));
+    expect(note.bestellen?.stopped?.worker).toBe(GUIDE_WORKER_VERSION);
+    const again = await runOnce(dir, writes(THREE));
+    expect(again.runClaude).not.toHaveBeenCalled();
   });
 
   it("AC4: fehlt ein Abschnitt, geht keines nach ready/", async () => {

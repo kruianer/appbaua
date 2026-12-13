@@ -76,8 +76,26 @@ export type BuiltEntry = {
    * angefasst, wenn sich die Seite ändert; sonst liefe derselbe vergebliche
    * Lauf bei jedem Durchgang.
    */
-  stopped?: { commit: string; reason: string };
+  stopped?: { commit: string; reason: string; worker?: number };
 };
+
+/**
+ * Die Fassung, mit der der Worker aus einer Seite Requirements macht
+ * (applyPage, requirementProblems). Ein `stopped`-Vermerk hält nur, solange
+ * diese Fassung gilt: Hat sich die eigene Fassung geändert, würde sie den
+ * Grund womöglich nicht mehr hervorbringen — dann ist die Seite wieder dran,
+ * ohne dass der Betreiber sie anfassen muss (bug-055).
+ *
+ * Erhöhen, sobald sich ändert, was der Worker an geschriebenen Requirements
+ * selbst ergänzt oder beanstandet. Ein Vermerk ohne Fassung stammt von vor
+ * bug-055 (Fassung 1).
+ */
+export const GUIDE_WORKER_VERSION = 2;
+
+/** Hält dieser Vermerk die Seite noch an — mit der jetzigen Fassung des Workers? */
+export function stopHolds(stopped: BuiltEntry["stopped"], version = GUIDE_WORKER_VERSION): boolean {
+  return Boolean(stopped) && (stopped?.worker ?? 1) === version;
+}
 
 export type BuiltNote = Record<string, BuiltEntry>;
 
@@ -96,6 +114,7 @@ export function parseBuiltNote(text: string | null): BuiltNote {
       const s = v.stopped as Record<string, unknown> | undefined;
       if (s && typeof s.commit === "string" && s.commit) {
         entry.stopped = { commit: s.commit, reason: typeof s.reason === "string" ? s.reason : "" };
+        if (typeof s.worker === "number" && Number.isFinite(s.worker)) entry.stopped.worker = s.worker;
       }
       out[chapter] = entry;
     }
@@ -358,14 +377,14 @@ export function isNegativeCriterion(text: string): boolean {
  * Negativ-Kriterium, kann der Lauf es nicht verarbeiten (Constraint der
  * req-077).
  */
-export function requirementProblems(md: string): string[] {
+export function requirementProblems(md: string, opts: { negative?: boolean } = {}): string[] {
   const headings = md.split(/\r?\n/).map((l) => l.trim());
   const problems = REQUIRED_SECTIONS.filter(
     (s) => !headings.some((h) => s.pattern.test(h)),
   ).map((s) => `Abschnitt "${s.name}" fehlt`);
   const criteria = criteriaTexts(md);
   if (criteria.length === 0) problems.push("keine Abnahmekriterien");
-  else if (!criteria.some((c) => isNegativeCriterion(c))) {
+  else if (opts.negative !== false && !criteria.some((c) => isNegativeCriterion(c))) {
     problems.push('kein Abnahmekriterium der Form "dann passiert NICHT"');
   }
   return problems;
@@ -458,6 +477,12 @@ export function guidePrompt(a: GuidePromptArgs): string {
     `- "## Immer gilt": Jeder Satz wird ein Abnahmekriterium der Form "Gegeben …,`,
     `  wenn …, dann passiert NICHT, dass …" in einem Requirement — den Satz`,
     `  wörtlich in „…“ zitiert.`,
+    `- Das Kriterium "dann passiert NICHT" JEDES Requirements leitest du aus der`,
+    `  Seite ab — der Betreiber muss dafür nichts ergänzen: aus einer Regel, die`,
+    `  dieses Requirement betrifft und eine Grenze beschreibt (gesperrt, nur, nie,`,
+    `  kein, nicht), sonst aus "## Bewusst nicht", sonst aus "## Immer gilt".`,
+    `  Z.B. "Ohne Schlüssel ist die Auswahl gesperrt" → "dann erscheint NICHT die`,
+    `  Liste der Modelle".`,
     ``,
     `Schreibe KEIN Requirement, wenn die Seite einem Prinzip aus ${a.visionFile}`,
     `widerspricht (die Vision ist bindend, auch für eine freigegebene Seite) —`,
@@ -560,7 +585,26 @@ export type PageScope = {
   screens: string[];
   /** "## Immer gilt": Sätze, die nie verletzt werden dürfen. */
   always: string[];
+  /**
+   * Woraus der Worker ein fehlendes Negativ-Kriterium ableitet (bug-055) —
+   * immer von der ganzen Seite, auch bei einer Änderung: Auch ein neues
+   * Requirement darf eine alte Grenze nicht überbauen. Ohne: rules,
+   * notIntended und always von oben.
+   */
+  negatives?: NegativeSources;
 };
+
+/** Die Sätze der Seite, aus denen ein Negativ-Kriterium entstehen kann. */
+export type NegativeSources = { rules: string[]; notIntended: string[]; always: string[] };
+
+/** Die Quellen für Negativ-Kriterien aus der ganzen Seite. */
+export function negativeSources(page: string): NegativeSources {
+  return {
+    rules: pageItems(page, PAGE_SECTIONS.rules),
+    notIntended: pageItems(page, PAGE_SECTIONS.notIntended),
+    always: pageItems(page, PAGE_SECTIONS.always),
+  };
+}
 
 /** Alles von der Seite, für einen Erstbau. */
 export function fullScope(page: string, screens: string[] = []): PageScope {
@@ -571,6 +615,7 @@ export function fullScope(page: string, screens: string[] = []): PageScope {
     technical: pageItems(page, PAGE_SECTIONS.technical),
     screens,
     always: pageItems(page, PAGE_SECTIONS.always),
+    negatives: negativeSources(page),
   };
 }
 
@@ -589,6 +634,61 @@ export function alwaysCriterion(sentence: string): string {
   return `- [ ] Gegeben ein beliebiger Ablauf dieser Seite, wenn er durchläuft, dann passiert NICHT, dass gegen „${sentence}“ verstoßen wird.`;
 }
 
+/** Beschreibt diese Regel eine Grenze — etwas, das gesperrt ist, nur, nie, kein oder nicht? */
+export function isBoundary(sentence: string): boolean {
+  return /(^|[^\p{L}])(gesperrt\p{L}*|nur|nie|niemals|kein\p{L}*|nicht|ohne)(?=$|[^\p{L}])/iu.test(sentence);
+}
+
+/** Das Negativ-Kriterium aus einer Regel, die eine Grenze beschreibt. */
+export function ruleNegativeCriterion(rule: string): string {
+  return `- [ ] Gegeben die Regel aus dem Handbuch „${rule}“, wenn dieser Ablauf an ihre Grenze kommt, dann passiert NICHT, dass die App über diese Grenze hinausgeht.`;
+}
+
+/** Das Negativ-Kriterium aus einem Satz unter "Bewusst nicht". */
+export function notIntendedCriterion(sentence: string): string {
+  return `- [ ] Gegeben das Handbuch schließt aus: „${sentence}“, wenn dieser Ablauf gebaut ist, dann passiert NICHT, dass die App das dennoch anbietet.`;
+}
+
+/** Wie viele tragende Wörter zwei Texte teilen. */
+function overlap(a: string, b: string): number {
+  const have = words(b);
+  let n = 0;
+  for (const w of words(a)) if (have.has(w)) n += 1;
+  return n;
+}
+
+/** Der Satz, der am meisten mit dem Text teilt — bei Gleichstand der erste; null ohne Sätze. */
+function closest(sentences: string[], text: string): { sentence: string; score: number } | null {
+  let best: { sentence: string; score: number } | null = null;
+  for (const sentence of sentences) {
+    const score = overlap(sentence, text);
+    if (!best || score > best.score) best = { sentence, score };
+  }
+  return best;
+}
+
+/**
+ * Das Negativ-Kriterium für ein Requirement, das keines hat (bug-055), aus
+ * dem, was auf der Seite ohnehin steht — in dieser Reihenfolge:
+ *
+ *  1. eine Regel, die dieses Requirement betrifft (teilt Wörter mit ihm)
+ *     und eine Grenze beschreibt;
+ *  2. sonst ein Satz unter "Bewusst nicht";
+ *  3. sonst ein Satz unter "Immer gilt".
+ *
+ * Null, wenn die Seite nichts davon hergibt — dann bleibt die Pflicht
+ * unerfüllt und die Prüfung hält die Seite an.
+ */
+export function deriveNegative(requirement: string, sources: NegativeSources): string | null {
+  const rule = closest(sources.rules.filter(isBoundary), requirement);
+  if (rule && rule.score > 0) return ruleNegativeCriterion(rule.sentence);
+  const not = closest(sources.notIntended, requirement);
+  if (not) return notIntendedCriterion(not.sentence);
+  const always = closest(sources.always, requirement);
+  if (always) return alwaysCriterion(always.sentence);
+  return null;
+}
+
 /**
  * Was die Seite verlangt, ohne sich auf Claude zu verlassen. Claude soll es
  * selbst richtig machen (der Prompt sagt wie); fehlt danach etwas, ergänzt
@@ -603,6 +703,8 @@ export function alwaysCriterion(sentence: string): string {
  *  - "Technisch" steht in den Constraints JEDES Requirements (AC8).
  *  - Jede Attrappe nennt mindestens ein Requirement, mit "eng zu folgen" (AC9).
  *  - Jeder Satz aus "Immer gilt" ist ein Kriterium "dann passiert NICHT" (AC10).
+ *  - Jedes Requirement hat ein Kriterium "dann passiert NICHT" — fehlt es,
+ *    leitet der Worker es aus der Seite ab (deriveNegative, bug-055).
  */
 export function applyPage(reqs: Written[], scope: PageScope): Written[] {
   const out = reqs.map((r) => ({ ...r }));
@@ -666,6 +768,20 @@ export function applyPage(reqs: Written[], scope: PageScope): Written[] {
       alwaysCriterion(sentence),
     ]);
   }
+
+  // bug-055: Welche Regel ein Requirement betrifft, sagt das, was Claude
+  // geschrieben hat — nicht die Regeln, die der Worker oben in jedes kopiert.
+  const sources = scope.negatives ?? {
+    rules: scope.rules,
+    notIntended: scope.notIntended,
+    always: scope.always,
+  };
+  out.forEach((r, i) => {
+    if (criteriaTexts(r.content).some(isNegativeCriterion)) return;
+    const criterion = deriveNegative(reqs[i].content, sources);
+    if (!criterion) return;
+    r.content = appendToSection(r.content, CRITERIA_HEADING, "Abnahmekriterien", [criterion]);
+  });
   return out;
 }
 
@@ -735,6 +851,7 @@ export function changeScope(change: PageChange, page: string, changedScreens: st
     technical: pageItems(page, PAGE_SECTIONS.technical),
     screens: changedScreens,
     always: of(PAGE_SECTIONS.always),
+    negatives: negativeSources(page),
   };
 }
 
