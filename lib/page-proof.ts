@@ -9,7 +9,7 @@ import {
 import { PAGE_SECTIONS, pageItems } from "./guide";
 import { requirementLabel } from "./page-deploy";
 import { PROOF_KEY_HEADER, PROOF_SESSION_PATH } from "./proof-access";
-import { DEV_PROOF_KEY_ENV } from "./claude-runner";
+import { DEV_PROOF_KEY_ENV, noProofKeyLines } from "./claude-runner";
 
 // req-075: Ein Nachweis in dev je Handbuchseite statt je Requirement.
 //
@@ -70,10 +70,7 @@ export function pageProofPrompt(args: {
         `  POST ${args.devUrl}${PROOF_SESSION_PATH} mit dem Kopf "${PROOF_KEY_HEADER}: $${DEV_PROOF_KEY_ENV}",`,
         `  danach gilt das gesetzte Sitzungs-Cookie.`,
       ]
-    : [
-        `- Seiten hinter der Anmeldung: Für diesen Lauf ist kein Nachweis-Schlüssel eingerichtet`,
-        `  ($${DEV_PROOF_KEY_ENV} ist leer). Versuche nicht, die Anmeldung zu umgehen.`,
-      ];
+    : noProofKeyLines();
   const exampleLines =
     args.examples.length > 0
       ? [
