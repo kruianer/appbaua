@@ -962,6 +962,15 @@ describe("Nachweis in dev (req-059)", () => {
     expect(p).toContain("/api/version");
   });
 
+  it("bug-058: ohne Schlüssel sagt der Hinweis selbst, dass ein daran gescheiterter Nachweis 'ohne Zugang' ist", () => {
+    const hint = p.slice(p.indexOf("kein Nachweis-Schlüssel eingerichtet"));
+    const block = hint.slice(0, hint.indexOf("\n- "));
+    expect(block).toContain('lautet das Urteil "ohne Zugang", nicht');
+    expect(block).toContain('"misslungen"');
+    expect(block).toContain("401");
+    expect(block).toContain("ungeprüft blieb");
+  });
+
   it("bug-045: mit Schlüssel zeigt er den Weg hinter die Anmeldung — nur über die Variable", () => {
     const withKey = devProofPrompt({
       mdRelPath: "delivery/requirements/in-progress/req-001.md",

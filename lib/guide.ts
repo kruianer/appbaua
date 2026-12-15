@@ -68,8 +68,19 @@ export function pageStatus(md: string): PageStatus | null {
 
 /** Was sich der Worker je Kapitel merkt. */
 export type BuiltEntry = {
-  /** Der Commit, aus dem er die Seite zuletzt gebaut hat. */
+  /**
+   * Der Commit, aus dem er die Seite zuletzt gebaut hat — gesetzt erst, wenn
+   * alle aus diesem Stand erzeugten Requirements abgearbeitet und
+   * ausgeliefert sind (bug-057). Diesen Wert liest die Handbuch-Website.
+   */
   built?: string;
+  /**
+   * Der Stand, aus dem er Requirements erzeugt hat, die noch nicht alle
+   * abgearbeitet sind (bug-057). Die Seite zeigt solange „übergeben“; der
+   * Task nimmt diesen Stand aber nicht noch einmal. Ist die Seite
+   * ausgeliefert, wird daraus `built`.
+   */
+  handed?: string;
   /**
    * Ein Stand, aus dem er bewusst nichts gebaut hat — die Seite widerspricht
    * der Vision, oder der Lauf ist gescheitert. Er wird erst wieder
@@ -111,6 +122,7 @@ export function parseBuiltNote(text: string | null): BuiltNote {
       const v = value as Record<string, unknown>;
       const entry: BuiltEntry = {};
       if (typeof v.built === "string" && v.built) entry.built = v.built;
+      if (typeof v.handed === "string" && v.handed) entry.handed = v.handed;
       const s = v.stopped as Record<string, unknown> | undefined;
       if (s && typeof s.commit === "string" && s.commit) {
         entry.stopped = { commit: s.commit, reason: typeof s.reason === "string" ? s.reason : "" };
@@ -131,6 +143,26 @@ export function serializeBuiltNote(note: BuiltNote): string {
   return `${JSON.stringify(sorted, null, 2)}\n`;
 }
 
+/**
+ * bug-057: Aus diesem Stand sind Requirements entstanden — er gilt als
+ * übergeben, noch nicht als gebaut. Der gebaute Stand bleibt, wie er war
+ * (oder fehlt); ein alter Vermerk `stopped` fällt weg.
+ */
+export function handedEntry(previous: BuiltEntry | undefined, commit: string): BuiltEntry {
+  return previous?.built ? { built: previous.built, handed: commit } : { handed: commit };
+}
+
+/**
+ * bug-057: Die Seite ist ausgeliefert — der übergebene Stand wird zum
+ * gebauten. Ohne übergebenen Stand bleibt die Notiz, wie sie ist.
+ */
+export function withBuilt(note: BuiltNote, chapter: string): BuiltNote {
+  const entry = note[chapter];
+  if (!entry?.handed) return note;
+  const { handed, ...rest } = entry;
+  return { ...note, [chapter]: { ...rest, built: handed } };
+}
+
 /** Ein Kapitel, so wie es der Lauf vorfindet. */
 export type ChapterState = {
   chapter: string;
@@ -141,9 +173,11 @@ export type ChapterState = {
   builtTree: string | null;
   /** Inhaltskennung im angehaltenen Stand, null wenn keiner. */
   stoppedTree: string | null;
+  /** Inhaltskennung im übergebenen, noch nicht gebauten Stand (bug-057). */
+  handedTree?: string | null;
 };
 
-export type ChapterVerdict = "draft" | "no-status" | "built" | "stopped" | "waiting";
+export type ChapterVerdict = "draft" | "no-status" | "built" | "handed" | "stopped" | "waiting";
 
 /**
  * Was mit einem Kapitel ist. Nur `waiting` ist Arbeit: freigegeben und
@@ -154,6 +188,7 @@ export function chapterVerdict(c: ChapterState): ChapterVerdict {
   if (c.status === "draft") return "draft";
   if (c.status !== "ready") return "no-status";
   if (c.tree && c.builtTree === c.tree) return "built";
+  if (c.tree && c.handedTree === c.tree) return "handed";
   if (c.tree && c.stoppedTree === c.tree) return "stopped";
   return "waiting";
 }
@@ -315,6 +350,10 @@ export function nothingToBuildText(chapters: ChapterState[]): string {
     parts.push(
       `${built.join(", ")} ${built.length > 1 ? "entsprechen" : "entspricht"} dem gebauten Stand`,
     );
+  }
+  const handed = by("handed");
+  if (handed.length) {
+    parts.push(`übergeben, Requirements noch nicht alle abgearbeitet: ${handed.join(", ")}`);
   }
   const stopped = by("stopped");
   if (stopped.length) parts.push(`angehalten bis zur nächsten Änderung: ${stopped.join(", ")}`);

@@ -279,6 +279,26 @@ export function testFixPrompt(mdRelPath: string, failure: string): string {
  * the Verlauf, so it must carry no key and no password (AC6); the worker
  * scrubs it on top of that.
  */
+/**
+ * Die Zeilen des Nachweis-Prompts, wenn der Lauf keinen Nachweis-Schlüssel hat
+ * (bug-058): Gleich beim Hinweis steht, dass ein nur daran gescheiterter
+ * Nachweis "ohne Zugang" ergibt — nicht "misslungen". Sonst wertet das Modell
+ * eine App, die fast ganz hinter der Anmeldung liegt, als Fehlschlag, und
+ * gebaute, ausgelieferte Requirements landen in failed/.
+ */
+export function noProofKeyLines(): string[] {
+  return [
+    `- Seiten hinter der Anmeldung: Für diesen Lauf ist kein Nachweis-Schlüssel eingerichtet`,
+    `  ($${DEV_PROOF_KEY_ENV} ist leer). Versuche nicht, die Anmeldung zu umgehen.`,
+    `  Was nur hinter der Anmeldung zu prüfen ist, bleibt deshalb ungeprüft — das ist KEIN`,
+    `  Fehlschlag: Scheitert der Nachweis allein daran, lautet das Urteil "ohne Zugang", nicht`,
+    `  "misslungen" — auch dann, wenn fast alles hinter der Anmeldung liegt. Antwortet eine Route`,
+    `  mit 401 oder leitet sie zur Anmeldung, ist sie da; das ist kein Fehler. "misslungen" gilt`,
+    `  nur, wenn etwas, das du tatsächlich prüfen konntest, nicht stimmt. Nenne, was deshalb`,
+    `  ungeprüft blieb.`,
+  ];
+}
+
 export function devProofPrompt(args: {
   mdRelPath: string;
   devUrl: string;
@@ -314,10 +334,7 @@ export function devProofPrompt(args: {
         `  danach gilt das gesetzte Sitzungs-Cookie (im Browser z.B. per Playwright`,
         `  context.request.post, bei curl mit -c/-b).`,
       ]
-    : [
-        `- Seiten hinter der Anmeldung: Für diesen Lauf ist kein Nachweis-Schlüssel eingerichtet`,
-        `  ($${DEV_PROOF_KEY_ENV} ist leer). Versuche nicht, die Anmeldung zu umgehen.`,
-      ];
+    : noProofKeyLines();
   return [
     `Weise in der dev-Umgebung nach, dass ${args.mdRelPath} dort wirklich so funktioniert,`,
     `wie seine Akzeptanzkriterien es beschreiben — grüne Tests genügen hier nicht.`,

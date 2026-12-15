@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  handedEntry,
+  withBuilt,
   CONSTRAINTS_HEADING,
   OUT_OF_SCOPE_HEADING,
   appendToSection,
@@ -81,6 +83,10 @@ describe("chapterVerdict / pickChapter", () => {
 
   it("ein angehaltener Stand wartet erst wieder, wenn sich die Seite ändert", () => {
     expect(chapterVerdict(state({ stoppedTree: "t1" }))).toBe("stopped");
+    // bug-057: übergeben ist nicht gebaut, wird aber auch nicht noch einmal genommen.
+    expect(chapterVerdict(state({ handedTree: "t1" }))).toBe("handed");
+    expect(chapterVerdict(state({ handedTree: "t0" }))).toBe("waiting");
+    expect(chapterVerdict(state({ builtTree: "t0", handedTree: "t1" }))).toBe("handed");
     expect(chapterVerdict(state({ stoppedTree: "t0" }))).toBe("waiting");
   });
 
@@ -488,5 +494,23 @@ describe("stopped-Vermerk und Fassung des Workers (bug-055)", () => {
   it("die Notiz behält die Fassung", () => {
     const note = { ki: { stopped: { commit: "c", reason: "r", worker: 2 } } };
     expect(parseBuiltNote(serializeBuiltNote(note))).toEqual(note);
+  });
+});
+
+describe("bug-057: übergeben vs. gebaut", () => {
+  it("handedEntry behält den gebauten Stand und lässt einen Vermerk fallen", () => {
+    expect(handedEntry(undefined, "n")).toEqual({ handed: "n" });
+    expect(handedEntry({ built: "a", stopped: { commit: "s", reason: "x" } }, "n")).toEqual({ built: "a", handed: "n" });
+  });
+
+  it("withBuilt macht den übergebenen Stand zum gebauten — im Format {built}", () => {
+    expect(withBuilt({ k: { built: "a", handed: "n" } }, "k")).toEqual({ k: { built: "n" } });
+    const note = { k: { built: "a" } };
+    expect(withBuilt(note, "k")).toBe(note);
+    expect(withBuilt({}, "k")).toEqual({});
+  });
+
+  it("parseBuiltNote liest handed", () => {
+    expect(parseBuiltNote('{"k":{"built":"a","handed":"n"}}')).toEqual({ k: { built: "a", handed: "n" } });
   });
 });

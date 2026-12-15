@@ -39,6 +39,20 @@ describe("pageProofPrompt", () => {
   it("ohne Beispiele: die Kriterien direkt", () => {
     expect(pageProofPrompt({ ...base, examples: [] })).toContain("nennt keine Beispiele");
   });
+  it("bug-058: ohne Schlüssel sagt der Hinweis selbst, dass das 'ohne Zugang' ergibt", () => {
+    const p = pageProofPrompt(base);
+    const hint = p.slice(p.indexOf("kein Nachweis-Schlüssel eingerichtet"));
+    const block = hint.slice(0, hint.indexOf("\n- "));
+    expect(block).toContain('lautet das Urteil "ohne Zugang", nicht');
+    expect(block).toContain('"misslungen"');
+    expect(block).toContain("401");
+    expect(block).toContain("ungeprüft blieb");
+  });
+  it("bug-058: mit Schlüssel fehlt der Hinweis auf den leeren Schlüssel", () => {
+    const p = pageProofPrompt({ ...base, hasAccessKey: true });
+    expect(p).not.toContain("kein Nachweis-Schlüssel eingerichtet");
+    expect(p).not.toContain("KEIN\n  Fehlschlag");
+  });
 });
 
 describe("parsePageProof", () => {

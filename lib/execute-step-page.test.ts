@@ -6,6 +6,7 @@ import { GATE_RED_MESSAGE, type TestGateResult } from "./test-gate";
 import { NO_CHANGES_DETAIL } from "./workspace";
 import { PAGE_PENDING_FILE, RED_SUITE_HEADING, parsePending } from "./page-deploy";
 import { RELEASE_INFO_MARKER } from "./release-info";
+import { GUIDE_BUILT_FILE, parseBuiltNote } from "./guide";
 
 // req-074: Ein Deploy je Handbuchseite statt je Requirement — der Ablauf im
 // Worker, gegen ein Repo im Speicher. Jeder Push wird mitgeschrieben, samt
@@ -35,7 +36,7 @@ const req = (id: string, guide: string | null, ticked = false) =>
 const DEPLOY_WITH_DISPATCH = "name: deploy\non:\n  push:\n    branches: [dev]\n  workflow_dispatch:\njobs: {}\n";
 const DEPLOY_PUSH_ONLY = "name: deploy\non:\n  push:\n    branches: [dev, main]\njobs: {}\n";
 
-type Push = { message: string; skipCi: boolean; allowEmpty: boolean; pending: string | null };
+type Push = { message: string; skipCi: boolean; allowEmpty: boolean; pending: string | null; built: string | null };
 
 /** Ein Repo im Speicher: Dateien, Pushes, Deploys. */
 function fakeRepo(name: string, files: Record<string, string>) {
@@ -72,6 +73,7 @@ function fakeRepo(name: string, files: Record<string, string>) {
         skipCi: Boolean(opts?.skipCi),
         allowEmpty: Boolean(opts?.allowEmpty),
         pending: fs.get(PAGE_PENDING_FILE) ?? null,
+        built: fs.get(GUIDE_BUILT_FILE) ?? null,
       });
       return { pushed: true, detail: "auf dev gepusht" };
     }),
@@ -742,5 +744,107 @@ describe("req-075: ein Nachweis in dev je Handbuchseite", () => {
     for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps, gate: red }));
     expect(proofPrompts(claude)).toHaveLength(0);
     for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/ready/${f}`)).toBe(true);
+  });
+});
+
+// bug-056: `[skip ci]` im obersten Commit gilt für den ganzen Push. Trägt der
+// Push Code, lässt commitAndPush es weg (skippedCi: false) — dann ist der Push
+// selbst der dev-Deploy, und der Verlauf darf nicht "kein Deploy" sagen.
+describe("bug-056: ein Push mit Code löst den dev-Deploy aus", () => {
+  const withCode = (r: ReturnType<typeof bestellen>) => {
+    const pushes: { message: string; skipCi: boolean }[] = [];
+    const commitAndPush = vi.fn(
+      async (_d: string, message: string, _t: string, opts?: { skipCi?: boolean }) => {
+        // Der erste Push eines Requirements trägt seinen Code; der Aufräum-Push danach nicht.
+        const code = !message.includes("ausgeliefert");
+        pushes.push({ message, skipCi: Boolean(opts?.skipCi) && !code });
+        return {
+          pushed: true,
+          detail: "auf dev gepusht",
+          ...(opts?.skipCi ? { skippedCi: !code } : {}),
+        };
+      },
+    );
+    return { pushes, deps: () => r.deps({ commitAndPush }) };
+  };
+
+  it("Seite unvollständig: der Verlauf nennt den Deploy über den Push statt 'kein Deploy'", async () => {
+    const r = bestellen();
+    const w = withCode(r);
+    const d = await executeStep(r.repo, requirement, [], w.deps());
+    expect(d.kind).toBe("success");
+    const msg = d.kind === "success" ? d.message : "";
+    expect(msg).toContain("Seite bestellen unvollständig");
+    expect(msg).toContain("Deploy über den Push");
+    expect(msg).not.toContain("kein Deploy");
+    expect(w.pushes[0].skipCi).toBe(false);
+  });
+
+  it("Seite vollständig: der Push hat deployt — kein zweiter Deploy per workflow_dispatch, die Liste wird geleert", async () => {
+    const r = bestellen();
+    const w = withCode(r);
+    for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], w.deps());
+    expect(r.dispatches).toHaveLength(0);
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+    const last = w.pushes[w.pushes.length - 1];
+    expect(last.message).toContain("ausgeliefert");
+    expect(last.skipCi).toBe(true);
+  });
+});
+
+describe("bug-057: gebaut ist eine Seite erst, wenn ihre Requirements abgearbeitet sind", () => {
+  const handed = (r: ReturnType<typeof bestellen>, entry: Record<string, string>) =>
+    r.fs.set(GUIDE_BUILT_FILE, JSON.stringify({ bestellen: entry }));
+
+  it("zwei von drei Requirements fertig — der Eintrag bleibt übergeben, `built` fehlt", async () => {
+    const r = bestellen();
+    handed(r, { handed: "neu1234" });
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({ handed: "neu1234" });
+  });
+
+  it("zwei von drei fertig — ein alter gebauter Stand bleibt stehen", async () => {
+    const r = bestellen();
+    handed(r, { built: "alt1234", handed: "neu1234" });
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({
+      built: "alt1234",
+      handed: "neu1234",
+    });
+  });
+
+  it("das letzte Requirement vollendet die Seite — der übergebene Stand wird gebaut und mit hinausgeschickt", async () => {
+    const r = bestellen();
+    handed(r, { built: "alt1234", handed: "neu1234" });
+    for (let i = 0; i < 3; i++) await executeStep(r.repo, requirement, [], r.deps());
+    expect(r.deploys()).toBe(1);
+    const raw = JSON.parse(r.fs.get(GUIDE_BUILT_FILE) ?? "{}") as Record<string, unknown>;
+    // Das Format, das der Handbuch-Generator liest.
+    expect(raw).toEqual({ bestellen: { built: "neu1234" } });
+    // Der letzte Push trägt die Notiz schon — sie bleibt nicht lokal liegen.
+    const last = r.pushes[r.pushes.length - 1];
+    expect(parseBuiltNote(last.built).bestellen).toEqual({ built: "neu1234" });
+  });
+
+  it("volle Suite rot am Ende — die Seite gilt NICHT als gebaut", async () => {
+    const r = bestellen();
+    handed(r, { handed: "neu1234" });
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(r.repo, requirement, [], r.deps());
+    await executeStep(
+      r.repo,
+      requirement,
+      [],
+      r.deps({
+        gate: () => ({ status: "red", command: "npm test", reason: "npm test: FAIL", failures: 1 }),
+        runClaude: vi
+          .fn()
+          .mockResolvedValueOnce({ ok: true, summary: "fertig", report: "LAUFZEITVERHALTEN: nein" })
+          .mockResolvedValue({ ok: false, summary: "Reparatur ging nicht", report: "" }),
+      }),
+    );
+    expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({ handed: "neu1234" });
   });
 });
