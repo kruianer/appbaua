@@ -634,3 +634,46 @@ describe("Aktivität ohne Kennzahlen-Kacheln (req-081)", () => {
     expect(heading.previousElementSibling).toBe(statusCard);
   });
 });
+
+// req-081: was neben den Kacheln stand, bleibt unverändert.
+describe("Aktivität ohne Kacheln — der Rest bleibt (req-081)", () => {
+  const runOf2 = (repo: string, taskType: string, output: string) => ({
+    repo,
+    taskType,
+    md: null,
+    output,
+    model: "sonnet",
+    startedAt: new Date().toISOString(),
+  });
+
+  it("AC6: zwei gleichzeitige Läufe — beide Reiter da, mit Live-Ausgabe", async () => {
+    stubStatus(
+      running({
+        currentRepo: "knipsa",
+        currentType: "Bugs",
+        runs: [runOf2("knipsa", "Bugs", "Ausgabe K"), runOf2("wegfara", "Doku", "Ausgabe W")],
+      }),
+    );
+    render(<WorkerDashboard />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["knipsa", "wegfara"]);
+    expect(
+      within(screen.getByRole("tabpanel")).getByLabelText("Live-Ausgabe"),
+    ).toHaveTextContent("Ausgabe K");
+    fireEvent.click(tabs[1]);
+    expect(
+      within(screen.getByRole("tabpanel")).getByLabelText("Live-Ausgabe"),
+    ).toHaveTextContent("Ausgabe W");
+  });
+
+  it("AC7: ein pausierter Worker — die Statuszeile zeigt „Pause“", async () => {
+    stubStatus({
+      ...IDLE,
+      phase: "pause",
+      pauseUntil: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/^Pause bis \d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.getByText("Pause")).toBeInTheDocument();
+  });
+});

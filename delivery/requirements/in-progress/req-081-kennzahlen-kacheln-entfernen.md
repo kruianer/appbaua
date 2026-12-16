@@ -40,10 +40,10 @@ bleiben unverändert.
       keine Kachel „Letzter Fehler".
 - [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann steht die
       Warteliste unmittelbar unter dem Worker-Status.
-- [ ] Gegeben ein laufender Worker mit zwei gleichzeitigen Läufen, wenn
+- [x] Gegeben ein laufender Worker mit zwei gleichzeitigen Läufen, wenn
       ich die Aktivitätsseite öffne, dann sehe ich weiterhin die Reiter
       der beiden Repos mit ihrer Live-Ausgabe.
-- [ ] Gegeben ein pausierter Worker, wenn ich die Aktivitätsseite öffne,
+- [x] Gegeben ein pausierter Worker, wenn ich die Aktivitätsseite öffne,
       dann sehe ich weiterhin die Statuszeile mit „Pause".
 - [ ] Gegeben die Zustandsseite mit den System-Kacheln, wenn ich sie
       öffne, dann passiert NICHT, dass dort Kacheln fehlen.
