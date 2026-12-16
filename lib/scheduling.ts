@@ -9,6 +9,13 @@ import {
   toMinutes,
 } from "./task-types";
 import type { Repo } from "./repos";
+import type { RunLogEntry } from "./run-log";
+import {
+  isQueueDriven,
+  ranTodayForRepo,
+  runsOncePerDay,
+  sourceFor,
+} from "./task-source";
 
 // Pure scheduling helpers for the worker loop (req-004). "Now" is passed in so
 // this is deterministic and unit-testable.
@@ -202,6 +209,97 @@ export function planRun(
     }
   }
   return steps;
+}
+
+/**
+ * One position of the worker's work queue (req-079): a repo × task type, and
+ * for a type with a file queue the waiting .md it stands for. `mdName` is null
+ * for every type without a file queue — those stand in the queue with their
+ * one next run per repo.
+ */
+export type QueueItem = { repo: Repo; taskType: TaskType; mdName: string | null };
+
+/** What the queue needs to know about the repos beyond their settings. */
+export type QueueFacts = {
+  /** The .md files waiting in ready/ for this repo × queue-driven type. */
+  waiting: (repo: Repo, taskType: TaskType) => readonly string[];
+  /** Did this type (without a file queue) already run here today? */
+  ranToday: (repo: Repo, taskType: TaskType) => boolean;
+  /** Items this pass already tried and must not plan again (req-079). */
+  excluded?: (item: QueueItem) => boolean;
+};
+
+/** Does this task type work off a queue of .md files (bug, requirement, …)? */
+export function hasFileQueue(taskType: TaskType): boolean {
+  return isQueueDriven(sourceFor(taskType.id).kind);
+}
+
+/**
+ * The worker's work queue (req-079): urgency first, repo priority second.
+ * Task types are the OUTER loop — every repo's bugs before any repo's
+ * requirements, and so on in the Tasks menu's order — repos the INNER loop,
+ * in the repo list's order. This replaces bug-008's repo-outer order
+ * entirely; the preview shows this very list, so there is no second order.
+ *
+ * Only active repos and active+due task types take part. A type with a file
+ * queue contributes one item per waiting .md (oldest first, as execute-step
+ * picks them); every other type one item per repo — unless it already ran
+ * there today, then it counts as done for that repo. Selbstauftrag also needs
+ * the repo's own switch (req-047).
+ */
+export function planQueue(
+  repos: Repo[],
+  taskTypes: TaskType[],
+  now: Date,
+  facts: QueueFacts,
+): QueueItem[] {
+  const activeRepos = repos.filter((r) => r.active);
+  const dueTypes = taskTypes.filter((t) => isTaskDue(t, now));
+  const queue: QueueItem[] = [];
+  const add = (item: QueueItem) => {
+    if (!facts.excluded?.(item)) queue.push(item);
+  };
+  for (const taskType of dueTypes) {
+    const fileQueue = hasFileQueue(taskType);
+    for (const repo of activeRepos) {
+      if (taskType.id === SELF_ASSIGN_TASK_ID && !repo.selfAssign) continue;
+      if (fileQueue) {
+        for (const mdName of [...facts.waiting(repo, taskType)].sort()) {
+          add({ repo, taskType, mdName });
+        }
+      } else if (!facts.ranToday(repo, taskType)) {
+        add({ repo, taskType, mdName: null });
+      }
+    }
+  }
+  return queue;
+}
+
+/**
+ * The "already ran today" fact from the run log (req-079): true for a type
+ * that runs at most once per repo and day and has a success today. A type
+ * like the Handbuch, which may run again as long as pages wait, never counts
+ * as done here — the pass's own exclusions keep it from repeating.
+ */
+export function ranTodayFrom(
+  entries: RunLogEntry[],
+  now: Date,
+): QueueFacts["ranToday"] {
+  return (repo, taskType) =>
+    runsOncePerDay(sourceFor(taskType.id)) &&
+    ranTodayForRepo(entries, repo.name, taskType.label, now);
+}
+
+/**
+ * The next item for a free run (req-079): the first one whose repo no run is
+ * working on — two runs never share a repo. When the current stage only has
+ * busy repos left, this is simply the first item of the next stage.
+ */
+export function pickNext(
+  queue: QueueItem[],
+  busy: ReadonlySet<string>,
+): QueueItem | null {
+  return queue.find((item) => !busy.has(item.repo.id)) ?? null;
 }
 
 // re-export for callers that only need the weekday list

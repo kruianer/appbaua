@@ -45,19 +45,19 @@ Position: bei Fehlern und Requirements jeden wartenden Eintrag, bei den
 
 # Abnahmekriterien
 
-- [ ] Gegeben Repo „appbaua" (Priorität 1) ohne offene Dateien und Repo
+- [x] Gegeben Repo „appbaua" (Priorität 1) ohne offene Dateien und Repo
       „knipsa" (Priorität 2) mit einem offenen Fehler, wenn der Worker
       plant, dann ist der Fehler aus „knipsa" der erste Schritt.
-- [ ] Gegeben „appbaua" hat ein offenes Requirement und „knipsa" einen
+- [x] Gegeben „appbaua" hat ein offenes Requirement und „knipsa" einen
       offenen Fehler, wenn der Worker plant, dann steht der Fehler aus
       „knipsa" vor dem Requirement aus „appbaua".
-- [ ] Gegeben drei Repos mit je einem offenen Fehler, wenn der Worker
+- [x] Gegeben drei Repos mit je einem offenen Fehler, wenn der Worker
       plant, dann stehen die drei Fehler in der Reihenfolge der
       Repo-Prioritäten an den ersten drei Stellen.
-- [ ] Gegeben kein Repo hat mehr einen offenen Fehler und zwei Repos
+- [x] Gegeben kein Repo hat mehr einen offenen Fehler und zwei Repos
       haben offene Requirements, wenn der Worker plant, dann ist der
       erste Schritt ein Requirement.
-- [ ] Gegeben die Aufgabenart „Code-Review" lief heute für „appbaua"
+- [x] Gegeben die Aufgabenart „Code-Review" lief heute für „appbaua"
       schon, wenn der Worker plant, dann enthält die Folge keinen
       weiteren Code-Review für „appbaua".
 - [ ] Gegeben ein Lauf wird fertig und zwischenzeitlich wurde ein Fehler
