@@ -45,7 +45,7 @@ bleiben unverändert.
       der beiden Repos mit ihrer Live-Ausgabe.
 - [x] Gegeben ein pausierter Worker, wenn ich die Aktivitätsseite öffne,
       dann sehe ich weiterhin die Statuszeile mit „Pause".
-- [ ] Gegeben die Zustandsseite mit den System-Kacheln, wenn ich sie
+- [x] Gegeben die Zustandsseite mit den System-Kacheln, wenn ich sie
       öffne, dann passiert NICHT, dass dort Kacheln fehlen.
 - [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann passiert
       NICHT, dass an der Stelle der Kacheln ein leerer Bereich oder ein
