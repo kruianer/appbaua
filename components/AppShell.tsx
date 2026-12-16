@@ -801,7 +801,7 @@ export function AppShell({
       ) : tab === "releaseinfo" ? (
         <ReleaseInfo />
       ) : (
-        <RunLog />
+        <RunLog repoColors={repoColors} />
       );
 
   // Bottom tab bar — five places (req-039): Aktivität, Verlauf, Chat, Repos,

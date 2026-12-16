@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ERROR_KIND_LABELS } from "@/lib/error-kind";
 import { type RunLogEntry, concurrentRepos, mdLabel } from "@/lib/run-log";
+import { type RepoColorMap, repoColorCss } from "@/lib/repo-color";
 
 const muted = (pct: number) =>
   `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -24,7 +25,12 @@ function fmt(iso: string): string {
   )}:${p(d.getSeconds())}`;
 }
 
-export function RunLog() {
+export function RunLog({
+  repoColors,
+}: {
+  /** req-078: Repo-Name → Ton; fehlt ein Repo, gilt der aus dem Namen. */
+  repoColors?: RepoColorMap;
+} = {}) {
   const [entries, setEntries] = useState<RunLogEntry[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -101,11 +107,20 @@ export function RunLog() {
             // Second line: the .md this run worked off (req-015). Absent on
             // entries that never recorded one — they get no line at all.
             const md = mdLabel(e);
+            // req-078: a stripe in the repo's tone at the left edge — the
+            // same for success and failure; only the status badge judges.
+            // An entry without a repo (idle summary) gets no stripe.
+            const stripe = e.repo ? repoColorCss(e.repo, repoColors) : null;
             return (
               <div
                 key={e.id}
                 className="card elev-sm"
-                style={{ gap: 4, padding: "var(--space-3)" }}
+                data-repo-stripe={stripe ?? undefined}
+                style={{
+                  gap: 4,
+                  padding: "var(--space-3)",
+                  ...(stripe ? { borderLeft: `3px solid ${stripe}` } : {}),
+                }}
               >
                 <div
                   style={{
@@ -184,12 +199,52 @@ export function RunLog() {
                   <div
                     data-concurrent
                     style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 6,
                       fontSize: 12,
-                      color: "var(--color-accent-300)",
-                      overflowWrap: "anywhere",
                     }}
                   >
-                    gleichzeitig mit {alongside.join(", ")}
+                    <span style={{ color: muted(45) }}>gleichzeitig mit</span>
+                    {/* req-078: each neighbour as its own badge in its
+                        repo's tone — dot and name together, never the
+                        colour alone. */}
+                    {alongside.map((name) => {
+                      const c = repoColorCss(name, repoColors);
+                      return (
+                        <span
+                          key={name}
+                          data-concurrent-repo={name}
+                          data-repo-color={c}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            maxWidth: "100%",
+                            fontSize: 11,
+                            padding: "2px 8px 2px 6px",
+                            borderRadius: 999,
+                            overflowWrap: "anywhere",
+                            background: `color-mix(in srgb, ${c} 15%, transparent)`,
+                            color: `color-mix(in srgb, ${c} 78%, var(--color-text))`,
+                            border: `1px solid color-mix(in srgb, ${c} 28%, transparent)`,
+                          }}
+                        >
+                          <i
+                            aria-hidden
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 999,
+                              flex: "none",
+                              background: c,
+                            }}
+                          />
+                          {name}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
                 {e.message && (

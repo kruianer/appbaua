@@ -62,18 +62,18 @@ allein die Statusmarke.
 - [x] Gegeben genau ein laufendes Repo, wenn ich die Aktivität ansehe,
       dann steht links an der Anzeige ein Streifen in der Farbe dieses
       Repos, und es gibt keine Reiter.
-- [ ] Gegeben ein Verlaufseintrag von „appbaua", wenn ich ihn ansehe,
+- [x] Gegeben ein Verlaufseintrag von „appbaua", wenn ich ihn ansehe,
       dann trägt seine Karte links einen Streifen in der Farbe von
       „appbaua".
-- [ ] Gegeben ein Verlaufseintrag, der gleichzeitig mit „uftischa" und
+- [x] Gegeben ein Verlaufseintrag, der gleichzeitig mit „uftischa" und
       „knipsa" lief, wenn ich ihn ansehe, dann stehen dort zwei einzelne
       Marken „uftischa" und „knipsa", jede in der Farbe ihres Repos.
 - [x] Gegeben ein Repo, das neu hinzukommt, wenn es zum ersten Mal läuft,
       dann hat sein Reiter bereits einen Farbpunkt.
-- [ ] Gegeben ein gescheiterter Lauf von „uftischa", wenn ich ihn im
+- [x] Gegeben ein gescheiterter Lauf von „uftischa", wenn ich ihn im
       Verlauf ansehe, dann passiert NICHT, dass seine Karte oder sein
       Streifen rot wird; rot ist allein die Statusmarke „Fehler".
-- [ ] Gegeben irgendeine Stelle in Aktivität oder Verlauf, an der eine
+- [x] Gegeben irgendeine Stelle in Aktivität oder Verlauf, an der eine
       Repo-Farbe steht, wenn ich sie ansehe, dann passiert NICHT, dass
       die Farbe allein steht — der Repo-Name steht daneben.
 
