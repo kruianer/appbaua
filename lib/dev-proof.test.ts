@@ -286,3 +286,104 @@ describe("awaitDevCommit (bug-045)", () => {
     ).toEqual({ state: "unbekannt" });
   });
 });
+
+import {
+  NO_ACCESS_SECTION_REASON,
+  NO_DEV_URL_REASON as NO_URL,
+  NO_PROOF_KEY_REASON,
+  MISSING_PREREQUISITE_LABEL,
+  checkProofPrerequisites,
+  devNeedsLogin,
+  hasProofAccessSection,
+  oldStateFailedText,
+  proofSkippedText,
+} from "./dev-proof";
+
+describe("Voraussetzungen des Nachweises (req-080)", () => {
+  const res = (status: number, body = "", headers: Record<string, string> = {}) =>
+    new Response(status === 204 || (status >= 300 && status < 400) ? null : body, { status, headers });
+  const fetchOf = (r: () => Response) => vi.fn(async () => r()) as unknown as typeof fetch;
+
+  it("devNeedsLogin: 401, Weiterleitung zur Anmeldung oder „nicht angemeldet“ heißen ja", async () => {
+    expect(await devNeedsLogin("https://dev.x", { fetchImpl: fetchOf(() => res(401)) })).toBe(true);
+    expect(
+      await devNeedsLogin("https://dev.x", {
+        fetchImpl: fetchOf(() => res(307, "", { location: "https://dev.x/login" })),
+      }),
+    ).toBe(true);
+    expect(
+      await devNeedsLogin("https://dev.x", {
+        fetchImpl: fetchOf(() => res(200, JSON.stringify({ error: "nicht angemeldet" }))),
+      }),
+    ).toBe(true);
+  });
+
+  it("devNeedsLogin: fragt /api/health ab; freie Antwort, 404 oder Netzfehler heißen nein", async () => {
+    const fetchImpl = vi.fn(async () => res(200, '{"ok":true}'));
+    expect(await devNeedsLogin("https://dev.x/", { fetchImpl: fetchImpl as unknown as typeof fetch })).toBe(false);
+    expect((fetchImpl.mock.calls[0] as unknown[])[0]).toBe("https://dev.x/api/health");
+    expect(await devNeedsLogin("https://dev.x", { fetchImpl: fetchOf(() => res(404)) })).toBe(false);
+    const broken = vi.fn(async () => {
+      throw new Error("fetch failed");
+    }) as unknown as typeof fetch;
+    expect(await devNeedsLogin("https://dev.x", { fetchImpl: broken })).toBe(false);
+  });
+
+  it("hasProofAccessSection erkennt den Abschnitt „Nachweis-Zugang“", () => {
+    expect(hasProofAccessSection("# A\n\n## Nachweis-Zugang (bug-045)\n\nx")).toBe(true);
+    expect(hasProofAccessSection("# A\n\nkein Zugang")).toBe(false);
+    expect(hasProofAccessSection(null)).toBe(false);
+  });
+
+  const base = {
+    devops: "## Nachweis-Zugang\n",
+    hasKey: true,
+    probeDev: vi.fn(async () => ({ ok: true }) as const),
+    needsLogin: vi.fn(async () => false),
+  };
+
+  it("ohne dev-URL: fehlt, ohne dev zu fragen", async () => {
+    const probeDev = vi.fn(async () => ({ ok: true }) as const);
+    expect(await checkProofPrerequisites({ ...base, devUrl: null, probeDev })).toEqual({
+      state: "fehlt",
+      missing: [NO_URL],
+    });
+    expect(probeDev).not.toHaveBeenCalled();
+  });
+
+  it("dev antwortet nicht: unerreichbar", async () => {
+    expect(
+      await checkProofPrerequisites({
+        ...base,
+        devUrl: "https://dev.x",
+        probeDev: vi.fn(async () => ({ ok: false as const, reason: "aus" })),
+      }),
+    ).toEqual({ state: "unerreichbar", reason: "aus" });
+  });
+
+  it("Anmeldung: Schlüssel UND Abschnitt nötig; fehlen beide, werden beide genannt", async () => {
+    const login = { ...base, devUrl: "https://dev.x", needsLogin: vi.fn(async () => true) };
+    expect(await checkProofPrerequisites(login)).toEqual({ state: "bereit", devUrl: "https://dev.x" });
+    expect(await checkProofPrerequisites({ ...login, hasKey: false, devops: "# A" })).toEqual({
+      state: "fehlt",
+      missing: [NO_PROOF_KEY_REASON, NO_ACCESS_SECTION_REASON],
+    });
+    expect(await checkProofPrerequisites({ ...login, devops: "# A" })).toEqual({
+      state: "fehlt",
+      missing: [NO_ACCESS_SECTION_REASON],
+    });
+  });
+
+  it("ohne Anmeldung genügt eine antwortende dev-Umgebung — auch ohne Zugang", async () => {
+    expect(
+      await checkProofPrerequisites({ ...base, devUrl: "https://dev.x", hasKey: false, devops: null }),
+    ).toEqual({ state: "bereit", devUrl: "https://dev.x" });
+  });
+
+  it("proofSkippedText nennt jede fehlende Voraussetzung einzeln; oldStateFailedText urteilt misslungen", () => {
+    const t = proofSkippedText(["a", "b"]);
+    expect(t).toContain(`${MISSING_PREREQUISITE_LABEL}: a`);
+    expect(t).toContain(`${MISSING_PREREQUISITE_LABEL}: b`);
+    expect(oldStateFailedText("282a765", "ef77799aaaa")).toMatch(/^Nachweis in dev misslungen: .*ef77799aaaa.*282a765/);
+  });
+});

@@ -7,6 +7,14 @@ import { NO_CHANGES_DETAIL } from "./workspace";
 import { PAGE_PENDING_FILE, RED_SUITE_HEADING, parsePending } from "./page-deploy";
 import { RELEASE_INFO_MARKER } from "./release-info";
 import { GUIDE_BUILT_FILE, parseBuiltNote } from "./guide";
+import {
+  DEV_PROOF_SKIPPED_LABEL,
+  DEV_STATE_UNCONFIRMED_MESSAGE,
+  MISSING_PREREQUISITE_LABEL,
+  NO_ACCESS_SECTION_REASON,
+  NO_DEV_URL_REASON,
+  NO_PROOF_KEY_REASON,
+} from "./dev-proof";
 
 // req-074: Ein Deploy je Handbuchseite statt je Requirement — der Ablauf im
 // Worker, gegen ein Repo im Speicher. Jeder Push wird mitgeschrieben, samt
@@ -460,6 +468,7 @@ function devDeps(opts: { probe?: () => { ok: true } | { ok: false; reason: strin
         return { state: "läuft" as const, running: opts.deployed ?? commit ?? "" };
       }),
       devProofKey: () => null,
+      devNeedsLogin: vi.fn(async (_u: string) => false),
     } satisfies Partial<ExecuteDeps>,
   };
 }
@@ -846,5 +855,109 @@ describe("bug-057: gebaut ist eine Seite erst, wenn ihre Requirements abgearbeit
       }),
     );
     expect(parseBuiltNote(r.fs.get(GUIDE_BUILT_FILE) ?? null).bestellen).toEqual({ handed: "neu1234" });
+  });
+});
+
+// req-080: Der Nachweis prüft seine Voraussetzungen, bevor er beginnt — auch
+// der je Handbuchseite.
+describe("req-080: Voraussetzungen des Seiten-Nachweises", () => {
+  /** Vier Requirements der Seite "bestellen", req-201 bis req-204. */
+  function vierAufDerSeite(over: Record<string, string> = {}) {
+    return bestellenMitDev({ [`${R}/ready/req-204-d.md`]: req("req-204", "bestellen"), ...over });
+  }
+  const VIER = ["req-201-a.md", "req-202-b.md", "req-203-c.md", "req-204-d.md"];
+  async function buildAll(r: ReturnType<typeof fakeRepo>, claude: ReturnType<typeof vi.fn>, extra: Partial<ExecuteDeps>) {
+    const out = [];
+    for (let i = 0; i < 4; i++) out.push(await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...extra })));
+    return out;
+  }
+
+  it("AC12/AC1-3: vier wartende Requirements, keine dev-URL — alle vier in done/, kein Nachweis-Lauf, der Verlauf nennt den Grund", async () => {
+    const r = vierAufDerSeite({ "delivery/devops.md": "# DevOps\n\nnoch nichts eingerichtet\n" });
+    const dev = devDeps();
+    const claude = vi.fn(async () => JA);
+    const out = await buildAll(r, claude, dev.deps);
+    const last = out.at(-1)!;
+    if (last.kind !== "success") throw new Error(`expected success: ${JSON.stringify(last)}`);
+    for (const f of VIER) expect(r.fs.has(`${R}/done/${f}`)).toBe(true);
+    expect([...r.fs.keys()].filter((k) => k.startsWith(`${R}/failed/`))).toEqual([]);
+    expect(proofPrompts(claude)).toHaveLength(0);
+    expect(claude).toHaveBeenCalledTimes(4);
+    expect(dev.awaited).toHaveLength(0);
+    expect(last.message).toContain(NO_DEV_URL_REASON);
+    expect(last.message).toContain(DEV_PROOF_SKIPPED_LABEL);
+    expect(parsePending(r.fs.get(PAGE_PENDING_FILE) ?? null)).toEqual({});
+  });
+
+  it("AC4/AC10: Anmeldung ohne hinterlegten Zugang — beide fehlenden Voraussetzungen einzeln, alle in done/", async () => {
+    const r = bestellenMitDev();
+    const dev = devDeps();
+    const claude = vi.fn(async () => JA);
+    const [, , last] = await buildPage(r, claude, { ...dev.deps, devNeedsLogin: vi.fn(async () => true) });
+    if (last.kind !== "success") throw new Error(`expected success: ${JSON.stringify(last)}`);
+    expect(last.message).toContain(`${MISSING_PREREQUISITE_LABEL}: ${NO_PROOF_KEY_REASON}`);
+    expect(last.message).toContain(`${MISSING_PREREQUISITE_LABEL}: ${NO_ACCESS_SECTION_REASON}`);
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/done/${f}`)).toBe(true);
+    expect(proofPrompts(claude)).toHaveLength(0);
+  });
+
+  it("AC5: dev ohne Anmeldung — der Seiten-Nachweis läuft normal, auch ohne Nachweis-Zugang", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(proofReport({ "req-201": "gelungen — a", "req-202": "gelungen — b", "req-203": "gelungen — c" }));
+    const [, , last] = await buildPage(r, claude, devDeps().deps);
+    expect(last.kind).toBe("success");
+    expect(proofPrompts(claude)).toHaveLength(1);
+    expect("message" in last && last.message).not.toContain(DEV_PROOF_SKIPPED_LABEL);
+  });
+
+  it("AC6/7: dev meldet seinen Stand nicht — der Nachweis läuft ohne Warten, der Verlauf vermerkt es", async () => {
+    const r = bestellenMitDev();
+    const claude = vi
+      .fn()
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(JA)
+      .mockResolvedValueOnce(proofReport({ "req-201": "gelungen — a", "req-202": "gelungen — b", "req-203": "gelungen — c" }));
+    const dev = devDeps();
+    const [, , last] = await buildPage(r, claude, {
+      ...dev.deps,
+      awaitDevCommit: vi.fn(async () => ({ state: "unbekannt" as const })),
+    });
+    if (last.kind !== "success") throw new Error(`expected success: ${JSON.stringify(last)}`);
+    expect(last.message).toContain(DEV_STATE_UNCONFIRMED_MESSAGE);
+    const p = proofPrompts(claude)[0];
+    expect(p).toContain("Warte NICHT auf");
+    expect(p).not.toMatch(/warte notfalls/i);
+  });
+
+  it("AC9: dev liefert nachweislich einen älteren Stand — Urteil misslungen, alle in failed/", async () => {
+    const r = bestellenMitDev();
+    const claude = vi.fn(async () => JA);
+    const [, , last] = await buildPage(r, claude, {
+      ...devDeps().deps,
+      awaitDevCommit: vi.fn(async () => ({ state: "alt" as const, running: "fff0000fff0000" })),
+    });
+    expect("message" in last && last.message).toContain("Nachweis in dev misslungen");
+    for (const f of ["req-201-a.md", "req-202-b.md", "req-203-c.md"]) expect(r.fs.has(`${R}/failed/${f}`)).toBe(true);
+  });
+
+  it("AC11: ein Requirement ohne Handbuchseite bekommt bei fehlender Voraussetzung dasselbe Urteil", async () => {
+    const r = fakeRepo("ischenka", {
+      [`${R}/ready/req-210-x.md`]: req("req-210", null),
+      ".github/workflows/deploy.yml": DEPLOY_WITH_DISPATCH,
+      "delivery/devops.md": "# DevOps\n",
+    });
+    const claude = vi.fn(async () => JA);
+    const d = await executeStep(r.repo, requirement, [], r.deps({ runClaude: claude, ...devDeps().deps }));
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(d.message).toContain(DEV_PROOF_SKIPPED_LABEL);
+    expect(d.message).toContain(NO_DEV_URL_REASON);
+    expect(r.fs.has(`${R}/done/req-210-x.md`)).toBe(true);
+    expect(proofPrompts(claude)).toHaveLength(0);
   });
 });

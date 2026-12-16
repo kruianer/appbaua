@@ -328,3 +328,113 @@ export function oldStateText(commit: string, running: string): string {
  * nicht erreichbare dev-Umgebung, nicht wie ein inhaltliches Scheitern.
  */
 export const OWN_STATE_NOT_DELIVERED_MESSAGE = "der eigene Stand wird in dev nicht ausgeliefert";
+
+// ---------------------------------------------------------------------------
+// Voraussetzungen des Nachweises (req-080).
+//
+// Bei Ischenka wartete ein Lauf 48 Minuten auf eine Auslieferung, die nie
+// kommen konnte, und am Ende lagen fertig gebaute Requirements in failed/.
+// Deshalb sieht der Worker VOR dem Nachweis nach, ob er überhaupt möglich ist:
+// eine lesbare dev-Adresse, eine antwortende dev-Umgebung und — hat die App
+// eine Anmeldung — ein Weg dahinter. Fehlt etwas, beginnt er gar nicht erst:
+// Urteil "ohne Zugang" (zählt als erbracht), der Verlauf nennt jede fehlende
+// Voraussetzung einzeln. Antwortet dev gar nicht, bleibt es beim Fehlschlag —
+// das ist ein echtes Problem und soll auffallen.
+
+/** Wo der Worker fragt, ob die App eine Anmeldung hat. */
+export const LOGIN_PROBE_PATH = "/api/health";
+
+/** Fehlende Voraussetzung: der Worker hat keinen Nachweis-Schlüssel. */
+export const NO_PROOF_KEY_REASON =
+  "kein Nachweis-Schlüssel beim Worker hinterlegt (DEV_PROOF_KEY), die App verlangt eine Anmeldung";
+
+/** Fehlende Voraussetzung: das Repo beschreibt keinen Weg hinter seine Anmeldung. */
+export const NO_ACCESS_SECTION_REASON =
+  "kein Abschnitt „Nachweis-Zugang“ in delivery/devops.md hinterlegt, die App verlangt eine Anmeldung";
+
+/** Wie der Verlauf einen Nachweis einleitet, der mangels Voraussetzungen nicht begonnen wurde. */
+export const DEV_PROOF_SKIPPED_LABEL = "Nachweis in dev nicht begonnen (ohne Zugang)";
+
+/** Wie der Verlauf jede fehlende Voraussetzung einleitet. */
+export const MISSING_PREREQUISITE_LABEL = "fehlende Voraussetzung";
+
+/** Was der Verlauf sagt, wenn dev seinen Stand nicht meldet (req-080). */
+export const DEV_STATE_UNCONFIRMED_MESSAGE =
+  `Stand in dev nicht bestätigt — dev meldet unter ${VERSION_PATH} keinen Stand; geprüft wurde, was dort gerade läuft`;
+
+/** Beschreibt die delivery/devops.md des Repos einen Nachweis-Zugang? */
+export function hasProofAccessSection(devops: string | null | undefined): boolean {
+  return !!devops && /^#{1,6}[ \t]*Nachweis-Zugang\b/im.test(devops);
+}
+
+const LOGIN_LOCATION = /login|anmeld|signin|sign-in|auth/i;
+const LOGIN_BODY = /nicht angemeldet|unauthenticated|unauthori[sz]ed|not authenticated|login required|anmeldung erforderlich/i;
+
+/**
+ * Verlangt die App in dev eine Anmeldung? Fragt LOGIN_PROBE_PATH einmal ab:
+ * 401/403, eine Weiterleitung zur Anmeldung oder eine Antwort, die "nicht
+ * angemeldet" sagt, heißen ja. Alles andere — auch ein Fehler — heißt, dass
+ * es keine Anmeldung zu überwinden gibt; der Nachweis läuft dann normal.
+ * Wirft nie.
+ */
+export async function devNeedsLogin(url: string, deps: ProbeDeps = {}): Promise<boolean> {
+  const doFetch = deps.fetchImpl ?? fetch;
+  try {
+    const res = await doFetch(`${url.replace(/\/+$/, "")}${LOGIN_PROBE_PATH}`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(deps.timeoutMs ?? PROBE_TIMEOUT_MS),
+    });
+    if (res.status === 401 || res.status === 403) return true;
+    if (res.status >= 300 && res.status < 400) {
+      return LOGIN_LOCATION.test(res.headers?.get?.("location") ?? "");
+    }
+    const body = await res.text().catch(() => "");
+    return LOGIN_BODY.test(body);
+  } catch {
+    return false;
+  }
+}
+
+export type ProofPrerequisites =
+  | { state: "bereit"; devUrl: string }
+  | { state: "fehlt"; missing: string[] }
+  | { state: "unerreichbar"; reason: string };
+
+/**
+ * Sind die Voraussetzungen des Nachweises erfüllt? Ohne dev-Adresse gibt es
+ * nichts zu erreichen ("fehlt"); antwortet dev nicht, ist das ein echtes
+ * Problem ("unerreichbar"); verlangt die App eine Anmeldung, braucht der
+ * Worker einen Schlüssel UND das Repo eine Beschreibung des Wegs hinein —
+ * fehlt eines davon, "fehlt" mit jedem einzeln. Wirft nie.
+ */
+export async function checkProofPrerequisites(args: {
+  devUrl: string | null;
+  devops: string | null;
+  hasKey: boolean;
+  probeDev: (url: string | null) => Promise<ProbeResult>;
+  needsLogin: (url: string) => Promise<boolean>;
+}): Promise<ProofPrerequisites> {
+  if (!args.devUrl) return { state: "fehlt", missing: [NO_DEV_URL_REASON] };
+  const probe = await args
+    .probeDev(args.devUrl)
+    .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
+  if (!probe.ok) return { state: "unerreichbar", reason: probe.reason };
+  const login = await args.needsLogin(args.devUrl).catch(() => false);
+  if (login) {
+    const missing: string[] = [];
+    if (!args.hasKey) missing.push(NO_PROOF_KEY_REASON);
+    if (!hasProofAccessSection(args.devops)) missing.push(NO_ACCESS_SECTION_REASON);
+    if (missing.length > 0) return { state: "fehlt", missing };
+  }
+  return { state: "bereit", devUrl: args.devUrl };
+}
+
+/** Was der Verlauf über einen nicht begonnenen Nachweis sagt: jede fehlende Voraussetzung einzeln. */
+export function proofSkippedText(missing: string[]): string {
+  return `${DEV_PROOF_SKIPPED_LABEL}: ${missing.map((m) => `${MISSING_PREREQUISITE_LABEL}: ${m}`).join("; ")}`;
+}
+
+/** Was der Verlauf sagt, wenn dev nachweislich einen älteren Stand ausliefert: Urteil "misslungen". */
+export function oldStateFailedText(commit: string, running: string): string {
+  return `${DEV_PROOF_FAILED_MESSAGE}: ${oldStateText(commit, running)}`;
+}

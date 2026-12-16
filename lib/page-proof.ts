@@ -1,5 +1,6 @@
 import {
   DEV_PROOF_MARKER,
+  proofSkippedText,
   NO_VERDICT_REASON,
   type DevCommitState,
   type DevProof,
@@ -57,9 +58,10 @@ export function pageProofPrompt(args: {
           args.commit
             ? `- Die Seite ist eben mit dem Stand ${args.commit} nach dev ausgeliefert worden.`
             : `- Die Seite ist eben nach dev ausgeliefert worden.`,
-          `  dev meldet unter ${VERSION_PATH} keinen Stand. Stelle selbst fest, dass dev diesen Stand`,
-          `  ausliefert (warte notfalls auf den Deploy), und schreibe, woran du es erkannt hast. Läuft`,
-          `  dort nachweislich noch der alte Stand, ist der Nachweis für alle Requirements misslungen.`,
+          `  dev meldet unter ${VERSION_PATH} keinen Stand, er ist also nicht bestätigt. Warte NICHT auf`,
+          `  einen Deploy — prüfe, was dort gerade läuft, und schreibe, ob und woran du den Stand erkannt`,
+          `  hast. Läuft dort nachweislich noch der alte Stand, ist der Nachweis für alle Requirements`,
+          `  misslungen.`,
         ];
   const accessLines = args.hasAccessKey
     ? [
@@ -167,4 +169,13 @@ export function pageProofPendingText(chapter: string): string {
 /** Was der Verlauf sagt, wenn der Seiten-Nachweis für alle Requirements an dev scheitert. */
 export function pageDevDownText(chapter: string, mds: string[], reason: string): string {
   return `Nachweis der Seite ${chapter} nicht möglich — ${reason}; ${mds.map(requirementLabel).join(", ")} nach failed/`;
+}
+
+/**
+ * req-080: Was der Verlauf sagt, wenn der Seiten-Nachweis mangels
+ * Voraussetzungen gar nicht begonnen wurde — jede fehlende einzeln, und dass
+ * die Requirements trotzdem fertig sind ("ohne Zugang" zählt als erbracht).
+ */
+export function pageProofSkippedText(chapter: string, mds: string[], missing: string[]): string {
+  return `Seite ${chapter}: ${proofSkippedText(missing)}; ${mds.map(requirementLabel).join(", ")} nach done/`;
 }

@@ -9,15 +9,15 @@ import {
   readyDir,
 } from "./task-source";
 import {
+  DEV_STATE_UNCONFIRMED_MESSAGE,
   DEV_UNREACHABLE_MESSAGE,
-  NO_DEV_URL_REASON,
   OWN_STATE_NOT_DELIVERED_MESSAGE,
+  checkProofPrerequisites,
   devProofText,
-  oldStateText,
+  oldStateFailedText,
   proofCounts,
   type DevCommitState,
   type DevProof,
-  type ProbeResult,
 } from "./dev-proof";
 import { DEVOPS_FILE, devUrlFrom } from "./doc-screenshots";
 import { GUIDE_BUILT_FILE, pagePath, parseBuiltNote, serializeBuiltNote, withBuilt } from "./guide";
@@ -26,6 +26,7 @@ import {
   pageExamples,
   pageProofLine,
   pageProofPrompt,
+  pageProofSkippedText,
   parsePageProof,
   type ProofItem,
 } from "./page-proof";
@@ -317,31 +318,50 @@ export async function provePage(
   if (items.length === 0) return { text: "", proven: [], failed: [] };
   const all = items.map((i) => i.md);
 
-  const devUrl = devUrlFrom(await d.readRepoFile(ctx.dir, DEVOPS_FILE).catch(() => null));
+  const devops = await d.readRepoFile(ctx.dir, DEVOPS_FILE).catch(() => null);
   const delivered = await d
     .workDelivered(ctx.dir, ctx.branch)
     .catch(() => ({ ok: true }) as const);
+  const key = d.devProofKey();
+  const secrets = key ? [ctx.token, key] : [ctx.token];
   let down: string | null = null;
   let deployed: DevCommitState = { state: "unbekannt" };
+  let devUrl: string | null = null;
   if (!delivered.ok) {
     down = `${DEV_UNREACHABLE_MESSAGE}: ${OWN_STATE_NOT_DELIVERED_MESSAGE} — ${delivered.reason}`;
   } else {
-    const probe: ProbeResult = await d
-      .probeDev(devUrl)
-      .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
-    if (!probe.ok || !devUrl) {
-      down = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
+    // req-080: erst die Voraussetzungen. Fehlt eine, beginnt der Nachweis gar
+    // nicht — alle wartenden Requirements der Seite gelten als erbracht
+    // ("ohne Zugang"), der Verlauf nennt jede fehlende Voraussetzung.
+    const pre = await checkProofPrerequisites({
+      devUrl: devUrlFrom(devops),
+      devops,
+      hasKey: key !== null,
+      probeDev: (u) => d.probeDev(u),
+      needsLogin: (u) => d.devNeedsLogin(u),
+    });
+    if (pre.state === "fehlt") {
+      for (const { md, rel } of items) {
+        await d.moveMd(ctx.dir, rel, `${doneDir(REQUIREMENTS_DIR)}/${md}`).catch(() => {});
+      }
+      const pushed = await push(ctx, `worker: Seite ${chapter} — Nachweis in dev nicht begonnen`, {
+        skipCi: true,
+      });
+      const pushNote = pushFailed(pushed) ? ` (Push fehlgeschlagen: ${pushed.detail})` : "";
+      return { text: `${pageProofSkippedText(chapter, all, pre.missing)}${pushNote}`, proven: all, failed: [] };
+    }
+    if (pre.state === "unerreichbar") {
+      down = `${DEV_UNREACHABLE_MESSAGE}: ${pre.reason}`;
     } else {
+      devUrl = pre.devUrl;
       // Sein Stand ist der des Sammel-Deploys der Seite (req-075, Constraints).
       deployed = await d
         .awaitDevCommit(devUrl, commit)
         .catch((): DevCommitState => ({ state: "unbekannt" }));
-      if (deployed.state === "alt" && commit) down = oldStateText(commit, deployed.running);
+      if (deployed.state === "alt" && commit) down = oldStateFailedText(commit, deployed.running);
     }
   }
 
-  const key = d.devProofKey();
-  const secrets = key ? [ctx.token, key] : [ctx.token];
   let results: Map<string, DevProof>;
   if (down !== null || !devUrl) {
     results = new Map();
@@ -389,6 +409,7 @@ export async function provePage(
     down !== null
       ? pageDevDownText(chapter, all, down)
       : `Nachweis der Seite ${chapter} in einem Lauf: ${lines.join(" | ")}` +
+        (deployed.state === "unbekannt" ? ` (${DEV_STATE_UNCONFIRMED_MESSAGE})` : "") +
         (failed.length > 0 ? ` — ${listLabels(failed)} nach failed/` : "");
   return { text: `${head}${pushNote}`, proven, failed };
 }

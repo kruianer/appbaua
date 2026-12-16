@@ -112,14 +112,18 @@ import { REPORT_DIR, reportContent, reportPath } from "./review-report";
 import {
   type DevCommitState,
   type ProbeResult,
+  type ProofPrerequisites,
+  DEV_STATE_UNCONFIRMED_MESSAGE,
   DEV_UNREACHABLE_MESSAGE,
   OWN_STATE_NOT_DELIVERED_MESSAGE,
   WORKER_PROOF_DEFERRED_MESSAGE,
-  NO_DEV_URL_REASON,
   awaitDevCommit,
+  checkProofPrerequisites,
+  devNeedsLogin,
   devProofText,
   needsDevProof,
-  oldStateText,
+  oldStateFailedText,
+  proofSkippedText,
   parseDevProof,
   probeDev,
   proofCounts,
@@ -447,6 +451,8 @@ export type ExecuteDeps = {
    * Commit-Kennung der App ab und wartet auf den Deploy.
    */
   awaitDevCommit: (url: string, commit: string | null) => Promise<DevCommitState>;
+  /** Verlangt die App in dev eine Anmeldung (req-080)? Gefragt vor dem Nachweis. */
+  devNeedsLogin: (url: string) => Promise<boolean>;
   /**
    * Der Schlüssel, mit dem sich der Nachweis-Lauf in dev anmeldet (bug-045),
    * oder null. Nur, um zu sagen OB es ihn gibt, und um ihn aus dem Verlauf zu
@@ -570,6 +576,7 @@ const defaultDeps = (): ExecuteDeps => ({
   findMissingTools: (dir, stack) => missingTools(dir, stack),
   probeDev: (url) => probeDev(url),
   awaitDevCommit: (url, commit) => awaitDevCommit(url, commit),
+  devNeedsLogin: (url) => devNeedsLogin(url),
   devProofKey: () => process.env.DEV_PROOF_KEY?.trim() || null,
   setCurrentMd,
   setCurrentOutput,
@@ -1403,25 +1410,35 @@ async function runStep(
       }
     }
     const devops = await d.readRepoFile(dir, DEVOPS_FILE).catch(() => null);
-    const devUrl = devUrlFrom(devops);
     // bug-051: erst sicher sein, dass der gepushte Branch die Arbeit trägt —
     // sonst prüft dev einen Stand ohne sie, und das Paket scheitert an etwas,
     // das mit seinen Kriterien nichts zu tun hat.
     const delivered = await d
       .workDelivered(dir, branch)
       .catch(() => ({ ok: true }) as const);
-    const probe: ProbeResult = !delivered.ok
-      ? { ok: false, reason: "" }
-      : await d
-          .probeDev(devUrl)
-          .catch((err: unknown): ProbeResult => ({ ok: false, reason: String(err) }));
+    const key = d.devProofKey();
+    // req-080: erst die Voraussetzungen — fehlt eine, beginnt der Nachweis
+    // gar nicht erst ("ohne Zugang", zählt als erbracht).
+    const pre: ProofPrerequisites = !delivered.ok
+      ? { state: "unerreichbar", reason: "" }
+      : await checkProofPrerequisites({
+          devUrl: devUrlFrom(devops),
+          devops,
+          hasKey: key !== null,
+          probeDev: (u) => d.probeDev(u),
+          needsLogin: (u) => d.devNeedsLogin(u),
+        });
     let proofText: string;
     let proven = false;
     if (!delivered.ok) {
       proofText = `${DEV_UNREACHABLE_MESSAGE}: ${OWN_STATE_NOT_DELIVERED_MESSAGE} — ${delivered.reason}`;
-    } else if (!probe.ok || !devUrl) {
-      proofText = `${DEV_UNREACHABLE_MESSAGE}: ${probe.ok ? NO_DEV_URL_REASON : probe.reason}`;
+    } else if (pre.state === "fehlt") {
+      proofText = proofSkippedText(pre.missing);
+      proven = true;
+    } else if (pre.state === "unerreichbar") {
+      proofText = `${DEV_UNREACHABLE_MESSAGE}: ${pre.reason}`;
     } else {
+      const devUrl = pre.devUrl;
       const commit = await d.headCommit(dir).catch(() => null);
       // bug-045: erst warten, bis dev DIESEN Stand ausliefert — sonst weist
       // der Lauf womöglich die alte Fassung nach (req-064/065).
@@ -1429,9 +1446,8 @@ async function runStep(
         .awaitDevCommit(devUrl, commit)
         .catch((): DevCommitState => ({ state: "unbekannt" }));
       if (deployed.state === "alt" && commit) {
-        proofText = oldStateText(commit, deployed.running);
+        proofText = oldStateFailedText(commit, deployed.running);
       } else {
-        const key = d.devProofKey();
         const run = await claude(
           devProofPrompt({ mdRelPath: mdRel, devUrl, commit, deployed, hasAccessKey: key !== null }),
         );
@@ -1439,6 +1455,9 @@ async function runStep(
           ? parseDevProof(run.report)
           : { verdict: "misslungen" as const, findings: `Nachweis-Lauf fehlgeschlagen: ${run.summary}` };
         proofText = devProofText(proof, key ? [token, key] : [token]);
+        // req-080: meldet dev keinen Stand, sagt der Verlauf, dass er nicht
+        // bestätigt ist — gewartet wird darauf nicht.
+        if (deployed.state === "unbekannt") proofText += ` (${DEV_STATE_UNCONFIRMED_MESSAGE})`;
         // bug-045: scheitert der Nachweis NUR am fehlenden Zugang, ist das
         // Requirement nicht fehlgeschlagen — der Verlauf nennt, was offen blieb.
         proven = proofCounts(proof);

@@ -319,10 +319,10 @@ export function devProofPrompt(args: {
           args.commit
             ? `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`
             : `- Der fertige Stand ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`,
-          `  dev meldet unter ${VERSION_PATH} keinen Stand. Stelle selbst fest, dass dev diesen Stand`,
-          `  ausliefert (warte notfalls auf den Deploy), und schreibe, woran du es erkannt hast — oder`,
-          `  dass du es nicht feststellen konntest. Läuft dort nachweislich noch der alte Stand, ist der`,
-          `  Nachweis misslungen.`,
+          `  dev meldet unter ${VERSION_PATH} keinen Stand, er ist also nicht bestätigt. Warte NICHT auf`,
+          `  einen Deploy — prüfe, was dort gerade läuft, und schreibe, ob und woran du den Stand erkannt`,
+          `  hast oder dass du es nicht feststellen konntest. Läuft dort nachweislich noch der alte`,
+          `  Stand, ist der Nachweis misslungen.`,
         ];
   const accessLines = args.hasAccessKey
     ? [

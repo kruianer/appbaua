@@ -42,37 +42,37 @@ Handbuchseite.
 
 # Abnahmekriterien
 
-- [ ] Gegeben ein Repo, dessen `delivery/devops.md` keine lesbare
+- [x] Gegeben ein Repo, dessen `delivery/devops.md` keine lesbare
       dev-Adresse enthält, wenn ein Nachweis ansteht, dann nennt der
       Verlauf „keine dev-URL in delivery/devops.md hinterlegt" als Grund.
-- [ ] Gegeben derselbe Fall, wenn der Lauf endet, dann liegt das
+- [x] Gegeben derselbe Fall, wenn der Lauf endet, dann liegt das
       Requirement in `done/` und nicht in `failed/`.
-- [ ] Gegeben derselbe Fall, wenn der Lauf endet, dann passiert NICHT,
+- [x] Gegeben derselbe Fall, wenn der Lauf endet, dann passiert NICHT,
       dass ein Claude-Lauf für den Nachweis gestartet wurde.
-- [ ] Gegeben ein Repo ohne hinterlegten Nachweis-Zugang und eine
+- [x] Gegeben ein Repo ohne hinterlegten Nachweis-Zugang und eine
       dev-Umgebung, die auf „/api/health" mit „nicht angemeldet"
       antwortet, wenn ein Nachweis ansteht, dann nennt der Verlauf den
       fehlenden Zugang als Grund und das Requirement liegt in `done/`.
-- [ ] Gegeben ein Repo, dessen dev-Umgebung ohne Anmeldung antwortet,
+- [x] Gegeben ein Repo, dessen dev-Umgebung ohne Anmeldung antwortet,
       wenn ein Nachweis ansteht, dann läuft er normal, auch wenn kein
       Nachweis-Zugang hinterlegt ist.
-- [ ] Gegeben eine dev-Umgebung, die ihren ausgelieferten Stand nicht
+- [x] Gegeben eine dev-Umgebung, die ihren ausgelieferten Stand nicht
       meldet, wenn ein Nachweis ansteht, dann läuft er, und der Verlauf
       vermerkt, dass der Stand nicht bestätigt werden konnte.
-- [ ] Gegeben derselbe Fall, wenn der Nachweis läuft, dann passiert
+- [x] Gegeben derselbe Fall, wenn der Nachweis läuft, dann passiert
       NICHT, dass er auf eine Auslieferung wartet.
-- [ ] Gegeben eine dev-Umgebung, die nicht antwortet, wenn ein Nachweis
+- [x] Gegeben eine dev-Umgebung, die nicht antwortet, wenn ein Nachweis
       ansteht, dann lautet das Urteil „unerreichbar" und das Requirement
       liegt in `failed/`.
-- [ ] Gegeben eine dev-Umgebung, die nachweislich einen älteren Stand
+- [x] Gegeben eine dev-Umgebung, die nachweislich einen älteren Stand
       ausliefert, wenn ein Nachweis ansteht, dann lautet das Urteil
       „misslungen" und das Requirement liegt in `failed/`.
-- [ ] Gegeben zwei fehlende Voraussetzungen gleichzeitig, wenn der Lauf
+- [x] Gegeben zwei fehlende Voraussetzungen gleichzeitig, wenn der Lauf
       endet, dann nennt der Verlauf beide einzeln.
-- [ ] Gegeben ein Requirement ohne Handbuchseite, wenn sein Nachweis
+- [x] Gegeben ein Requirement ohne Handbuchseite, wenn sein Nachweis
       ansteht und eine Voraussetzung fehlt, dann gilt dasselbe Urteil wie
       bei einer Handbuchseite.
-- [ ] Gegeben eine Handbuchseite mit vier wartenden Requirements und
+- [x] Gegeben eine Handbuchseite mit vier wartenden Requirements und
       einer fehlenden Voraussetzung, wenn der Lauf endet, dann liegen
       alle vier in `done/`.
 
