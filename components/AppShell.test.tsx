@@ -84,11 +84,6 @@ const dashboard = {
   currentType: null,
   stepStartedAt: null,
   pauseUntil: null,
-  today: { done: 0, errors: 0 },
-  activeRepos: 1,
-  totalRepos: 1,
-  dueTypes: 5,
-  lastError: null,
 };
 
 beforeEach(() => {

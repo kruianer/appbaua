@@ -21,11 +21,6 @@ const IDLE: DashboardData & { preview: PreviewRow[] } = {
   stepStartedAt: null,
   pauseUntil: null,
   pauseReason: null,
-  today: { done: 0, errors: 0 },
-  activeRepos: 1,
-  totalRepos: 1,
-  dueTypes: 0,
-  lastError: null,
   preview: [],
 };
 
@@ -592,5 +587,50 @@ describe("Aktivität — Farbe je Repo (req-078)", () => {
     stubStatus(running({ runs: THREE }));
     render(<WorkerDashboard repoColors={{ ...colors }} />);
     expect(await screen.findByText("läuft")).toHaveStyle({ color: "var(--color-accent-300)" });
+  });
+});
+
+// req-081: die vier Kennzahlen-Kacheln fallen ersatzlos weg; die Warteliste
+// rückt unmittelbar unter die Worker-Statuskarte.
+describe("Aktivität ohne Kennzahlen-Kacheln (req-081)", () => {
+  // Eine Antwort, wie sie ein noch nicht aktualisierter Server schicken
+  // könnte: Auch dann erscheint keine Kachel mehr.
+  const withOldTileData = {
+    ...IDLE,
+    today: { done: 3, errors: 1 },
+    activeRepos: 2,
+    totalRepos: 3,
+    dueTypes: 4,
+    lastError: { at: new Date().toISOString(), message: "boom" },
+  } as DashboardData & { preview: PreviewRow[] };
+
+  it.each(["Heute", "Aktive Repos", "Fällige Typen", "Letzter Fehler"])(
+    "AC1–AC4: keine Kachel „%s“",
+    async (label) => {
+      stubStatus(withOldTileData);
+      render(<WorkerDashboard />);
+      expect(await screen.findByText("Nichts geplant")).toBeInTheDocument();
+      expect(screen.queryByText(label)).toBeNull();
+    },
+  );
+
+  it("auch die Zusätze der Kacheln sind weg", async () => {
+    stubStatus(withOldTileData);
+    render(<WorkerDashboard />);
+    await screen.findByText("Nichts geplant");
+    expect(screen.queryByText("Kein Fehler bisher")).toBeNull();
+    expect(screen.queryByText(/^\d+ Fehler$/)).toBeNull();
+    expect(screen.queryByText(/^von \d+$/)).toBeNull();
+  });
+
+  it("AC5/AC9: die Warteliste steht unmittelbar unter dem Worker-Status — nichts dazwischen", async () => {
+    stubStatus(IDLE);
+    render(<WorkerDashboard />);
+    const heading = await screen.findByText("Nächste Aktivitäten");
+    const statusCard = screen.getByText("Leerlauf — nichts zu tun").closest(".card");
+    expect(statusCard).not.toBeNull();
+    // Kein leerer Bereich, kein Platzhalter: das Element direkt vor der
+    // Überschrift der Warteliste ist die Statuskarte selbst.
+    expect(heading.previousElementSibling).toBe(statusCard);
   });
 });

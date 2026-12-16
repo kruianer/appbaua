@@ -30,15 +30,15 @@ bleiben unverändert.
 
 # Abnahmekriterien
 
-- [ ] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
+- [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
       keine Kachel „Heute".
-- [ ] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
+- [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
       keine Kachel „Aktive Repos".
-- [ ] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
+- [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
       keine Kachel „Fällige Typen".
-- [ ] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
+- [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann sehe ich
       keine Kachel „Letzter Fehler".
-- [ ] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann steht die
+- [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann steht die
       Warteliste unmittelbar unter dem Worker-Status.
 - [ ] Gegeben ein laufender Worker mit zwei gleichzeitigen Läufen, wenn
       ich die Aktivitätsseite öffne, dann sehe ich weiterhin die Reiter
@@ -47,7 +47,7 @@ bleiben unverändert.
       dann sehe ich weiterhin die Statuszeile mit „Pause".
 - [ ] Gegeben die Zustandsseite mit den System-Kacheln, wenn ich sie
       öffne, dann passiert NICHT, dass dort Kacheln fehlen.
-- [ ] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann passiert
+- [x] Gegeben die Aktivitätsseite, wenn ich sie öffne, dann passiert
       NICHT, dass an der Stelle der Kacheln ein leerer Bereich oder ein
       Platzhalter steht.
 

@@ -399,28 +399,6 @@ export function createPgRunLogStore(): RunLogStore {
       );
       return Number(res.rows[0].c);
     },
-    async metricsSince(sinceIso: string) {
-      await ensureSchema();
-      const res = await getPool().query<{ done: string; errors: string }>(
-        `SELECT
-           COUNT(*) FILTER (WHERE status IN ('success','error'))::text AS done,
-           COUNT(*) FILTER (WHERE status = 'error')::text AS errors
-         FROM run_log WHERE started_at >= $1`,
-        [sinceIso],
-      );
-      return {
-        done: Number(res.rows[0].done),
-        errors: Number(res.rows[0].errors),
-      };
-    },
-    async lastError(): Promise<RunLogEntry | null> {
-      await ensureSchema();
-      const res = await getPool().query<Row>(
-        `SELECT ${COLUMNS}
-         FROM run_log WHERE status = 'error' ORDER BY id DESC LIMIT 1`,
-      );
-      return res.rows.length ? toEntry(res.rows[0]) : null;
-    },
     async countSuccessSince(
       repoName: string,
       taskTypeLabels: string[],

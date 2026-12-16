@@ -93,24 +93,6 @@ describe("memory run-log store", () => {
     expect(page1.map((e) => e.message)).toEqual(["m2", "m1"]);
   });
 
-  it("metricsSince counts completed steps and errors after a cutoff", async () => {
-    const store = createMemoryRunLogStore();
-    const mk = (h: number, status: "success" | "error" | "idle") => ({
-      startedAt: new Date(2026, 6, 24, h, 0).toISOString(),
-      endedAt: new Date(2026, 6, 24, h, 0).toISOString(),
-      repo: "appbaua",
-      taskType: "Bugs",
-      status,
-      message: "",
-    });
-    await store.append(mk(8, "success")); // before cutoff
-    await store.append(mk(11, "success"));
-    await store.append(mk(12, "error"));
-    await store.append(mk(13, "idle")); // idle not counted
-    const since = new Date(2026, 6, 24, 10, 0).toISOString();
-    expect(await store.metricsSince(since)).toEqual({ done: 2, errors: 1 });
-  });
-
   it("clear removes every entry (req-007)", async () => {
     const store = createMemoryRunLogStore();
     for (let i = 0; i < 5; i++) {
@@ -129,7 +111,6 @@ describe("memory run-log store", () => {
 
     expect(await store.count()).toBe(0);
     expect(await store.list(0, 50)).toEqual([]);
-    expect(await store.lastError()).toBeNull();
   });
 
   it("stays usable after clear — new entries are logged again", async () => {
@@ -155,20 +136,6 @@ describe("memory run-log store", () => {
     expect((await store.list(0, 10)).map((e) => e.message)).toEqual(["neu"]);
   });
 
-  it("lastError returns the most recent error or null", async () => {
-    const store = createMemoryRunLogStore();
-    expect(await store.lastError()).toBeNull();
-    await store.append({
-      startedAt: new Date(2026, 6, 24, 11).toISOString(),
-      endedAt: new Date(2026, 6, 24, 11).toISOString(),
-      repo: "appbaua",
-      taskType: "Bugs",
-      status: "error",
-      message: "boom",
-    });
-    const e = await store.lastError();
-    expect(e?.message).toBe("boom");
-  });
 });
 
 // req-044: der Wochenbudget-Zähler.

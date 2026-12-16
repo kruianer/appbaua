@@ -38,11 +38,6 @@ const dashboard = {
   currentType: null,
   stepStartedAt: null,
   pauseUntil: null,
-  today: { done: 0, errors: 0 },
-  activeRepos: 2,
-  totalRepos: 2,
-  dueTypes: 5,
-  lastError: null,
 };
 
 /** What the rollout endpoint answers, and the calls it saw. */

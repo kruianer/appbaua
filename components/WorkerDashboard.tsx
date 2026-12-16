@@ -12,7 +12,6 @@ import type { PreviewRow } from "@/lib/preview";
 import { RECURRING_MD_LABEL } from "@/lib/run-log";
 import type { RunningStep } from "@/lib/worker-status";
 import { type RepoColorMap, repoColorCss } from "@/lib/repo-color";
-import { Tile } from "./Tile";
 
 /** DashboardData plus the "Nächste Aktivitäten" preview (req-022). */
 type StatusResponse = DashboardData & { preview: PreviewRow[] };
@@ -468,37 +467,6 @@ export function WorkerDashboard({
             />
           ))
         )}
-      </div>
-
-      {/* Dashboard tiles */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "var(--space-2)",
-          marginTop: "var(--space-2)",
-        }}
-      >
-        <Tile
-          label="Heute"
-          value={data ? `${data.today.done}` : "–"}
-          sub={data ? `${data.today.errors} Fehler` : ""}
-        />
-        <Tile
-          label="Aktive Repos"
-          value={data ? `${data.activeRepos}` : "–"}
-          sub={data ? `von ${data.totalRepos}` : ""}
-        />
-        <Tile
-          label="Fällige Typen"
-          value={data ? `${data.dueTypes}` : "–"}
-          sub="jetzt"
-        />
-        <Tile
-          label="Letzter Fehler"
-          value={data?.lastError ? hhmm(data.lastError.at) : "—"}
-          sub={data?.lastError ? "" : "Kein Fehler bisher"}
-        />
       </div>
 
       {/* req-022: "Nächste Aktivitäten" — what the worker will do next. Since

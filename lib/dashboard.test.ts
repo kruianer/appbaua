@@ -1,21 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { buildDashboard, derivePhase, startOfTodayIso } from "./dashboard";
+import { buildDashboard, derivePhase } from "./dashboard";
 import { EMPTY_STATUS, type WorkerStatus } from "./worker-status";
-import {
-  DEFAULT_TASK_TYPES,
-  defaultTaskTypes,
-  emptySchedule,
-} from "./task-types";
-import type { Repo } from "./repos";
-import type { RunLogEntry } from "./run-log";
 
 const now = new Date(2026, 6, 22, 14, 30, 0); // Wed 14:30
-
-const repos: Repo[] = [
-  { id: "r1", name: "appbaua", url: "u1", active: true, model: "sonnet", monitored: false },
-  { id: "r2", name: "worker", url: "u2", active: true, model: "sonnet", monitored: false },
-  { id: "r3", name: "aus", url: "u3", active: false, model: "sonnet", monitored: false },
-];
 
 describe("derivePhase", () => {
   const step: WorkerStatus = {
@@ -49,84 +36,9 @@ describe("derivePhase", () => {
   });
 });
 
-describe("buildDashboard tiles", () => {
-  const base = {
-    status: EMPTY_STATUS,
-    repos,
-    taskTypes: defaultTaskTypes(), // all always-on -> all due
-    today: { done: 3, errors: 1 },
-    lastError: null as RunLogEntry | null,
-    now,
-  };
-
-  it("counts active repos and total regardless of switch", () => {
-    const on = buildDashboard({ ...base, enabled: true });
-    const off = buildDashboard({ ...base, enabled: false });
-    expect(on.activeRepos).toBe(2);
-    expect(on.totalRepos).toBe(3);
-    expect(off.activeRepos).toBe(2); // tiles reflect config even when stopped
-    expect(off.totalRepos).toBe(3);
-  });
-
-  // bug-007: the expectation is derived, not a literal that has to be bumped
-  // every time a recurring type joins the list (Security req-014, Doku req-016).
-  it("counts due task types (all always-on -> every predefined type that starts active)", () => {
-    const d = buildDashboard({ ...base, enabled: true });
-    // "Handbuch" (req-077) kommt als einziger Typ ausgeschaltet an.
-    expect(d.dueTypes).toBe(DEFAULT_TASK_TYPES.length - 1);
-  });
-
-  it("leaves out types that are inactive or outside their window", () => {
-    const [bug, requirement, ...rest] = defaultTaskTypes();
-    const morningOnly = emptySchedule();
-    morningOnly.wed = { enabled: true, start: "09:00", end: "12:00" }; // now is Wed 14:30
-    const d = buildDashboard({
-      ...base,
-      enabled: true,
-      taskTypes: [
-        { ...bug, active: false },
-        { ...requirement, always: false, schedule: morningOnly },
-        ...rest,
-      ],
-    });
-    expect(d.dueTypes).toBe(rest.filter((t) => t.active).length);
-  });
-
-  it("passes today's metrics through", () => {
-    const d = buildDashboard({ ...base, enabled: true });
-    expect(d.today).toEqual({ done: 3, errors: 1 });
-  });
-
-  it("lastError null -> null (UI shows 'Kein Fehler bisher')", () => {
-    const d = buildDashboard({ ...base, enabled: true });
-    expect(d.lastError).toBeNull();
-  });
-
-  it("lastError present -> at + message", () => {
-    const err: RunLogEntry = {
-      id: 1,
-      startedAt: now.toISOString(),
-      endedAt: now.toISOString(),
-      repo: "appbaua",
-      taskType: "Bugs",
-      status: "error",
-      message: "Simuliert: Schritt fehlgeschlagen",
-    };
-    const d = buildDashboard({ ...base, enabled: true, lastError: err });
-    expect(d.lastError).toEqual({
-      at: err.endedAt,
-      message: "Simuliert: Schritt fehlgeschlagen",
-    });
-  });
-});
-
 describe("buildDashboard — running step details (req-008)", () => {
   const base = {
     enabled: true,
-    repos,
-    taskTypes: defaultTaskTypes(),
-    today: { done: 0, errors: 0 },
-    lastError: null as RunLogEntry | null,
     now,
   };
   const running: WorkerStatus = {
@@ -173,23 +85,9 @@ describe("buildDashboard — running step details (req-008)", () => {
   });
 });
 
-describe("startOfTodayIso", () => {
-  it("is local midnight of the given day", () => {
-    const iso = startOfTodayIso(now);
-    const d = new Date(iso);
-    expect(d.getHours()).toBe(0);
-    expect(d.getMinutes()).toBe(0);
-    expect(d.getDate()).toBe(22);
-  });
-});
-
 describe("buildDashboard — mehrere Läufe (req-061)", () => {
   const base = {
     enabled: true,
-    repos,
-    taskTypes: defaultTaskTypes(),
-    today: { done: 0, errors: 0 },
-    lastError: null as RunLogEntry | null,
     now,
   };
   const run = (repo: string, taskType: string) => ({
@@ -239,13 +137,20 @@ describe("derivePhase — Pause, während Läufe noch enden (req-061)", () => {
     const d = buildDashboard({
       enabled: true,
       status,
-      repos,
-      taskTypes: defaultTaskTypes(),
-      today: { done: 0, errors: 0 },
-      lastError: null,
       now,
     });
     expect(d.pauseReason).toBe("Pause wegen Rate-Limit bis");
     expect(d.runs?.map((r) => r.repo)).toEqual(["A"]);
+  });
+});
+
+// req-081: die vier Kennzahlen-Kacheln sind weg — und mit ihnen das, was die
+// App eigens für sie gezählt und mitgeschickt hat.
+describe("buildDashboard — keine Kachel-Zahlen mehr (req-081)", () => {
+  it("schickt weder Heute, Aktive Repos, Fällige Typen noch Letzter Fehler mit", () => {
+    const d = buildDashboard({ enabled: true, status: EMPTY_STATUS, now });
+    for (const key of ["today", "activeRepos", "totalRepos", "dueTypes", "lastError"]) {
+      expect(d).not.toHaveProperty(key);
+    }
   });
 });

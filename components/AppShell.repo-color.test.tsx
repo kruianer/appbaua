@@ -33,11 +33,6 @@ const status = {
   stepStartedAt: new Date().toISOString(),
   pauseUntil: null,
   pauseReason: null,
-  today: { done: 0, errors: 0 },
-  activeRepos: 2,
-  totalRepos: 2,
-  dueTypes: 0,
-  lastError: null,
   preview: [],
   runs: [run("ischenka"), run("uftischa")],
 };
