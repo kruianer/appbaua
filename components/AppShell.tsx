@@ -5,6 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -12,6 +13,7 @@ import {
   type Repo,
   type RepoModel,
 } from "@/lib/repos";
+import { type RepoColor, repoColorMap } from "@/lib/repo-color";
 import type { TaskType } from "@/lib/task-types";
 import type { GithubRepo } from "@/lib/github-repos";
 import type { Tab } from "@/lib/tab";
@@ -101,6 +103,8 @@ export function AppShell({
   initialWeeklyUsage?: Record<string, number>;
 }) {
   const [repos, setRepos] = useState<Repo[]>(initialRepos);
+  // req-078: Repo-Name → Ton, für die Farbmarken in Aktivität und Verlauf.
+  const repoColors = useMemo(() => repoColorMap(repos), [repos]);
   const [weeklyUsage, setWeeklyUsage] = useState<Record<string, number>>(
     initialWeeklyUsage ?? {},
   );
@@ -277,6 +281,21 @@ export function AppShell({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setRepos(data.repos);
+    }
+  }, []);
+
+  // req-078: the tone of a repo in Aktivität and Verlauf. Optimistic, so the
+  // Aktivität (which reads `repos` from here) shows it at once, no reload.
+  const setColor = useCallback(async (id: string, color: RepoColor) => {
+    setRepos((prev) => prev.map((r) => (r.id === id ? { ...r, color } : r)));
+    const res = await fetch(`/api/repos/${id}/color`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ color }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -505,7 +524,7 @@ export function AppShell({
 
   const moduleContent =
     tab === "aktiv" ? (
-        <WorkerDashboard />
+        <WorkerDashboard repoColors={repoColors} />
       ) : tab === "zustand" ? (
         <HealthOverview />
       ) : tab === "chat" ? (
@@ -706,6 +725,7 @@ export function AppShell({
                             result={result}
                             onConvert={() => convert(r.id)}
                             onModel={(m) => setModel(r.id, m)}
+                            onColor={(c) => setColor(r.id, c)}
                             onBudgetChange={(parsed) =>
                               setRepos((prev) =>
                                 prev.map((x) =>

@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { type PoolConfig, Pool } from "pg";
 import { type Repo, DEFAULT_REPO_MODEL } from "./repos";
+import { defaultRepoColor, isRepoColor } from "./repo-color";
 import type { RepoStore } from "./store";
 import { type TaskType, defaultTaskTypes } from "./task-types";
 import type { TaskTypeStore } from "./task-store";
@@ -135,8 +136,9 @@ export function createPgStore(): RepoStore {
         monitored: boolean | null;
         weekly_budget: number | null;
         self_assign: boolean | null;
+        color: string | null;
       }>(
-        "SELECT id, name, url, active, model, monitored, weekly_budget, self_assign FROM repos ORDER BY position ASC",
+        "SELECT id, name, url, active, model, monitored, weekly_budget, self_assign, color FROM repos ORDER BY position ASC",
       );
       return res.rows.map((r) => ({
         id: r.id,
@@ -151,6 +153,8 @@ export function createPgStore(): RepoStore {
         weeklyBudget: r.weekly_budget ?? null,
         // req-047: a row from before the switch existed never self-assigns.
         selfAssign: r.self_assign ?? false,
+        // req-078: a row without a stored tone gets the one from its name.
+        color: isRepoColor(r.color) ? r.color : defaultRepoColor(r.name),
       }));
     },
 
@@ -163,7 +167,7 @@ export function createPgStore(): RepoStore {
         for (let i = 0; i < repos.length; i++) {
           const r = repos[i];
           await client.query(
-            "INSERT INTO repos (id, name, url, active, position, model, monitored, weekly_budget, self_assign) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            "INSERT INTO repos (id, name, url, active, position, model, monitored, weekly_budget, self_assign, color) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             [
               r.id,
               r.name,
@@ -174,6 +178,7 @@ export function createPgStore(): RepoStore {
               r.monitored,
               r.weeklyBudget ?? null,
               r.selfAssign ?? false,
+              r.color ?? defaultRepoColor(r.name),
             ],
           );
         }

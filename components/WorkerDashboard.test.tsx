@@ -3,6 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { WorkerDashboard } from "./WorkerDashboard";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { defaultRepoColor, toneCss } from "@/lib/repo-color";
 
 // Aktivität tab (req-005 status card + req-008 md name and live output). The
 // status comes from /api/worker-status, so the component is driven against a
@@ -485,5 +488,69 @@ describe("Nächste Aktivitäten (req-022)", () => {
     render(<WorkerDashboard />);
     expect(await screen.findByText("Doku × appbaua")).toBeInTheDocument();
     expect(screen.getByText(/02:00/)).toBeInTheDocument();
+  });
+});
+
+describe("Aktivität — Farbe je Repo (req-078)", () => {
+  const colors = {
+    mitdenka: "apricot",
+    CellarVoice: "mint",
+    appbaua: "lavendel",
+  } as const;
+
+  it("AC5/AC12: drei laufende Repos — jeder Reiter trägt einen Punkt in der Farbe seines Repos, mit dem Namen daneben", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs).toHaveLength(3);
+    for (const tab of tabs) {
+      const name = tab.textContent as keyof typeof colors;
+      const dot = tab.querySelector<HTMLElement>(".repo-dot")!;
+      expect(dot).not.toBeNull();
+      expect(dot.dataset.repoDot).toBe(toneCss(colors[name]));
+      expect(tab.style.getPropertyValue("--repo")).toBe(toneCss(colors[name]));
+      // Die Farbe steht nie allein: der Name steht im selben Reiter.
+      expect(tab).toHaveTextContent(name);
+    }
+  });
+
+  it("AC6: der Punkt eines laufenden Reiters pulst — bei „Bewegung reduzieren“ steht er still", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    const tabs = await screen.findAllByRole("tab");
+    for (const tab of tabs) expect(tab.querySelector(".repo-dot")).not.toBeNull();
+
+    const css = readFileSync(path.join(process.cwd(), "app", "nocturne.css"), "utf8");
+    const dotRule = css.slice(css.indexOf(".repo-dot {"), css.indexOf("}", css.indexOf(".repo-dot {")));
+    expect(dotRule).toMatch(/animation:\s*wpulse/);
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/^@media \(prefers-reduced-motion: reduce\) \{\s*\.repo-dot \{\s*animation: none;/);
+  });
+
+  it("AC7/AC12: genau ein laufendes Repo — keine Reiter, ein Streifen in seiner Farbe links, der Name daneben", async () => {
+    stubStatus(running({ runs: [runOf("ischenka", "Requirements", "req-1.md", null)] }));
+    const { container } = render(<WorkerDashboard repoColors={{ ischenka: "tuerkis" }} />);
+    await screen.findByText(/Requirements × ischenka/);
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    const run = container.querySelector<HTMLElement>('[data-run="ischenka"]')!;
+    expect(run.dataset.repoStripe).toBe(toneCss("tuerkis"));
+    expect(run.style.borderLeftWidth).toBe("3px");
+    expect(run.style.borderLeftStyle).toBe("solid");
+    expect(run.style.borderLeftColor).not.toBe("");
+    expect(run).toHaveTextContent("ischenka");
+  });
+
+  it("AC10: ein neues Repo, das noch niemand eingefärbt hat, hat beim ersten Lauf schon einen Farbpunkt", async () => {
+    stubStatus(running({ runs: [...THREE, runOf("frischling", "Bugs", null, null)] }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    const tab = await screen.findByRole("tab", { name: "frischling" });
+    const dot = tab.querySelector<HTMLElement>(".repo-dot")!;
+    expect(dot.dataset.repoDot).toBe(toneCss(defaultRepoColor("frischling")));
+  });
+
+  it("die Farbe bewertet nicht: der Status-Chip bleibt in der Akzentfarbe", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    expect(await screen.findByText("läuft")).toHaveStyle({ color: "var(--color-accent-300)" });
   });
 });

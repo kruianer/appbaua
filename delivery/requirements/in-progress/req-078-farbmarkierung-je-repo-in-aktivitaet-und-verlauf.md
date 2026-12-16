@@ -43,23 +43,23 @@ allein die Statusmarke.
 
 # Abnahmekriterien
 
-- [ ] Gegeben die Repo-Einstellungen von „ischenka", wenn ich sie öffne,
+- [x] Gegeben die Repo-Einstellungen von „ischenka", wenn ich sie öffne,
       dann steht dort eine Farbe zur Auswahl, die bereits einen Wert hat.
-- [ ] Gegeben die Farbauswahl eines Repos, wenn ich sie öffne, dann stehen
+- [x] Gegeben die Farbauswahl eines Repos, wenn ich sie öffne, dann stehen
       genau zwölf Töne zur Wahl.
-- [ ] Gegeben „ischenka" mit dem Ton „Türkis", wenn ich „Koralle" wähle und
+- [x] Gegeben „ischenka" mit dem Ton „Türkis", wenn ich „Koralle" wähle und
       speichere, dann zeigt die Aktivität den Punkt von „ischenka" in
       Koralle, ohne dass ich die Seite neu lade.
-- [ ] Gegeben „ischenka" hat den Ton „Türkis", wenn ich „uftischa"
+- [x] Gegeben „ischenka" hat den Ton „Türkis", wenn ich „uftischa"
       ebenfalls „Türkis" gebe, dann wird das gespeichert, und es
       erscheint keine Warnung.
-- [ ] Gegeben drei gleichzeitig laufende Repos, wenn ich die Aktivität
+- [x] Gegeben drei gleichzeitig laufende Repos, wenn ich die Aktivität
       ansehe, dann trägt jeder der drei Reiter einen Punkt in der Farbe
       seines Repos.
-- [ ] Gegeben ein laufender Reiter, wenn ich ihn ansehe, dann pulst sein
+- [x] Gegeben ein laufender Reiter, wenn ich ihn ansehe, dann pulst sein
       Punkt; gegeben „Bewegung reduzieren" ist am Gerät eingeschaltet,
       dann steht der Punkt still.
-- [ ] Gegeben genau ein laufendes Repo, wenn ich die Aktivität ansehe,
+- [x] Gegeben genau ein laufendes Repo, wenn ich die Aktivität ansehe,
       dann steht links an der Anzeige ein Streifen in der Farbe dieses
       Repos, und es gibt keine Reiter.
 - [ ] Gegeben ein Verlaufseintrag von „appbaua", wenn ich ihn ansehe,
@@ -68,7 +68,7 @@ allein die Statusmarke.
 - [ ] Gegeben ein Verlaufseintrag, der gleichzeitig mit „uftischa" und
       „knipsa" lief, wenn ich ihn ansehe, dann stehen dort zwei einzelne
       Marken „uftischa" und „knipsa", jede in der Farbe ihres Repos.
-- [ ] Gegeben ein Repo, das neu hinzukommt, wenn es zum ersten Mal läuft,
+- [x] Gegeben ein Repo, das neu hinzukommt, wenn es zum ersten Mal läuft,
       dann hat sein Reiter bereits einen Farbpunkt.
 - [ ] Gegeben ein gescheiterter Lauf von „uftischa", wenn ich ihn im
       Verlauf ansehe, dann passiert NICHT, dass seine Karte oder sein
