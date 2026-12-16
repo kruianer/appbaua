@@ -3,13 +3,10 @@ import {
   WEEKDAYS,
   isTaskDue,
   nextWindowStart,
-  planPreview,
-  planRun,
   previousWeekday,
   weekdayOf,
 } from "./scheduling";
-import { defaultTaskTypes, emptySchedule, type TaskType } from "./task-types";
-import type { Repo } from "./repos";
+import { emptySchedule, type TaskType } from "./task-types";
 
 // A Wednesday 18:00 local time.
 const WED_18 = new Date(2026, 6, 22, 18, 0, 0); // 2026-07-22 is a Wednesday
@@ -135,65 +132,6 @@ describe("isTaskDue with a window over midnight (bug-004)", () => {
   });
 });
 
-describe("planRun", () => {
-  const repos: Repo[] = [
-    { id: "r1", name: "appbaua", url: "u1", active: true, model: "sonnet", monitored: false },
-    { id: "r2", name: "worker", url: "u2", active: true, model: "sonnet", monitored: false },
-    { id: "r3", name: "aus", url: "u3", active: false, model: "sonnet", monitored: false },
-  ];
-
-  it("orders repo priority outer, task-type priority inner; skips inactive (bug-008)", () => {
-    const [bug, req] = defaultTaskTypes(); // both always-on, active
-    const steps = planRun(repos, [bug, req], WED_18);
-    // Repo 1 (appbaua) completely before repo 2 (worker): the repo list is the
-    // primary priority, not the task type.
-    expect(
-      steps.map((s) => `${s.taskType.label}×${s.repo.name}`),
-    ).toEqual([
-      "Bugs×appbaua",
-      "Requirements×appbaua",
-      "Bugs×worker",
-      "Requirements×worker",
-    ]);
-  });
-
-  it("excludes task types that are not due", () => {
-    const bug = typeWith({ always: true, label: "Bugs" });
-    const notDue = typeWith({
-      id: "doku",
-      label: "Doku",
-      always: false,
-      active: true,
-    }); // no days -> not due
-    const steps = planRun(repos, [bug, notDue], WED_18);
-    expect(steps.every((s) => s.taskType.label === "Bugs")).toBe(true);
-  });
-
-  // req-047 AC4: Selbstauftrag is active+due like any other type, but only
-  // runs for repos that have the repo-level switch on.
-  it("runs Selbstauftrag only for repos with repo.selfAssign on", () => {
-    const selbstauftrag = typeWith({
-      id: "selbstauftrag",
-      label: "Selbstauftrag",
-      always: true,
-    });
-    const onlyFurtgoh = repos.map((r) =>
-      r.name === "appbaua" ? { ...r, selfAssign: true } : r,
-    );
-    const steps = planRun(onlyFurtgoh, [selbstauftrag], WED_18);
-    expect(steps.map((s) => s.repo.name)).toEqual(["appbaua"]);
-  });
-
-  it("runs Selbstauftrag nowhere when no repo has the switch on", () => {
-    const selbstauftrag = typeWith({
-      id: "selbstauftrag",
-      label: "Selbstauftrag",
-      always: true,
-    });
-    expect(planRun(repos, [selbstauftrag], WED_18)).toEqual([]);
-  });
-});
-
 describe("nextWindowStart (req-022)", () => {
   it("is null for an 'always' type — no next window, it is always due", () => {
     expect(nextWindowStart(typeWith({ always: true }), WED_18)).toBeNull();
@@ -227,47 +165,5 @@ describe("nextWindowStart (req-022)", () => {
     const t = typeWith({ active: false, always: false });
     t.schedule.thu = { enabled: true, start: "02:00", end: "06:00" };
     expect(nextWindowStart(t, WED_18)).toBeNull();
-  });
-});
-
-describe("planPreview (req-022)", () => {
-  const repos: Repo[] = [
-    { id: "r1", name: "appbaua", url: "u1", active: true, model: "sonnet", monitored: false },
-    { id: "r2", name: "worker", url: "u2", active: true, model: "sonnet", monitored: false },
-  ];
-
-  it("orders task-type outer, repo inner (bug-025): all repos with bugs, then all with requirements", () => {
-    const [bug, req] = defaultTaskTypes();
-    const entries = planPreview(repos, [bug, req], WED_18);
-    expect(entries.map((e) => `${e.taskType.label}×${e.repo.name}`)).toEqual([
-      "Bugs×appbaua",
-      "Bugs×worker",
-      "Requirements×appbaua",
-      "Requirements×worker",
-    ]);
-  });
-
-  it("AC: an 'always' type due now gets a queue position, first one is 0", () => {
-    const [bug] = defaultTaskTypes();
-    const entries = planPreview([repos[0]], [bug], WED_18);
-    expect(entries[0].due).toEqual({ kind: "queue", position: 0 });
-  });
-
-  it("AC: a scheduled type whose window is not open yet gets its next start", () => {
-    const t = typeWith({ id: "doku", label: "Doku", always: false });
-    t.schedule.thu = { enabled: true, start: "02:00", end: "06:00" };
-    const entries = planPreview([repos[0]], [t], WED_18);
-    expect(entries[0].due).toEqual({
-      kind: "at",
-      at: new Date(2026, 6, 23, 2, 0, 0),
-    });
-  });
-
-  it("excludes inactive repos and inactive task types", () => {
-    const [bug] = defaultTaskTypes();
-    const inactiveRepo = [{ ...repos[0], active: false }];
-    expect(planPreview(inactiveRepo, [bug], WED_18)).toEqual([]);
-    const inactiveType = [{ ...bug, active: false }];
-    expect(planPreview([repos[0]], inactiveType, WED_18)).toEqual([]);
   });
 });

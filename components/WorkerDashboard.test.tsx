@@ -448,7 +448,7 @@ describe("Nächste Aktivitäten (req-022)", () => {
       ],
     });
     render(<WorkerDashboard />);
-    expect(await screen.findByText("Requirements × appbaua")).toBeInTheDocument();
+    expect(await screen.findByText(/Requirements × appbaua/)).toBeInTheDocument();
     expect(screen.getByText("req-030-beispiel.md")).toBeInTheDocument();
     expect(screen.getByText("als nächstes")).toBeInTheDocument();
   });
@@ -488,6 +488,46 @@ describe("Nächste Aktivitäten (req-022)", () => {
     render(<WorkerDashboard />);
     expect(await screen.findByText("Doku × appbaua")).toBeInTheDocument();
     expect(screen.getByText(/02:00/)).toBeInTheDocument();
+  });
+});
+
+describe("Warteliste zeigt die Folge (req-079)", () => {
+  it("AC10: knipsa zwei Fehler, wegfara einer → drei Einträge mit den Positionen 1, 2 und 3 in dieser Reihenfolge", async () => {
+    const row = (repo: string, mdName: string, position: number): PreviewRow => ({
+      repo,
+      taskType: "Bugs",
+      mdName,
+      due: { kind: "queue", position },
+    });
+    stubStatus({
+      ...IDLE,
+      preview: [
+        row("knipsa", "bug-001.md", 0),
+        row("knipsa", "bug-002.md", 1),
+        row("wegfara", "bug-005.md", 2),
+      ],
+    });
+    render(<WorkerDashboard />);
+    const positions = await screen.findAllByLabelText(/^Position/);
+    expect(positions.map((p) => p.parentElement?.textContent)).toEqual([
+      "1. Bugs × knipsa",
+      "2. Bugs × knipsa",
+      "3. Bugs × wegfara",
+    ]);
+  });
+
+  it("ein Eintrag mit Fensterzeit trägt keine Position", async () => {
+    const at = new Date();
+    at.setDate(at.getDate() + 1);
+    stubStatus({
+      ...IDLE,
+      preview: [
+        { repo: "appbaua", taskType: "Doku", mdName: "wiederkehrende Aufgabe", due: { kind: "at", at: at.toISOString() } },
+      ],
+    });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText("Doku × appbaua")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Position/)).not.toBeInTheDocument();
   });
 });
 

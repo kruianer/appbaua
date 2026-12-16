@@ -60,31 +60,31 @@ Position: bei Fehlern und Requirements jeden wartenden Eintrag, bei den
 - [x] Gegeben die Aufgabenart „Code-Review" lief heute für „appbaua"
       schon, wenn der Worker plant, dann enthält die Folge keinen
       weiteren Code-Review für „appbaua".
-- [ ] Gegeben ein Lauf wird fertig und zwischenzeitlich wurde ein Fehler
+- [x] Gegeben ein Lauf wird fertig und zwischenzeitlich wurde ein Fehler
       in „wegfara" gemeldet, wenn der Worker den nächsten Schritt wählt,
       dann ist es dieser Fehler — und nicht ein Requirement, das vorher
       schon geplant war.
-- [ ] Gegeben zwei Läufe gleichzeitig, wenn der erste fertig wird, dann
+- [x] Gegeben zwei Läufe gleichzeitig, wenn der erste fertig wird, dann
       bildet er die Folge neu, während der zweite weiterläuft.
-- [ ] Gegeben in der Fehler-Stufe ist nur noch „ischenka" offen und
+- [x] Gegeben in der Fehler-Stufe ist nur noch „ischenka" offen und
       „ischenka" wird gerade von einem Lauf bearbeitet, wenn ein zweiter
       Lauf frei wird, dann beginnt er mit einem Requirement.
-- [ ] Gegeben zwei Läufe gleichzeitig, wenn ich die Aktivität ansehe,
+- [x] Gegeben zwei Läufe gleichzeitig, wenn ich die Aktivität ansehe,
       dann bearbeiten sie zwei verschiedene Repos.
-- [ ] Gegeben „knipsa" hat zwei offene Fehler und „wegfara" einen, wenn
+- [x] Gegeben „knipsa" hat zwei offene Fehler und „wegfara" einen, wenn
       ich die Warteliste ansehe, dann stehen dort drei Einträge mit den
       Positionen 1, 2 und 3 in dieser Reihenfolge.
-- [ ] Gegeben die Aufgabenart „Doku" ist für fünf Repos fällig, wenn ich
+- [x] Gegeben die Aufgabenart „Doku" ist für fünf Repos fällig, wenn ich
       die Warteliste ansehe, dann steht „Doku" dort mit genau einem
       Eintrag.
-- [ ] Gegeben ein Lauf wird fertig, wenn ich die Warteliste danach
+- [x] Gegeben ein Lauf wird fertig, wenn ich die Warteliste danach
       ansehe, dann zeigt sie die neu gebildete Folge, ohne dass ich die
       Seite neu lade.
-- [ ] Gegeben irgendein Stand der Warteliste, wenn ich sie mit dem
+- [x] Gegeben irgendein Stand der Warteliste, wenn ich sie mit dem
       vergleiche, was der Worker als Nächstes tut, dann passiert NICHT,
       dass die Liste eine andere Reihenfolge zeigt als die, in der
       gearbeitet wird.
-- [ ] Gegeben ein Repo ist abgeschaltet, wenn der Worker plant, dann
+- [x] Gegeben ein Repo ist abgeschaltet, wenn der Worker plant, dann
       passiert NICHT, dass eine seiner Dateien in der Folge oder in der
       Warteliste auftaucht.
 

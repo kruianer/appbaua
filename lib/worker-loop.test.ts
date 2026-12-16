@@ -50,7 +50,9 @@ function deps(over: Partial<LoopDeps> = {}): LoopDeps {
     setRunningStep: async () => {},
     clearRunningStep: async () => {},
     setPauseUntil: async () => {},
-    updatePreview: async () => {},
+    // Every repo has one file waiting for every queue-driven type (req-079).
+    readWaiting: async () => () => ["one.md"],
+    storePreview: async () => {},
     getPauseUntil: async () => null,
     isEnabled: async () => true,
     ...over,
@@ -168,7 +170,7 @@ describe("worker loop (req-004 orchestration, req-006 real steps)", () => {
     expect(row.message).toContain("zuletzt geprüft");
   });
 
-  it("bug-012: updatePreview runs at the START of a pass, before any step executes", async () => {
+  it("bug-012: the Warteliste is stored at the START of a pass, before any step executes", async () => {
     const order: string[] = [];
     const runStep = async (): Promise<StepDecision> => {
       order.push("step");
@@ -176,21 +178,34 @@ describe("worker loop (req-004 orchestration, req-006 real steps)", () => {
     };
     await runOnce(
       { n: 0 },
-      deps({ runStep, updatePreview: async () => void order.push("preview") }),
+      deps({ runStep, storePreview: async () => void order.push("preview") }),
     );
-    // The whole point of bug-012: the preview is rebuilt BEFORE steps run, so
-    // it never sits stale for the duration of a (possibly hour-long) step.
+    // The preview is rebuilt BEFORE steps run, so it never sits stale for
+    // the duration of a (possibly hour-long) step.
     expect(order[0]).toBe("preview");
     expect(order.filter((e) => e === "step").length).toBeGreaterThan(0);
   });
 
-  it("req-022: updatePreview also runs after a normal pass (start AND end)", async () => {
-    let calls = 0;
-    await runOnce({ n: 0 }, deps({ updatePreview: async () => void calls++ }));
-    expect(calls).toBe(2); // once before the pass (bug-012), once after (req-022)
+  it("req-079: after every finished run the Warteliste is stored anew", async () => {
+    setTaskStore(createMemoryTaskStore(defaultTaskTypes().slice(0, 2))); // Bugs, Requirements
+    const order: string[] = [];
+    await runOnce(
+      { n: 0 },
+      deps({
+        runStep: async () => {
+          order.push("step");
+          return { kind: "success", message: "ok" };
+        },
+        storePreview: async () => void order.push("preview"),
+      }),
+    );
+    // start, then after each of the four runs
+    expect(order).toEqual([
+      "preview", "step", "preview", "step", "preview", "step", "preview", "step", "preview",
+    ]);
   });
 
-  it("req-022: the end-of-pass updatePreview is skipped during a rate-limit pause — the start-of-pass one still ran", async () => {
+  it("req-022: during a rate-limit pause the Warteliste is not rebuilt again — the start-of-pass one still ran", async () => {
     let calls = 0;
     const runStep = async (): Promise<StepDecision> => ({
       kind: "rate-limited",
@@ -199,12 +214,12 @@ describe("worker loop (req-004 orchestration, req-006 real steps)", () => {
     });
     await runOnce(
       { n: 0 },
-      deps({ runStep, updatePreview: async () => void calls++ }),
+      deps({ runStep, storePreview: async () => void calls++ }),
     );
-    expect(calls).toBe(1); // the pre-pass refresh (bug-012), not the end-of-pass one
+    expect(calls).toBe(1);
   });
 
-  it("AC: order is repo outer, task-type inner; success entries (bug-008)", async () => {
+  it("AC: order is task type outer, repo inner; success entries (req-079, replaces bug-008)", async () => {
     setTaskStore(createMemoryTaskStore(defaultTaskTypes().slice(0, 2))); // Bugs, Requirements
     const done = await runOnce({ n: 0 }, deps());
     expect(done.succeeded).toBe(4);
@@ -212,8 +227,8 @@ describe("worker loop (req-004 orchestration, req-006 real steps)", () => {
     const chrono = [...rows].reverse().map((r) => `${r.taskType}×${r.repo}`);
     expect(chrono).toEqual([
       "Bugs×appbaua",
-      "Requirements×appbaua",
       "Bugs×worker",
+      "Requirements×appbaua",
       "Requirements×worker",
     ]);
     expect(rows.every((r) => r.status === "success")).toBe(true);

@@ -501,9 +501,10 @@ export function WorkerDashboard({
         />
       </div>
 
-      {/* req-022: "Nächste Aktivitäten" — what the worker will do next, in the
-          same order it actually works (repo outer, task type inner, bug-008),
-          rebuilt by the worker itself after every pass. */}
+      {/* req-022: "Nächste Aktivitäten" — what the worker will do next. Since
+          req-079 it is the worker's own queue, position for position
+          (urgency first, repo priority second), rebuilt by the worker every
+          time a run ends; the 5s poll picks it up without a reload. */}
       <div
         style={{
           fontSize: 10,
@@ -545,6 +546,14 @@ export function WorkerDashboard({
                 }}
               >
                 <span style={{ fontWeight: 600, fontSize: 14, minWidth: 0 }}>
+                  {row.due.kind === "queue" && (
+                    <span
+                      aria-label={`Position ${row.due.position + 1}`}
+                      style={{ color: muted(55), fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {row.due.position + 1}.{" "}
+                    </span>
+                  )}
                   {row.taskType} × {row.repo}
                 </span>
                 <span
