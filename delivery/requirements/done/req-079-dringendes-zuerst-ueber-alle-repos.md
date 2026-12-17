@@ -110,3 +110,23 @@ Position: bei Fehlern und Requirements jeden wartenden Eintrag, bei den
 - Eine Änderung daran, wie viele Läufe gleichzeitig erlaubt sind.
 - Eine Umsortierung der Repo-Liste oder der Aufgabenarten durch den
   Worker selbst.
+
+# Nachtrag (2026-12-17)
+
+Der Lauf vom 16.12. stufte dieses Requirement als laufzeitrelevant ein
+und schob es nach `failed/`, obwohl alle 14 Abnahmekriterien abgehakt
+und alle Tests grün waren. Das war die Fehleinstufung aus bug-054: Das
+Requirement beschreibt das Verhalten des Workers selbst (Reihenfolge
+seiner Läufe), und genau das ist in dev nicht nachweisbar — dort läuft
+kein Worker, und der bauende Lauf lief noch mit der alten Reihenfolge.
+Richtig wäre `LAUFZEITVERHALTEN: Worker` gewesen, also `done/` ohne
+Nachweis.
+
+Der Code liegt in `lib/scheduling.ts` (`planQueue`, `pickNext`,
+`ranTodayFrom`, `QueueItem`, `QueueFacts`) und in der umgebauten
+`lib/worker-loop.ts`. Die Tests in `lib/work-queue.test.ts`,
+`lib/worker-loop-queue.test.ts`, `lib/scheduling.test.ts` und
+`lib/worker-loop.test.ts` laufen grün (93 Tests).
+
+Der Beleg im echten Betrieb steht am nächsten Lauf aus: Erst der
+nächste Worker-Lauf arbeitet nach der neuen Reihenfolge.
