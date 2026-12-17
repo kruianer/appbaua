@@ -1,40 +1,39 @@
 import type { Repo } from "./repos";
 import type { TaskType } from "./task-types";
-import { planPreview, type PreviewEntry } from "./scheduling";
+import { RECURRING_MD_LABEL } from "./run-log";
+import {
+  hasFileQueue,
+  isTaskDue,
+  nextWindowStart,
+  planQueue,
+  type QueueItem,
+} from "./scheduling";
 import { sourceFor, readyDir, sortedMds } from "./task-source";
 import { prepareRepoOnConvention, listReady, repoDir } from "./workspace";
 
-// Builds the "Nächste Aktivitäten" look-ahead (req-022): not just which
-// repo × task type is next, but the ACTUAL files waiting for it — so the
-// preview shows what really is about to happen, not a category guess. That
-// means cloning each active repo once and reading its ready/ folder, the
-// same thing execute-step does right before a step actually runs.
+// The "Nächste Aktivitäten" look-ahead (req-022) — since req-079 the very
+// queue the worker works off, position for position, not a grouping of its
+// own. Both come out of planQueue (scheduling.ts); this file adds the two
+// things around it: reading which files actually wait in the repos' ready/
+// folders, and turning the queue into the rows the Aktivität tab shows.
 //
-// Only bugs and requirements show here (bug-025): they are what the operator
-// actually wants a look-ahead on. Recurring task types (Security, Doku,
-// Ideen, Code-Review) have no file backlog to preview and used to drown out
-// the repos' real work, so they are filtered out before planPreview even
-// sees them — they stay visible in the Verlauf, just not here.
-//
-// Deliberately NOT run on every page load: cloning every active repo on a
-// browser poll would be expensive and pointless if nothing changed. Instead
-// the worker loop builds this after every pass — a real execution or an idle
-// check (req-029's rate-limit pause aside, see worker-loop) — and the result
-// is read like any other status field.
+// Reading the files means cloning each active repo once and reading its
+// ready/ folders, the same thing execute-step does right before a step runs.
+// The worker loop does it whenever it plans — at the start of a pass, every
+// time a run finishes, and on its look-ahead while slots are free — and
+// stores the rows; the browser only ever reads them.
 //
 // bug-052: Ein Repo, in dem gerade ein Lauf arbeitet, wird hier NICHT
 // vorbereitet. Vorbereiten heißt fetch + reset --hard + clean auf dieselbe
 // Arbeitskopie, in der der Lauf steht — seit bug-046 schaut der Worker alle
 // paar Minuten nach, solange Läufe gehen, und riss dabei jedem laufenden
 // Paket die Übernahme nach in-progress/ und die noch nicht committete Arbeit
-// weg. Der Abschluss-Commit trug dann nur die Release-Info, und das Paket
-// lag wieder in ready/. Für so ein Repo liest die Vorschau die Arbeitskopie,
-// wie sie ist.
+// weg. Für so ein Repo liest die Vorschau die Arbeitskopie, wie sie ist.
 
 /**
- * One row of the preview, one per waiting file (req-022, bug-025): a repo ×
- * task type with three files waiting is three rows, not one, so the list
- * shows the real backlog instead of just the next file in line.
+ * One row of the preview. Bugs and Requirements show one row per waiting
+ * file; every other task type only its next run (req-079, lifting bug-025's
+ * rule that kept them out altogether).
  */
 export type PreviewRow = {
   repo: string;
@@ -44,6 +43,9 @@ export type PreviewRow = {
     | { kind: "queue"; position: number }
     | { kind: "at"; at: string }; // ISO
 };
+
+/** Which .md files wait for a repo × task type (sorted, oldest first). */
+export type WaitingLookup = (repo: Repo, taskType: TaskType) => string[];
 
 export type PreviewDeps = {
   prepareRepo: (url: string, token: string) => Promise<{ dir: string }>;
@@ -59,66 +61,96 @@ const defaultDeps: PreviewDeps = {
 };
 
 /**
- * All of one entry's waiting .md files, oldest first — empty when the
- * ready/ folder has nothing, exactly like execute-step silently skips it.
- * Only called for file-driven entries; `buildPreview` filters out every
- * other kind before this runs.
+ * Read the waiting files of every active repo for every active task type with
+ * a file queue. Prepares each repo at most once and never throws: a repo that
+ * cannot be prepared simply has nothing waiting (its trouble already shows up
+ * in the Verlauf from the real run, req-020).
  */
-async function waitingMds(
-  entry: PreviewEntry,
-  dir: string,
-  deps: PreviewDeps,
-): Promise<string[]> {
-  const src = sourceFor(entry.taskType.id);
-  if (src.kind !== "file" || !src.base) return [];
-  const files = await deps.listReady(dir, readyDir(src.base));
-  return sortedMds(files);
-}
-
-/**
- * Build the full preview for the currently active repos/task types. Clones
- * each active repo at most once — the same working copy answers every task
- * type it has entries for — and never throws: a repo that cannot be prepared
- * simply contributes no rows (its trouble already shows up as a Verlauf error
- * from the real run, req-020).
- */
-export async function buildPreview(
+export async function readWaiting(
   repos: Repo[],
   taskTypes: TaskType[],
-  now: Date,
   token: string,
   deps: Partial<PreviewDeps> = {},
   /** Repo-IDs mit einem Lauf in Arbeit — deren Arbeitskopie bleibt, wie sie ist (bug-052). */
   busy: ReadonlySet<string> = new Set(),
-): Promise<PreviewRow[]> {
+): Promise<WaitingLookup> {
   const d: PreviewDeps = { ...defaultDeps, ...deps };
-  const fileDrivenTypes = taskTypes.filter((t) => sourceFor(t.id).kind === "file");
-  const entries = planPreview(repos, fileDrivenTypes, now);
-
-  const dirByRepoId = new Map<string, string | null>();
-  const rows: PreviewRow[] = [];
-  for (const entry of entries) {
-    if (!dirByRepoId.has(entry.repo.id) && busy.has(entry.repo.id)) {
-      dirByRepoId.set(entry.repo.id, d.workDir(entry.repo.url));
-    }
-    if (!dirByRepoId.has(entry.repo.id)) {
-      try {
-        const prepared = await d.prepareRepo(entry.repo.url, token);
-        dirByRepoId.set(entry.repo.id, prepared.dir);
-      } catch {
-        dirByRepoId.set(entry.repo.id, null); // unreachable: contributes no rows
+  const queueTypes = taskTypes.filter((t) => t.active && hasFileQueue(t));
+  const files = new Map<string, string[]>();
+  const key = (repoId: string, typeId: string) => `${repoId}\u0000${typeId}`;
+  if (queueTypes.length > 0) {
+    for (const repo of repos.filter((r) => r.active)) {
+      let dir: string | null;
+      if (busy.has(repo.id)) {
+        dir = d.workDir(repo.url);
+      } else {
+        try {
+          dir = (await d.prepareRepo(repo.url, token)).dir;
+        } catch {
+          dir = null; // unreachable: nothing waiting
+        }
+      }
+      if (!dir) continue;
+      for (const t of queueTypes) {
+        const base = sourceFor(t.id).base;
+        if (!base) continue;
+        const names = await d.listReady(dir, readyDir(base)).catch(() => []);
+        files.set(key(repo.id, t.id), sortedMds(names));
       }
     }
-    const dir = dirByRepoId.get(entry.repo.id);
-    if (!dir) continue;
+  }
+  return (repo, taskType) => files.get(key(repo.id, taskType.id)) ?? [];
+}
 
-    const mdNames = await waitingMds(entry, dir, d);
-    const due: PreviewRow["due"] =
-      entry.due.kind === "queue"
-        ? entry.due
-        : { kind: "at", at: entry.due.at.toISOString() };
-    for (const mdName of mdNames) {
-      rows.push({ repo: entry.repo.name, taskType: entry.taskType.label, mdName, due });
+/** Does every waiting file of this type get its own row (bugs, requirements)? */
+function showsEveryFile(taskType: TaskType): boolean {
+  return sourceFor(taskType.id).kind === "file";
+}
+
+function rowOf(item: QueueItem, due: PreviewRow["due"]): PreviewRow {
+  return {
+    repo: item.repo.name,
+    taskType: item.taskType.label,
+    mdName: item.mdName ?? RECURRING_MD_LABEL,
+    due,
+  };
+}
+
+/**
+ * The rows of the Warteliste (req-079): the queue in its own order, numbered
+ * from 0 (= "als nächstes"). Bugs and Requirements keep every waiting entry;
+ * every other type only its first, i.e. next, run. After the queue come the
+ * active types that are not due right now, with their next window start —
+ * same rule, one row per waiting bug/requirement, one for everything else.
+ */
+export function previewRows(
+  queue: QueueItem[],
+  repos: Repo[],
+  taskTypes: TaskType[],
+  now: Date,
+  waiting: WaitingLookup,
+): PreviewRow[] {
+  const rows: PreviewRow[] = [];
+  const shown = new Set<string>();
+  for (const item of queue) {
+    if (!showsEveryFile(item.taskType)) {
+      if (shown.has(item.taskType.id)) continue;
+      shown.add(item.taskType.id);
+    }
+    rows.push(rowOf(item, { kind: "queue", position: rows.length }));
+  }
+
+  for (const t of taskTypes) {
+    if (!t.active || isTaskDue(t, now)) continue;
+    const at = nextWindowStart(t, now);
+    if (!at) continue;
+    const later = planQueue(repos, [{ ...t, always: true }], now, {
+      waiting,
+      ranToday: () => false,
+    });
+    const items = showsEveryFile(t) ? later : later.slice(0, 1);
+    for (const item of items) {
+      rows.push(rowOf({ ...item, taskType: t }, { kind: "at", at: at.toISOString() }));
     }
   }
   return rows;

@@ -8,6 +8,7 @@ import {
   normalizeUrl,
 } from "./repos";
 import { checkReachable } from "./reachability";
+import { type RepoColor, defaultRepoColor } from "./repo-color";
 import {
   type ConvertResult,
   type ConvertSummary,
@@ -63,6 +64,8 @@ export async function addRepo(
     monitored: false,
     // req-047: a repo never self-assigns until someone switches it on for it.
     selfAssign: false,
+    // req-078: a new repo has its colour from the start — derived from its name.
+    color: defaultRepoColor(name),
   };
   const next = [...repos, repo]; // append = lowest priority
   await getStore().replace(next);
@@ -110,6 +113,19 @@ export async function setRepoModel(
 ): Promise<Repo[]> {
   const repos = await getStore().list();
   const next = repos.map((r) => (r.id === id ? { ...r, model } : r));
+  return getStore().replace(next);
+}
+
+/**
+ * Set the tone this repo carries in Aktivität and Verlauf (req-078). Several
+ * repos may share a tone — that is allowed, not warned about.
+ */
+export async function setRepoColor(
+  id: string,
+  color: RepoColor,
+): Promise<Repo[]> {
+  const repos = await getStore().list();
+  const next = repos.map((r) => (r.id === id ? { ...r, color } : r));
   return getStore().replace(next);
 }
 

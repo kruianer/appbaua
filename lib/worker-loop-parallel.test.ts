@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { runOnce, groupByRepo, type LoopDeps } from "./worker-loop";
+import { runOnce, type LoopDeps } from "./worker-loop";
 import { setStore, createMemoryStore } from "./store";
 import { setTaskStore, createMemoryTaskStore } from "./task-store";
 import {
@@ -28,7 +28,6 @@ import {
 import { defaultTaskTypes, type TaskType } from "./task-types";
 import type { Repo } from "./repos";
 import type { StepDecision } from "./execute-step";
-import { planRun } from "./scheduling";
 import { concurrentRepos } from "./run-log";
 
 // req-061: der Worker bearbeitet mehrere Repos gleichzeitig — je Repo ein
@@ -98,7 +97,9 @@ function rig(withWork: string[], over: Partial<LoopDeps> = {}) {
     setRunningStep: async () => {},
     clearRunningStep: async () => {},
     setPauseUntil: async () => {},
-    updatePreview: async () => {},
+    // A repo with work has one package waiting per type (req-079).
+    readWaiting: async () => (r, t) => (withWork.includes(r.name) ? [`${t.id}-1.md`] : []),
+    storePreview: async () => {},
     getPauseUntil: async () => null,
     isEnabled: async () => true,
     ...over,
@@ -215,15 +216,6 @@ describe("req-061: mehrere Repos gleichzeitig", () => {
     expect(r.maxPerRepo()).toBe(1);
   });
 
-  it("AC8: steht ein Repo mehrfach im Plan, bekommt es trotzdem nur eine Gruppe", () => {
-    const steps = planRun(FIVE.slice(0, 2), urgentTypes(), WED_18);
-    const groups = groupByRepo(steps);
-    expect(groups.map((g) => g.map((s) => `${s.repo.name}:${s.taskType.id}`))).toEqual([
-      ["A:bug", "A:requirement"],
-      ["B:bug", "B:requirement"],
-    ]);
-  });
-
   it("AC9: Obergrenze von 3 auf 1 → im nächsten Durchgang läuft genau einer", async () => {
     const first = rig(["A", "B", "C"]);
     await first.drain(runOnce({ n: 0 }, first.deps));
@@ -235,7 +227,8 @@ describe("req-061: mehrere Repos gleichzeitig", () => {
     await vi.waitFor(() => expect(second.active()).toEqual(["A"]));
     await second.drain(pass);
     expect(second.maxActive()).toBe(1);
-    expect(second.started()).toEqual(["A", "A", "B", "B", "C", "C"]);
+    // req-079: erst die Bugs aller Repos, dann ihre Requirements
+    expect(second.started()).toEqual(["A", "B", "C", "A", "B", "C"]);
   });
 
   it("ohne gesetzte Obergrenze arbeitet der Worker wie bisher nacheinander", async () => {
@@ -243,7 +236,7 @@ describe("req-061: mehrere Repos gleichzeitig", () => {
     const r = rig(["A", "B"]);
     await r.drain(runOnce({ n: 0 }, r.deps));
     expect(r.maxActive()).toBe(1);
-    expect(r.started()).toEqual(["A", "A", "B", "B"]);
+    expect(r.started()).toEqual(["A", "B", "A", "B"]);
   });
 
   it("ein ausgeschalteter Worker beginnt auch parallel keinen Lauf", async () => {
@@ -346,17 +339,17 @@ describe("req-061: ein Lauf schlägt fehl — die anderen arbeiten weiter", () =
     await vi.waitFor(() => expect(r.active()).toEqual(["A", "B", "C"]));
 
     r.finish("B", { kind: "error", message: "Tests rot" });
-    // B goes on with its own next step; A and C were never touched.
-    await vi.waitFor(() => expect(r.started().filter((n) => n === "B")).toHaveLength(2));
-    expect(r.active()).toEqual(["A", "B", "C"]);
-    r.finish("B", { kind: "error", message: "Tests rot" });
+    // req-079: der freie Platz geht an den nächsten Bug in der Folge — D;
+    // A und C laufen unberührt weiter.
     await vi.waitFor(() => expect(r.active()).toEqual(["A", "C", "D"]));
 
     await r.drain(pass);
     const entries = await logStore.list(0, 50);
-    const byRepo = (name: string) => entries.filter((e) => e.repo === name).map((e) => e.status);
+    const byRepo = (name: string) =>
+      entries.filter((e) => e.repo === name).map((e) => e.status).sort();
     expect(byRepo("A")).toEqual(["success", "success"]);
-    expect(byRepo("B")).toEqual(["error", "error"]);
+    // B's Bug failed; its Requirement still came at its turn.
+    expect(byRepo("B")).toEqual(["error", "success"]);
     expect(byRepo("C")).toEqual(["success", "success"]);
     expect(byRepo("D")).toEqual(["success", "success"]);
   });
@@ -602,8 +595,9 @@ describe("bug-052: die Nachschau lässt laufende Repos in Ruhe", () => {
         new Promise<void>((resolve) => {
           release = resolve;
         }),
-      updatePreview: async (busy) => {
-        busyAtPreview.push(busy ? [...busy].sort() : []);
+      readWaiting: async (_repos, _types, busy) => {
+        busyAtPreview.push([...busy].sort());
+        return (r, t) => (withWork.includes(r.name) ? [`${t.id}-1.md`] : []);
       },
     });
     const pass = runOnce({ n: 0 }, r.deps);

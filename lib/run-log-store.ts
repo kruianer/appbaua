@@ -13,8 +13,6 @@ import { BUDGET_SKIP_PREFIX } from "./budget";
 // tests. Retention (> LOG_MAX_AGE_DAYS old OR > LOG_MAX_ROWS, oldest first) is
 // applied on every append.
 
-export type TodayMetrics = { done: number; errors: number };
-
 export interface RunLogStore {
   append(entry: NewRunLogEntry): Promise<RunLogEntry>;
   /**
@@ -28,10 +26,6 @@ export interface RunLogStore {
   /** Newest first, paginated. */
   list(offset: number, limit: number): Promise<RunLogEntry[]>;
   count(): Promise<number>;
-  /** Completed steps (success+error) with startedAt >= sinceIso, and how many failed. */
-  metricsSince(sinceIso: string): Promise<TodayMetrics>;
-  /** The most recent 'error' entry, or null. */
-  lastError(): Promise<RunLogEntry | null>;
   /**
    * How many of the given task-type labels this repo worked off
    * successfully since sinceIso — the weekly-budget count (req-044).
@@ -146,14 +140,6 @@ export function createFileRunLogStore(): RunLogStore {
     async count() {
       return (await readAll()).length;
     },
-    async metricsSince(sinceIso) {
-      const all = await readAll();
-      return computeMetrics(all, sinceIso);
-    },
-    async lastError() {
-      const all = await readAll();
-      return findLastError(all);
-    },
     async countSuccessSince(repoName, taskTypeLabels, sinceIso) {
       const all = await readAll();
       return countSuccess(all, repoName, taskTypeLabels, sinceIso);
@@ -210,29 +196,6 @@ function findLastForRepo(
   return null;
 }
 
-function computeMetrics(
-  entries: RunLogEntry[],
-  sinceIso: string,
-): { done: number; errors: number } {
-  const since = new Date(sinceIso).getTime();
-  const completed = entries.filter(
-    (e) =>
-      (e.status === "success" || e.status === "error") &&
-      new Date(e.startedAt).getTime() >= since,
-  );
-  return {
-    done: completed.length,
-    errors: completed.filter((e) => e.status === "error").length,
-  };
-}
-
-function findLastError(entries: RunLogEntry[]): RunLogEntry | null {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].status === "error") return entries[i];
-  }
-  return null;
-}
-
 export function createMemoryRunLogStore(
   initial: RunLogEntry[] = [],
 ): RunLogStore {
@@ -269,12 +232,6 @@ export function createMemoryRunLogStore(
     },
     async count() {
       return entries.length;
-    },
-    async metricsSince(sinceIso) {
-      return computeMetrics(entries, sinceIso);
-    },
-    async lastError() {
-      return findLastError(entries);
     },
     async countSuccessSince(repoName, taskTypeLabels, sinceIso) {
       return countSuccess(entries, repoName, taskTypeLabels, sinceIso);

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { buildPreview, type PreviewDeps } from "./preview";
+import { previewRows, readWaiting, type PreviewDeps } from "./preview";
+import { planQueue, ranTodayFrom } from "./scheduling";
 import { defaultTaskTypes, emptySchedule, type TaskType } from "./task-types";
 import type { Repo } from "./repos";
 
@@ -24,6 +25,23 @@ function deps(over: Partial<PreviewDeps> = {}): PreviewDeps {
   };
 }
 
+/**
+ * What the worker loop does when it plans: read the waiting files, build the
+ * queue, turn it into rows (req-079).
+ */
+async function buildPreview(
+  repos: Repo[],
+  taskTypes: TaskType[],
+  now: Date,
+  token: string,
+  d: Partial<PreviewDeps>,
+  busy: ReadonlySet<string> = new Set(),
+) {
+  const waiting = await readWaiting(repos, taskTypes, token, d, busy);
+  const queue = planQueue(repos, taskTypes, now, { waiting, ranToday: ranTodayFrom([], now) });
+  return previewRows(queue, repos, taskTypes, now, waiting);
+}
+
 describe("buildPreview (req-022)", () => {
   it("AC: a file-driven type shows every waiting file, oldest first (bug-025)", async () => {
     const [bug] = defaultTaskTypes();
@@ -44,7 +62,7 @@ describe("buildPreview (req-022)", () => {
     expect(rows).toEqual([]);
   });
 
-  it("AC: a recurring type produces NO rows (bug-025) — only bugs/requirements belong here", async () => {
+  it("req-079: a recurring type stands in the list with its next run (lifts bug-025)", async () => {
     const review: TaskType = {
       id: "code-review",
       label: "Code-Review",
@@ -53,7 +71,14 @@ describe("buildPreview (req-022)", () => {
       schedule: emptySchedule(),
     };
     const rows = await buildPreview([repo()], [review], WED_18, "tok", deps());
-    expect(rows).toEqual([]);
+    expect(rows).toEqual([
+      {
+        repo: "appbaua",
+        taskType: "Code-Review",
+        mdName: "wiederkehrende Aufgabe",
+        due: { kind: "queue", position: 0 },
+      },
+    ]);
   });
 
   it("AC: an 'always' type due now gets a queue position", async () => {
@@ -105,6 +130,93 @@ describe("buildPreview (req-022)", () => {
       deps({ prepareRepo, listReady: vi.fn(async () => ["x.md"]) }),
     );
     expect(prepareRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it("only recurring types due → no repo is cloned at all", async () => {
+    const review = defaultTaskTypes().filter((t) => t.id === "code-review");
+    const prepareRepo = vi.fn(async () => ({ dir: "/work/appbaua" }));
+    await buildPreview([repo()], review, WED_18, "tok", deps({ prepareRepo }));
+    expect(prepareRepo).not.toHaveBeenCalled();
+  });
+});
+
+describe("Warteliste = Folge (req-079)", () => {
+  const knipsa = repo({ id: "k", name: "knipsa", url: "github.com/x/knipsa" });
+  const wegfara = repo({ id: "w", name: "wegfara", url: "github.com/x/wegfara" });
+  const byDir = (map: Record<string, string[]>) =>
+    deps({
+      prepareRepo: vi.fn(async (url: string) => ({ dir: url })),
+      listReady: vi.fn(async (dir: string, rel: string) => map[`${dir}:${rel}`] ?? []),
+    });
+
+  it("AC10: knipsa zwei Fehler, wegfara einer → drei Einträge mit den Positionen 1, 2, 3 in dieser Reihenfolge", async () => {
+    const rows = await buildPreview(
+      [knipsa, wegfara],
+      defaultTaskTypes(),
+      WED_18,
+      "tok",
+      byDir({
+        "github.com/x/knipsa:delivery/bugs/ready": ["bug-002.md", "bug-001.md"],
+        "github.com/x/wegfara:delivery/bugs/ready": ["bug-005.md"],
+      }),
+    );
+    const bugs = rows.filter((r) => r.taskType === "Bugs");
+    expect(bugs.map((r) => `${r.repo}:${r.mdName}`)).toEqual([
+      "knipsa:bug-001.md",
+      "knipsa:bug-002.md",
+      "wegfara:bug-005.md",
+    ]);
+    // Angezeigt als 1, 2, 3 — intern ab 0 gezählt.
+    expect(bugs.map((r) => r.due)).toEqual([
+      { kind: "queue", position: 0 },
+      { kind: "queue", position: 1 },
+      { kind: "queue", position: 2 },
+    ]);
+  });
+
+  it("AC11: Doku ist für fünf Repos fällig → Doku steht mit genau einem Eintrag da", async () => {
+    const five = ["a", "b", "c", "d", "e"].map((n) =>
+      repo({ id: n, name: n, url: `github.com/x/${n}` }),
+    );
+    const doku = defaultTaskTypes().filter((t) => t.id === "doku");
+    const rows = await buildPreview(five, doku, WED_18, "tok", deps());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ taskType: "Doku", repo: "a" });
+  });
+
+  it("die übrigen Arten stehen nach den Fehlern und Requirements, jede einmal, durchnummeriert", async () => {
+    const rows = await buildPreview(
+      [knipsa, wegfara],
+      defaultTaskTypes(),
+      WED_18,
+      "tok",
+      byDir({
+        "github.com/x/wegfara:delivery/requirements/ready": ["req-001.md"],
+        "github.com/x/knipsa:delivery/bugs/ready": ["bug-001.md"],
+      }),
+    );
+    expect(rows.map((r) => r.taskType)).toEqual([
+      "Bugs",
+      "Requirements",
+      "Code-Review",
+      "Security",
+      "Doku",
+      "Ideen",
+    ]);
+    expect(rows.map((r) => (r.due.kind === "queue" ? r.due.position : -1))).toEqual([
+      0, 1, 2, 3, 4, 5,
+    ]);
+  });
+
+  it("AC14: ein abgeschaltetes Repo steht mit keiner Datei in der Warteliste", async () => {
+    const rows = await buildPreview(
+      [knipsa, { ...wegfara, active: false }],
+      defaultTaskTypes(),
+      WED_18,
+      "tok",
+      byDir({ "github.com/x/wegfara:delivery/bugs/ready": ["bug-005.md"] }),
+    );
+    expect(rows.some((r) => r.repo === "wegfara")).toBe(false);
   });
 });
 

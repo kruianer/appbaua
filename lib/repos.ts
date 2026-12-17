@@ -1,6 +1,8 @@
 // Domain type + pure helpers for the repo list. No I/O here so these are
 // trivially unit-testable and shared between server and tests.
 
+import type { RepoColor } from "./repo-color";
+
 /**
  * The Claude models a repo can be worked with (req-028), each the current (5)
  * version. `sonnet` is the default — easy on rate limits; `opus` is picked
@@ -53,6 +55,13 @@ export type Repo = {
    * turns it on for that repo deliberately.
    */
   selfAssign?: boolean;
+  /**
+   * The tone this repo carries in the Aktivität and the Verlauf (req-078),
+   * one of the twelve in lib/repo-color. Several repos may share a tone.
+   * Unset on repos from before req-078 — the stores backfill the tone
+   * derived from the name, so every repo read has a colour.
+   */
+  color?: RepoColor;
 };
 
 /**

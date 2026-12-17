@@ -4,6 +4,12 @@ import type { ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { Repo, RepoModel } from "@/lib/repos";
 import { REPO_MODELS, REPO_MODEL_LABELS } from "@/lib/repos";
+import {
+  type RepoColor,
+  REPO_TONES,
+  defaultRepoColor,
+  toneCss,
+} from "@/lib/repo-color";
 
 // req-066: die Einstellungen eines aufgeklappten Repos. Früher eine einzige
 // umbrechende Flex-Reihe (req-030); jetzt beschriftete Zeilen — links, worum
@@ -119,6 +125,7 @@ export function RepoSettings({
   result,
   onConvert,
   onModel,
+  onColor,
   onBudgetChange,
   onBudgetCommit,
   onToggleMonitored,
@@ -134,12 +141,17 @@ export function RepoSettings({
   result?: { ok: boolean; text: string };
   onConvert: () => void;
   onModel: (model: RepoModel) => void;
+  /** req-078: einen der zwölf Töne für Aktivität und Verlauf wählen. */
+  onColor: (color: RepoColor) => void;
   onBudgetChange: (value: number | null) => void;
   onBudgetCommit: () => void;
   onToggleMonitored: () => void;
   onToggleSelfAssign: () => void;
 }) {
   const r = repo;
+  // req-078: die Farbe hat immer einen Wert — ohne gespeicherten Ton der
+  // aus dem Namen vorbelegte.
+  const color = r.color ?? defaultRepoColor(r.name);
   return (
     <div
       data-repo-settings
@@ -179,6 +191,45 @@ export function RepoSettings({
                 </option>
               ))}
             </select>
+          }
+        />
+        {/* req-078: der Ton dieses Repos in Aktivität und Verlauf — einer
+            aus zwölf. Mehrere Repos dürfen denselben haben, ohne Warnung. */}
+        <SettingRow
+          label="Farbe"
+          control={
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "var(--space-2)",
+                flex: "none",
+              }}
+            >
+              <span
+                data-color-swatch
+                aria-hidden
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  flex: "none",
+                  background: toneCss(color),
+                }}
+              />
+              <select
+                aria-label={`${r.name}: Farbe`}
+                value={color}
+                onChange={(e) => onColor(e.target.value as RepoColor)}
+                style={fieldStyle}
+              >
+                {REPO_TONES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </span>
           }
         />
         {/* req-044: wie viele Bugs+Requirements der Worker hier pro Woche

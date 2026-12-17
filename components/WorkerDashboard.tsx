@@ -1,11 +1,17 @@
 "use client";
 
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type TouchEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
 import { RECURRING_MD_LABEL } from "@/lib/run-log";
 import type { RunningStep } from "@/lib/worker-status";
-import { Tile } from "./Tile";
+import { type RepoColorMap, repoColorCss } from "@/lib/repo-color";
 
 /** DashboardData plus the "Nächste Aktivitäten" preview (req-022). */
 type StatusResponse = DashboardData & { preview: PreviewRow[] };
@@ -75,14 +81,28 @@ const PHASE_META: Record<
  * use (req-027) and the live Claude output — the latter only while it runs;
  * afterwards the result is in the Verlauf (req-004).
  */
-function RunDetails({ run, nowMs }: { run: RunningStep; nowMs: number }) {
+function RunDetails({
+  run,
+  nowMs,
+  repoColors,
+}: {
+  run: RunningStep;
+  nowMs: number;
+  repoColors?: RepoColorMap;
+}) {
+  // req-078: a stripe in the repo's tone at the left edge — the name stands
+  // right beside it in the first line, so the colour never stands alone.
+  const color = repoColorCss(run.repo, repoColors);
   return (
     <div
       data-run={run.repo}
+      data-repo-stripe={color}
       style={{
         display: "flex",
         flexDirection: "column",
         gap: "var(--space-2)",
+        borderLeft: `3px solid ${color}`,
+        paddingLeft: "var(--space-3)",
       }}
     >
       <div style={{ fontSize: 15, lineHeight: 1.3 }}>
@@ -105,8 +125,8 @@ function RunDetails({ run, nowMs }: { run: RunningStep; nowMs: number }) {
             alignSelf: "flex-start",
             fontSize: 11,
             fontWeight: 600,
-            color: "var(--color-accent-300)",
-            border: "1px solid var(--color-accent)",
+            color: `color-mix(in srgb, ${color} 80%, var(--color-text))`,
+            border: `1px solid color-mix(in srgb, ${color} 55%, transparent)`,
             padding: "1px 8px",
             borderRadius: 999,
           }}
@@ -152,7 +172,15 @@ function RunDetails({ run, nowMs }: { run: RunningStep; nowMs: number }) {
  * the chosen repo stays chosen. When the chosen run itself ends, the tab now
  * at its place (or the last one) takes over, so the panel never goes blank.
  */
-function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
+function RunTabs({
+  runs,
+  nowMs,
+  repoColors,
+}: {
+  runs: RunningStep[];
+  nowMs: number;
+  repoColors?: RepoColorMap;
+}) {
   // The chosen repo and where its tab stood, so that a run that ends can hand
   // over to the tab now at its place.
   const [chosen, setChosen] = useState<{ repo: string; at: number } | null>(null);
@@ -208,6 +236,9 @@ function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
       >
         {runs.map((run, i) => {
           const selected = i === index;
+          // req-078: each tab carries a dot in its repo's tone, which pulses
+          // while the run works (still under "Bewegung reduzieren").
+          const color = repoColorCss(run.repo, repoColors);
           return (
             <button
               key={run.repo}
@@ -223,10 +254,14 @@ function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
                 if (e.key === "ArrowLeft") select(i - 1);
               }}
               style={{
+                ["--repo" as string]: color,
                 flex: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
                 maxWidth: "100%",
                 minHeight: 32,
-                padding: "4px 12px",
+                padding: "4px 12px 4px 10px",
                 borderRadius: 999,
                 fontSize: 13,
                 fontWeight: selected ? 600 : 400,
@@ -237,11 +272,12 @@ function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
                 textAlign: "left",
                 color: selected ? "var(--color-text)" : muted(70),
                 background: selected
-                  ? "color-mix(in srgb, var(--color-accent) 28%, transparent)"
+                  ? `color-mix(in srgb, ${color} 26%, transparent)`
                   : "transparent",
-                border: `1px solid ${selected ? "var(--color-accent)" : muted(20)}`,
-              }}
+                border: `1px solid ${selected ? color : muted(20)}`,
+              } as CSSProperties}
             >
+              <span className="repo-dot" data-repo-dot={color} aria-hidden />
               {run.repo}
             </button>
           );
@@ -256,13 +292,18 @@ function RunTabs({ runs, nowMs }: { runs: RunningStep[]; nowMs: number }) {
         // Vertical scrolling stays with the browser; sideways is the swipe.
         style={{ touchAction: "pan-y" }}
       >
-        <RunDetails run={current} nowMs={nowMs} />
+        <RunDetails run={current} nowMs={nowMs} repoColors={repoColors} />
       </div>
     </div>
   );
 }
 
-export function WorkerDashboard() {
+export function WorkerDashboard({
+  repoColors,
+}: {
+  /** req-078: Repo-Name → Ton; fehlt ein Repo, gilt der aus dem Namen. */
+  repoColors?: RepoColorMap;
+} = {}) {
   const [data, setData] = useState<StatusResponse | null>(null);
   const [nowMs, setNowMs] = useState(() => 0);
 
@@ -415,48 +456,23 @@ export function WorkerDashboard() {
           </div>
         )}
         {runs.length > 1 ? (
-          <RunTabs runs={runs} nowMs={nowMs} />
+          <RunTabs runs={runs} nowMs={nowMs} repoColors={repoColors} />
         ) : (
           runs.map((run) => (
-            <RunDetails key={run.repo} run={run} nowMs={nowMs} />
+            <RunDetails
+              key={run.repo}
+              run={run}
+              nowMs={nowMs}
+              repoColors={repoColors}
+            />
           ))
         )}
       </div>
 
-      {/* Dashboard tiles */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "var(--space-2)",
-          marginTop: "var(--space-2)",
-        }}
-      >
-        <Tile
-          label="Heute"
-          value={data ? `${data.today.done}` : "–"}
-          sub={data ? `${data.today.errors} Fehler` : ""}
-        />
-        <Tile
-          label="Aktive Repos"
-          value={data ? `${data.activeRepos}` : "–"}
-          sub={data ? `von ${data.totalRepos}` : ""}
-        />
-        <Tile
-          label="Fällige Typen"
-          value={data ? `${data.dueTypes}` : "–"}
-          sub="jetzt"
-        />
-        <Tile
-          label="Letzter Fehler"
-          value={data?.lastError ? hhmm(data.lastError.at) : "—"}
-          sub={data?.lastError ? "" : "Kein Fehler bisher"}
-        />
-      </div>
-
-      {/* req-022: "Nächste Aktivitäten" — what the worker will do next, in the
-          same order it actually works (repo outer, task type inner, bug-008),
-          rebuilt by the worker itself after every pass. */}
+      {/* req-022: "Nächste Aktivitäten" — what the worker will do next. Since
+          req-079 it is the worker's own queue, position for position
+          (urgency first, repo priority second), rebuilt by the worker every
+          time a run ends; the 5s poll picks it up without a reload. */}
       <div
         style={{
           fontSize: 10,
@@ -498,6 +514,14 @@ export function WorkerDashboard() {
                 }}
               >
                 <span style={{ fontWeight: 600, fontSize: 14, minWidth: 0 }}>
+                  {row.due.kind === "queue" && (
+                    <span
+                      aria-label={`Position ${row.due.position + 1}`}
+                      style={{ color: muted(55), fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {row.due.position + 1}.{" "}
+                    </span>
+                  )}
                   {row.taskType} × {row.repo}
                 </span>
                 <span

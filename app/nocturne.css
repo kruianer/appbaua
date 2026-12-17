@@ -285,6 +285,21 @@ a:visited {
     transform: scale(0.7);
   }
 }
+/* req-078: der Farbpunkt eines laufenden Repos pulst — bei "Bewegung
+   reduzieren" steht er still. Die Farbe kommt je Repo aus --repo. */
+.repo-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--repo);
+  animation: wpulse 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .repo-dot {
+    animation: none;
+  }
+}
 @keyframes wprog {
   0% {
     transform: translateX(-100%);

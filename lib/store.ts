@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { type Repo, DEFAULT_REPO_MODEL } from "./repos";
+import { defaultRepoColor, isRepoColor } from "./repo-color";
 
 // Persistence for the repo list.
 //
@@ -20,7 +21,7 @@ export interface RepoStore {
 /**
  * Backfill for a persisted repo written before a field existed: `model`
  * (req-028), `monitored` (req-032), `weeklyBudget` (req-044) and
- * `selfAssign` (req-047). Reading such a row as a Repo would silently
+ * `selfAssign` (req-047) and `color` (req-078). Reading such a row as a Repo would silently
  * produce `undefined` rather than the documented default. Cheap and
  * idempotent — a repo that already has all four passes through unchanged.
  */
@@ -31,6 +32,8 @@ function withDefaults(repos: Repo[]): Repo[] {
     monitored: r.monitored ?? false,
     weeklyBudget: r.weeklyBudget ?? null,
     selfAssign: r.selfAssign ?? false,
+    // req-078: a repo without a stored tone gets the one derived from its name.
+    color: isRepoColor(r.color) ? r.color : defaultRepoColor(r.name),
   }));
 }
 

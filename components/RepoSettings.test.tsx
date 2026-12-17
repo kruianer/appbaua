@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RepoSettings } from "./RepoSettings";
 import type { Repo } from "@/lib/repos";
+import { REPO_COLORS, defaultRepoColor } from "@/lib/repo-color";
 
 // req-066: die Einstellungen eines aufgeklappten Repos als beschriftete
 // Zeilen; das Umstellen abgesetzt darunter, mit seiner Meldung als Block.
@@ -26,6 +27,7 @@ function renderSettings(
     convertDisabled: false,
     onConvert: vi.fn(),
     onModel: vi.fn(),
+    onColor: vi.fn(),
     onBudgetChange: vi.fn(),
     onBudgetCommit: vi.fn(),
     onToggleMonitored: vi.fn(),
@@ -47,16 +49,18 @@ describe("Repo-Einstellungen — Zeilen (req-066)", () => {
     const rows = settingRows(container);
     expect(rows.map((r) => r.dataset.setting)).toEqual([
       "Modell",
+      "Farbe",
       "Wochenbudget",
       "überwachen",
       "Selbstauftrag",
     ]);
     const controls: Record<string, () => HTMLElement> = {
       Modell: () => within(rows[0]).getByLabelText("appbaua: Modell"),
-      Wochenbudget: () => within(rows[1]).getByLabelText("appbaua: Wochenbudget"),
-      überwachen: () => within(rows[2]).getByRole("switch", { name: "appbaua überwachen" }),
+      Farbe: () => within(rows[1]).getByLabelText("appbaua: Farbe"),
+      Wochenbudget: () => within(rows[2]).getByLabelText("appbaua: Wochenbudget"),
+      überwachen: () => within(rows[3]).getByRole("switch", { name: "appbaua überwachen" }),
       Selbstauftrag: () =>
-        within(rows[3]).getByRole("switch", { name: "appbaua Selbstauftrag" }),
+        within(rows[4]).getByRole("switch", { name: "appbaua Selbstauftrag" }),
     };
     for (const row of rows) {
       const label = row.querySelector("[data-setting-label]")!;
@@ -99,7 +103,7 @@ describe("Repo-Einstellungen — Zeilen (req-066)", () => {
     const { container } = renderSettings({ columns: 2 });
     const grid = container.querySelector<HTMLElement>("[data-settings-grid]")!;
     expect(grid.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
-    expect(settingRows(container)).toHaveLength(4);
+    expect(settingRows(container)).toHaveLength(5);
   });
 });
 
@@ -213,5 +217,47 @@ describe("Repo-Einstellungen — Wochenbudget (req-066)", () => {
     });
     expect(container.querySelector("[data-budget-usage]")).toBeNull();
     expect(screen.queryByText(/verbraucht/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Repo-Einstellungen — Farbe (req-078)", () => {
+  const ischenka: Repo = {
+    id: "r9",
+    name: "ischenka",
+    url: "github.com/kruianer/ischenka",
+    active: true,
+    model: "sonnet",
+    monitored: false,
+  };
+
+  it("AC1: die Farbe steht zur Auswahl und hat schon einen Wert — auch ohne gespeicherten Ton", () => {
+    renderSettings({ repo: ischenka });
+    const select = screen.getByLabelText<HTMLSelectElement>("ischenka: Farbe");
+    expect(select.value).toBe(defaultRepoColor("ischenka"));
+    expect(REPO_COLORS).toContain(select.value);
+  });
+
+  it("AC1: ein gespeicherter Ton ist vorausgewählt", () => {
+    renderSettings({ repo: { ...ischenka, color: "tuerkis" } });
+    const select = screen.getByLabelText<HTMLSelectElement>("ischenka: Farbe");
+    expect(select.value).toBe("tuerkis");
+    expect(select.selectedOptions[0]).toHaveTextContent("Türkis");
+  });
+
+  it("AC2: die Farbauswahl bietet genau zwölf Töne", () => {
+    renderSettings({ repo: ischenka });
+    const select = screen.getByLabelText("ischenka: Farbe");
+    const options = within(select).getAllByRole("option");
+    expect(options).toHaveLength(12);
+    expect(new Set(options.map((o) => (o as HTMLOptionElement).value)).size).toBe(12);
+  });
+
+  it("wählen meldet den Ton nach oben", () => {
+    const onColor = vi.fn();
+    renderSettings({ repo: { ...ischenka, color: "tuerkis" }, onColor });
+    fireEvent.change(screen.getByLabelText("ischenka: Farbe"), {
+      target: { value: "koralle" },
+    });
+    expect(onColor).toHaveBeenCalledWith("koralle");
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { RunLog } from "./RunLog";
 import { type RunLogEntry, RECURRING_MD } from "@/lib/run-log";
+import { defaultRepoColor, toneCss } from "@/lib/repo-color";
 
 // Verlauf tab (req-015): every entry names the .md the run worked off, right
 // under "Task-Typ × Repo". The entries come from /api/run-log, so the component
@@ -242,14 +243,102 @@ describe("Verlauf — gleichzeitige Läufe (req-061)", () => {
     const { container } = render(<RunLog />);
     await screen.findByText("Requirements × D");
 
-    const lines = [...container.querySelectorAll("[data-concurrent]")].map((n) => n.textContent);
+    // req-078: die Nachbarn stehen als einzelne Marken, nicht als Wortkette.
+    const lines = [...container.querySelectorAll("[data-concurrent]")].map((n) =>
+      [...n.querySelectorAll<HTMLElement>("[data-concurrent-repo]")].map(
+        (p) => p.dataset.concurrentRepo,
+      ),
+    );
     expect(lines).toEqual([
-      "gleichzeitig mit A, B",
-      "gleichzeitig mit A, C",
-      "gleichzeitig mit B, C",
+      ["A", "B"],
+      ["A", "C"],
+      ["B", "C"],
     ]);
+    for (const n of container.querySelectorAll("[data-concurrent]")) {
+      expect(n).toHaveTextContent(/^gleichzeitig mit/);
+    }
     // D lief allein — keine Zeile.
     const d = screen.getByText("Requirements × D").closest(".card");
     expect(d?.querySelector("[data-concurrent]")).toBeNull();
+  });
+});
+
+describe("Verlauf — Farbe je Repo (req-078)", () => {
+  const t = (h: number, m: number) => new Date(2026, 11, 16, h, m).toISOString();
+  const colors = {
+    appbaua: "lavendel",
+    uftischa: "rosa",
+    knipsa: "blau",
+    ischenka: "tuerkis",
+  } as const;
+
+  it("AC8: die Karte eines appbaua-Laufs trägt links einen Streifen in der Farbe von appbaua", async () => {
+    stubLog([entry({ repo: "appbaua", taskType: "Code-Review" })]);
+    const { container } = render(<RunLog repoColors={{ ...colors }} />);
+    await screen.findByText("Code-Review × appbaua");
+    const card = container.querySelector<HTMLElement>(".card")!;
+    expect(card.dataset.repoStripe).toBe(toneCss("lavendel"));
+    expect(card.style.borderLeftWidth).toBe("3px");
+    expect(card.style.borderLeftStyle).toBe("solid");
+  });
+
+  it("AC9/AC12: gleichzeitig mit uftischa und knipsa — zwei einzelne Marken, jede in ihrer Farbe und mit ihrem Namen", async () => {
+    stubLog([
+      entry({ id: 3, repo: "knipsa", startedAt: t(8, 55), endedAt: t(9, 5) }),
+      entry({ id: 2, repo: "uftischa", startedAt: t(8, 52), endedAt: t(9, 0) }),
+      entry({ id: 1, repo: "ischenka", startedAt: t(8, 51), endedAt: t(9, 13) }),
+    ]);
+    render(<RunLog repoColors={{ ...colors }} />);
+    const card = (await screen.findByText("Requirements × ischenka")).closest(".card")!;
+    const pills = [...card.querySelectorAll<HTMLElement>("[data-concurrent-repo]")];
+    expect(pills.map((p) => p.textContent).sort()).toEqual(["knipsa", "uftischa"]);
+    for (const p of pills) {
+      expect(p.dataset.repoColor).toBe(toneCss(colors[p.textContent as "knipsa" | "uftischa"]));
+    }
+    // Keine Wortkette mehr.
+    expect(card).not.toHaveTextContent("uftischa, knipsa");
+  });
+
+  it("AC11: ein gescheiterter uftischa-Lauf — Streifen in der Farbe von uftischa, rot ist allein die Statusmarke", async () => {
+    stubLog([
+      entry({ repo: "uftischa", status: "error", message: "Nachweis misslungen" }),
+    ]);
+    const { container } = render(<RunLog repoColors={{ ...colors }} />);
+    const badge = await screen.findByText("Fehler");
+    const card = container.querySelector<HTMLElement>(".card")!;
+    expect(card.dataset.repoStripe).toBe(toneCss("rosa"));
+    // Die Karte selbst bekommt keine Fehlerfarbe — weder Rahmen noch Hintergrund.
+    const style = card.getAttribute("style") ?? "";
+    expect(style).not.toMatch(/f0a3a3|color-bad|240, 163, 163/);
+    expect(badge).toHaveStyle({ color: "#f0a3a3" });
+    // Kein Repo-Ton ist das Rot der Statusmarke.
+    expect(Object.values(colors).map(toneCss)).not.toContain("#f0a3a3");
+  });
+
+  it("AC12: jeder Farbstreifen steht neben dem Repo-Namen", async () => {
+    stubLog([
+      entry({ id: 2, repo: "knipsa" }),
+      entry({ id: 1, repo: "appbaua" }),
+    ]);
+    const { container } = render(<RunLog repoColors={{ ...colors }} />);
+    await screen.findByText("Requirements × knipsa");
+    for (const card of container.querySelectorAll<HTMLElement>("[data-repo-stripe]")) {
+      const name = Object.entries(colors).find(
+        ([, c]) => toneCss(c) === card.dataset.repoStripe,
+      )![0];
+      expect(card).toHaveTextContent(name);
+    }
+  });
+
+  it("ein Repo ohne bekannten Ton bekommt den aus seinem Namen — ein Eintrag ohne Repo keinen Streifen", async () => {
+    stubLog([
+      entry({ id: 2, repo: "frischling" }),
+      entry({ id: 1, repo: undefined, taskType: undefined, status: "idle", message: "nichts zu tun" }),
+    ]);
+    const { container } = render(<RunLog />);
+    await screen.findByText("Requirements × frischling");
+    const cards = container.querySelectorAll<HTMLElement>(".card");
+    expect(cards[0].dataset.repoStripe).toBe(toneCss(defaultRepoColor("frischling")));
+    expect(cards[1].dataset.repoStripe).toBeUndefined();
   });
 });

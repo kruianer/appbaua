@@ -28,7 +28,7 @@ import type { RunLogEntry } from "./run-log";
 // trick the idea task uses. Unlike every other type it also needs a switch
 // PER REPO (see Repo.selfAssign in repos.ts), because running everywhere by
 // accident is exactly what it must not do; that extra gate lives in
-// scheduling.ts (planRun), not here.
+// scheduling.ts (planQueue), not here.
 
 // req-058 adds the eighth shape, "idea-release": a queue like feedback, fed by
 // the operator — an approved idea is moved into delivery/idea/ready/. Claude

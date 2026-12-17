@@ -48,7 +48,19 @@ import type { NetworkAbortCounts } from "./network-abort-store";
 import type { IdeaMentions } from "./idea-reminder-store";
 import { NO_FEEDBACK_ACTION_MESSAGE, OOM_KILL_MESSAGE } from "./claude-runner";
 import { RELEASE_INFO_MARKER } from "./release-info";
-import { probeDev, OWN_STATE_NOT_DELIVERED_MESSAGE, WORKER_PROOF_DEFERRED_MESSAGE, type DevCommitState } from "./dev-proof";
+import {
+  probeDev,
+  devNeedsLogin,
+  DEV_PROOF_SKIPPED_LABEL,
+  DEV_STATE_UNCONFIRMED_MESSAGE,
+  DEV_UNREACHABLE_MESSAGE,
+  MISSING_PREREQUISITE_LABEL,
+  NO_ACCESS_SECTION_REASON,
+  NO_PROOF_KEY_REASON,
+  OWN_STATE_NOT_DELIVERED_MESSAGE,
+  WORKER_PROOF_DEFERRED_MESSAGE,
+  type DevCommitState,
+} from "./dev-proof";
 import {
   GIVE_UP_LIMIT_MESSAGE,
   GIVE_UP_NO_PROGRESS_MESSAGE,
@@ -202,6 +214,8 @@ function deps(over: Partial<ExecuteDeps> = {}): Partial<ExecuteDeps> {
       async (_url: string, _commit: string | null): Promise<DevCommitState> => ({ state: "unbekannt" }),
     ),
     devProofKey: vi.fn(() => null as string | null),
+    // dev verlangt keine Anmeldung by default (req-080); die req-080-Tests sagen, was sie wollen.
+    devNeedsLogin: vi.fn(async (_url: string) => false),
     // Nothing waits on the default branch only by default (bug-044).
     findStranded: vi.fn(async (_dir: string, _branch: string, _base: string) => null),
     setCurrentMd: vi.fn(async (_md: string | null) => {}),
@@ -4901,23 +4915,6 @@ describe("executeStep — Nachweis in dev (req-059)", () => {
     expect(d.message).toContain("dev-Umgebung nicht erreichbar");
   });
 
-  it("AC5: a repo naming no dev URL cannot be proven either", async () => {
-    const d = await executeStep(
-      repo,
-      requirement,
-      [],
-      deps({
-        listReady: folders({ ready: [MD] }),
-        runClaude: runs(WORK_DONE, { ok: true, report: "DEV-NACHWEIS: gelungen" }),
-        readRepoFile: vi.fn(async () => null),
-        probeDev: (url) => probeDev(url),
-      }),
-    );
-    if (d.kind !== "error") throw new Error("expected error");
-    expect(d.message).toContain("dev-Umgebung nicht erreichbar");
-    expect(d.message).toContain("keine dev-URL");
-  });
-
   it("AC6: no access key and no password in the proof the Verlauf carries", async () => {
     const d = await executeStep(
       repo,
@@ -5063,6 +5060,220 @@ describe("executeStep — Nachweis in dev: Zugang und laufender Stand (bug-045)"
     expect(d.message).toContain("dev liefert den neuen Stand nicht aus");
     expect(d.message).toContain("ef77799aaaa");
     expect(d.message).toContain("282a765");
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/failed/req-001.md",
+    );
+  });
+});
+
+// req-080: der Nachweis prüft seine Voraussetzungen, bevor er beginnt.
+describe("executeStep — Voraussetzungen des Nachweises (req-080)", () => {
+  const MD = "req-001.md";
+  const WORK_DONE = `Alles abgehakt.\nLAUFZEITVERHALTEN: ja\n\n${RELEASE_INFO_MARKER}\nDie Einstellungen stehen untereinander.`;
+  const DEVOPS_URL =
+    "## Environments\n\n| Environment | Branch | URL |\n|---|---|---|\n| dev | dev | https://dev.appbaua.com |\n";
+  const KEY = "k".repeat(16) + "Q7v2Lr9xT4mWz8Pn3b";
+
+  function runs(proofReport = "DEV-NACHWEIS: gelungen\nok") {
+    return vi
+      .fn(async (_dir: string, _prompt: string, _opts?: unknown) => ({
+        ok: true,
+        summary: "done",
+        report: WORK_DONE,
+      }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "done", report: WORK_DONE }))
+      .mockImplementationOnce(async () => ({ ok: true, summary: "geprüft", report: proofReport }));
+  }
+  const devopsReader = (content: string | null) =>
+    vi.fn(async (_dir: string, rel: string) => (rel === "delivery/devops.md" ? content : null));
+  const movedTo = (moveMd: ReturnType<typeof vi.fn>) => moveMd.mock.calls.map((c) => String(c[2]));
+
+  it("AC1-3: keine dev-URL — der Verlauf nennt den Grund, das Requirement liegt in done/, kein Nachweis-Lauf", async () => {
+    const runClaude = runs();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const awaitDevCommit = vi.fn(async (): Promise<DevCommitState> => ({ state: "unbekannt" }));
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        moveMd,
+        awaitDevCommit,
+        readRepoFile: devopsReader("# DevOps\n\nnoch nichts eingerichtet\n"),
+        probeDev: (url) => probeDev(url),
+      }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(d.message).toContain("keine dev-URL in delivery/devops.md hinterlegt");
+    expect(d.message).toContain(DEV_PROOF_SKIPPED_LABEL);
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(awaitDevCommit).not.toHaveBeenCalled();
+    expect(movedTo(moveMd)).toContain("delivery/requirements/done/req-001.md");
+    expect(movedTo(moveMd).some((t) => t.includes("/failed/"))).toBe(false);
+  });
+
+  it("AC4: dev verlangt eine Anmeldung, kein Nachweis-Zugang hinterlegt — fehlender Zugang als Grund, done/", async () => {
+    const runClaude = runs();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const fetchImpl = vi.fn(async (url: string) =>
+      String(url).endsWith("/api/health")
+        ? new Response(JSON.stringify({ error: "nicht angemeldet" }), { status: 200 })
+        : new Response("", { status: 200 }),
+    );
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        moveMd,
+        readRepoFile: devopsReader(DEVOPS_URL),
+        devNeedsLogin: (url) => devNeedsLogin(url, { fetchImpl: fetchImpl as unknown as typeof fetch }),
+      }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(d.message).toContain(NO_PROOF_KEY_REASON);
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(movedTo(moveMd)).toContain("delivery/requirements/done/req-001.md");
+  });
+
+  it("AC10: zwei fehlende Voraussetzungen — der Verlauf nennt beide einzeln", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(),
+        readRepoFile: devopsReader(DEVOPS_URL),
+        devNeedsLogin: vi.fn(async () => true),
+      }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(d.message).toContain(`${MISSING_PREREQUISITE_LABEL}: ${NO_PROOF_KEY_REASON}`);
+    expect(d.message).toContain(`${MISSING_PREREQUISITE_LABEL}: ${NO_ACCESS_SECTION_REASON}`);
+  });
+
+  it("Anmeldung UND Zugang hinterlegt (Schlüssel + Abschnitt) — der Nachweis läuft normal", async () => {
+    const runClaude = runs();
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        readRepoFile: devopsReader(`${DEVOPS_URL}\n## Nachweis-Zugang (bug-045)\n\nPOST /api/auth/proof-session\n`),
+        devNeedsLogin: vi.fn(async () => true),
+        devProofKey: vi.fn(() => KEY),
+      }),
+    );
+    expect(d.kind).toBe("success");
+    expect(runClaude).toHaveBeenCalledTimes(2);
+    if (d.kind === "success") expect(d.message).not.toContain(KEY);
+  });
+
+  it("AC5: dev antwortet ohne Anmeldung — der Nachweis läuft normal, auch ohne Nachweis-Zugang", async () => {
+    const runClaude = runs("DEV-NACHWEIS: gelungen\n/start zeigt die Liste");
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        readRepoFile: devopsReader(DEVOPS_URL),
+        devNeedsLogin: (url) => devNeedsLogin(url, { fetchImpl: fetchImpl as unknown as typeof fetch }),
+      }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(runClaude).toHaveBeenCalledTimes(2);
+    expect(d.message).toContain("Nachweis in dev: /start zeigt die Liste");
+    expect(d.message).not.toContain(DEV_PROOF_SKIPPED_LABEL);
+  });
+
+  it("AC6/7: dev meldet seinen Stand nicht — der Nachweis läuft, der Verlauf vermerkt es, der Lauf soll nicht warten", async () => {
+    const runClaude = runs();
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        awaitDevCommit: vi.fn(async (): Promise<DevCommitState> => ({ state: "unbekannt" })),
+      }),
+    );
+    if (d.kind !== "success") throw new Error(`expected success: ${JSON.stringify(d)}`);
+    expect(runClaude).toHaveBeenCalledTimes(2);
+    expect(d.message).toContain(DEV_STATE_UNCONFIRMED_MESSAGE);
+    const proofPrompt = runClaude.mock.calls[1][1];
+    expect(proofPrompt).toContain("Warte NICHT auf");
+    expect(proofPrompt).not.toMatch(/warte notfalls/i);
+  });
+
+  it("AC6: meldet dev seinen Stand, vermerkt der Verlauf nichts Unbestätigtes", async () => {
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude: runs(),
+        awaitDevCommit: vi.fn(async (): Promise<DevCommitState> => ({ state: "läuft", running: "282a765" })),
+      }),
+    );
+    if (d.kind !== "success") throw new Error("expected success");
+    expect(d.message).not.toContain(DEV_STATE_UNCONFIRMED_MESSAGE);
+  });
+
+  it("AC8: dev antwortet nicht — Urteil unerreichbar, failed/, kein Nachweis-Lauf", async () => {
+    const runClaude = runs();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        moveMd,
+        probeDev: vi.fn(async () => ({ ok: false as const, reason: "https://dev.appbaua.com antwortet nicht" })),
+      }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain(DEV_UNREACHABLE_MESSAGE);
+    expect(runClaude).toHaveBeenCalledTimes(1);
+    expect(moveMd).toHaveBeenLastCalledWith(
+      "/work/appbaua",
+      "delivery/requirements/in-progress/req-001.md",
+      "delivery/requirements/failed/req-001.md",
+    );
+  });
+
+  it("AC9: dev liefert nachweislich einen älteren Stand — Urteil misslungen, failed/", async () => {
+    const runClaude = runs();
+    const moveMd = vi.fn(async (_dir: string, _from: string, _to: string) => {});
+    const d = await executeStep(
+      repo,
+      requirement,
+      [],
+      deps({
+        listReady: folders({ ready: [MD] }),
+        runClaude,
+        moveMd,
+        awaitDevCommit: vi.fn(async (): Promise<DevCommitState> => ({ state: "alt", running: "ef77799aaaa" })),
+      }),
+    );
+    if (d.kind !== "error") throw new Error("expected error");
+    expect(d.message).toContain("Nachweis in dev misslungen");
     expect(runClaude).toHaveBeenCalledTimes(1);
     expect(moveMd).toHaveBeenLastCalledWith(
       "/work/appbaua",

@@ -84,11 +84,6 @@ const dashboard = {
   currentType: null,
   stepStartedAt: null,
   pauseUntil: null,
-  today: { done: 0, errors: 0 },
-  activeRepos: 1,
-  totalRepos: 1,
-  dueTypes: 5,
-  lastError: null,
 };
 
 beforeEach(() => {
@@ -618,6 +613,25 @@ describe("Einstellungen — System-Kacheln (req-009)", () => {
     expect(screen.getByText("RAM")).toBeInTheDocument();
     expect(await screen.findByText("312 GB frei")).toBeInTheDocument();
     expect(screen.getByText("37 %")).toBeInTheDocument();
+  });
+
+  it("req-081 AC8: mit dem Wegfall der Aktivitäts-Kacheln fehlt hier keine Kachel", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await gotoViaMore(user, "Einstellungen");
+
+    const system = await screen.findByRole("region", { name: "System" });
+    expect(await within(system).findByText("312 GB frei")).toBeInTheDocument();
+    for (const label of [
+      "Freier Speicherplatz",
+      "CPU-Last gesamt",
+      "CPU-Last des Workers",
+      "RAM",
+    ]) {
+      expect(within(system).getByText(label).closest(".card")).not.toBeNull();
+    }
+    expect(system.querySelectorAll(".card")).toHaveLength(4);
   });
 
   it("AC: wechsle ich den Tab, werden keine System-Werte mehr abgefragt", async () => {

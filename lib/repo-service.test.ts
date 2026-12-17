@@ -6,6 +6,7 @@ import {
   listRepos,
   removeRepo,
   reorderRepos,
+  setRepoColor,
   setRepoModel,
   setRepoWeeklyBudget,
   toggleRepo,
@@ -20,6 +21,7 @@ import {
 } from "./run-log-store";
 import type { ReachabilityResult } from "./reachability";
 import type { ConvertResult } from "./appbaua-standard";
+import { defaultRepoColor } from "./repo-color";
 
 const reachable = () => Promise.resolve({ ok: true } as ReachabilityResult);
 const unreachable = () =>
@@ -341,5 +343,55 @@ describe("convertRepoToAppbaua (req-012)", () => {
     });
 
     expect(res).toEqual({ ok: false, error: "Nichts gepusht — keine Rechte" });
+  });
+});
+
+describe("Repo-Farbe (req-078)", () => {
+  it("AC10: ein neu hinzugefügtes Repo hat gleich einen Ton — aus seinem Namen", async () => {
+    const res = await addRepo(
+      { url: "github.com/kruianer/knipsa" },
+      { checkReachable: reachable },
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.repo.color).toBe(defaultRepoColor("knipsa"));
+  });
+
+  it("AC4: zwei Repos dürfen denselben Ton haben — beide bleiben gespeichert", async () => {
+    await addRepo({ url: "github.com/kruianer/ischenka" }, { checkReachable: reachable });
+    await addRepo({ url: "github.com/kruianer/uftischa" }, { checkReachable: reachable });
+    const [ischenka, uftischa] = await listRepos();
+    await setRepoColor(ischenka.id, "tuerkis");
+    await setRepoColor(uftischa.id, "tuerkis");
+    const after = await listRepos();
+    expect(after.map((r) => r.color)).toEqual(["tuerkis", "tuerkis"]);
+  });
+
+  it("Constraint: der Ton bleibt, wenn Repos umsortiert, hinzugefügt oder entfernt werden", async () => {
+    await addRepo({ url: "github.com/kruianer/ischenka" }, { checkReachable: reachable });
+    await addRepo({ url: "github.com/kruianer/uftischa" }, { checkReachable: reachable });
+    const [ischenka, uftischa] = await listRepos();
+    await setRepoColor(ischenka.id, "koralle");
+    await reorderRepos([uftischa.id, ischenka.id]);
+    await addRepo({ url: "github.com/kruianer/knipsa" }, { checkReachable: reachable });
+    await removeRepo(uftischa.id);
+    const after = await listRepos();
+    expect(after.find((r) => r.id === ischenka.id)!.color).toBe("koralle");
+  });
+
+  it("AC1: ein Repo von vor req-078 (ohne Ton) liest sich mit dem Ton aus seinem Namen", async () => {
+    setStore(
+      createMemoryStore([
+        {
+          id: "old",
+          name: "ischenka",
+          url: "github.com/kruianer/ischenka",
+          active: true,
+          model: "sonnet",
+          monitored: false,
+        },
+      ]),
+    );
+    const [r] = await getStore().list();
+    expect(r.color).toBe(defaultRepoColor("ischenka"));
   });
 });

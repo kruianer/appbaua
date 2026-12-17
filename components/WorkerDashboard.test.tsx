@@ -3,6 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { WorkerDashboard } from "./WorkerDashboard";
 import type { DashboardData } from "@/lib/dashboard";
 import type { PreviewRow } from "@/lib/preview";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { defaultRepoColor, toneCss } from "@/lib/repo-color";
 
 // Aktivität tab (req-005 status card + req-008 md name and live output). The
 // status comes from /api/worker-status, so the component is driven against a
@@ -18,11 +21,6 @@ const IDLE: DashboardData & { preview: PreviewRow[] } = {
   stepStartedAt: null,
   pauseUntil: null,
   pauseReason: null,
-  today: { done: 0, errors: 0 },
-  activeRepos: 1,
-  totalRepos: 1,
-  dueTypes: 0,
-  lastError: null,
   preview: [],
 };
 
@@ -445,7 +443,7 @@ describe("Nächste Aktivitäten (req-022)", () => {
       ],
     });
     render(<WorkerDashboard />);
-    expect(await screen.findByText("Requirements × appbaua")).toBeInTheDocument();
+    expect(await screen.findByText(/Requirements × appbaua/)).toBeInTheDocument();
     expect(screen.getByText("req-030-beispiel.md")).toBeInTheDocument();
     expect(screen.getByText("als nächstes")).toBeInTheDocument();
   });
@@ -485,5 +483,197 @@ describe("Nächste Aktivitäten (req-022)", () => {
     render(<WorkerDashboard />);
     expect(await screen.findByText("Doku × appbaua")).toBeInTheDocument();
     expect(screen.getByText(/02:00/)).toBeInTheDocument();
+  });
+});
+
+describe("Warteliste zeigt die Folge (req-079)", () => {
+  it("AC10: knipsa zwei Fehler, wegfara einer → drei Einträge mit den Positionen 1, 2 und 3 in dieser Reihenfolge", async () => {
+    const row = (repo: string, mdName: string, position: number): PreviewRow => ({
+      repo,
+      taskType: "Bugs",
+      mdName,
+      due: { kind: "queue", position },
+    });
+    stubStatus({
+      ...IDLE,
+      preview: [
+        row("knipsa", "bug-001.md", 0),
+        row("knipsa", "bug-002.md", 1),
+        row("wegfara", "bug-005.md", 2),
+      ],
+    });
+    render(<WorkerDashboard />);
+    const positions = await screen.findAllByLabelText(/^Position/);
+    expect(positions.map((p) => p.parentElement?.textContent)).toEqual([
+      "1. Bugs × knipsa",
+      "2. Bugs × knipsa",
+      "3. Bugs × wegfara",
+    ]);
+  });
+
+  it("ein Eintrag mit Fensterzeit trägt keine Position", async () => {
+    const at = new Date();
+    at.setDate(at.getDate() + 1);
+    stubStatus({
+      ...IDLE,
+      preview: [
+        { repo: "appbaua", taskType: "Doku", mdName: "wiederkehrende Aufgabe", due: { kind: "at", at: at.toISOString() } },
+      ],
+    });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText("Doku × appbaua")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Position/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Aktivität — Farbe je Repo (req-078)", () => {
+  const colors = {
+    mitdenka: "apricot",
+    CellarVoice: "mint",
+    appbaua: "lavendel",
+  } as const;
+
+  it("AC5/AC12: drei laufende Repos — jeder Reiter trägt einen Punkt in der Farbe seines Repos, mit dem Namen daneben", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs).toHaveLength(3);
+    for (const tab of tabs) {
+      const name = tab.textContent as keyof typeof colors;
+      const dot = tab.querySelector<HTMLElement>(".repo-dot")!;
+      expect(dot).not.toBeNull();
+      expect(dot.dataset.repoDot).toBe(toneCss(colors[name]));
+      expect(tab.style.getPropertyValue("--repo")).toBe(toneCss(colors[name]));
+      // Die Farbe steht nie allein: der Name steht im selben Reiter.
+      expect(tab).toHaveTextContent(name);
+    }
+  });
+
+  it("AC6: der Punkt eines laufenden Reiters pulst — bei „Bewegung reduzieren“ steht er still", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    const tabs = await screen.findAllByRole("tab");
+    for (const tab of tabs) expect(tab.querySelector(".repo-dot")).not.toBeNull();
+
+    const css = readFileSync(path.join(process.cwd(), "app", "nocturne.css"), "utf8");
+    const dotRule = css.slice(css.indexOf(".repo-dot {"), css.indexOf("}", css.indexOf(".repo-dot {")));
+    expect(dotRule).toMatch(/animation:\s*wpulse/);
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/^@media \(prefers-reduced-motion: reduce\) \{\s*\.repo-dot \{\s*animation: none;/);
+  });
+
+  it("AC7/AC12: genau ein laufendes Repo — keine Reiter, ein Streifen in seiner Farbe links, der Name daneben", async () => {
+    stubStatus(running({ runs: [runOf("ischenka", "Requirements", "req-1.md", null)] }));
+    const { container } = render(<WorkerDashboard repoColors={{ ischenka: "tuerkis" }} />);
+    await screen.findByText(/Requirements × ischenka/);
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    const run = container.querySelector<HTMLElement>('[data-run="ischenka"]')!;
+    expect(run.dataset.repoStripe).toBe(toneCss("tuerkis"));
+    expect(run.style.borderLeftWidth).toBe("3px");
+    expect(run.style.borderLeftStyle).toBe("solid");
+    expect(run.style.borderLeftColor).not.toBe("");
+    expect(run).toHaveTextContent("ischenka");
+  });
+
+  it("AC10: ein neues Repo, das noch niemand eingefärbt hat, hat beim ersten Lauf schon einen Farbpunkt", async () => {
+    stubStatus(running({ runs: [...THREE, runOf("frischling", "Bugs", null, null)] }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    const tab = await screen.findByRole("tab", { name: "frischling" });
+    const dot = tab.querySelector<HTMLElement>(".repo-dot")!;
+    expect(dot.dataset.repoDot).toBe(toneCss(defaultRepoColor("frischling")));
+  });
+
+  it("die Farbe bewertet nicht: der Status-Chip bleibt in der Akzentfarbe", async () => {
+    stubStatus(running({ runs: THREE }));
+    render(<WorkerDashboard repoColors={{ ...colors }} />);
+    expect(await screen.findByText("läuft")).toHaveStyle({ color: "var(--color-accent-300)" });
+  });
+});
+
+// req-081: die vier Kennzahlen-Kacheln fallen ersatzlos weg; die Warteliste
+// rückt unmittelbar unter die Worker-Statuskarte.
+describe("Aktivität ohne Kennzahlen-Kacheln (req-081)", () => {
+  // Eine Antwort, wie sie ein noch nicht aktualisierter Server schicken
+  // könnte: Auch dann erscheint keine Kachel mehr.
+  const withOldTileData = {
+    ...IDLE,
+    today: { done: 3, errors: 1 },
+    activeRepos: 2,
+    totalRepos: 3,
+    dueTypes: 4,
+    lastError: { at: new Date().toISOString(), message: "boom" },
+  } as DashboardData & { preview: PreviewRow[] };
+
+  it.each(["Heute", "Aktive Repos", "Fällige Typen", "Letzter Fehler"])(
+    "AC1–AC4: keine Kachel „%s“",
+    async (label) => {
+      stubStatus(withOldTileData);
+      render(<WorkerDashboard />);
+      expect(await screen.findByText("Nichts geplant")).toBeInTheDocument();
+      expect(screen.queryByText(label)).toBeNull();
+    },
+  );
+
+  it("auch die Zusätze der Kacheln sind weg", async () => {
+    stubStatus(withOldTileData);
+    render(<WorkerDashboard />);
+    await screen.findByText("Nichts geplant");
+    expect(screen.queryByText("Kein Fehler bisher")).toBeNull();
+    expect(screen.queryByText(/^\d+ Fehler$/)).toBeNull();
+    expect(screen.queryByText(/^von \d+$/)).toBeNull();
+  });
+
+  it("AC5/AC9: die Warteliste steht unmittelbar unter dem Worker-Status — nichts dazwischen", async () => {
+    stubStatus(IDLE);
+    render(<WorkerDashboard />);
+    const heading = await screen.findByText("Nächste Aktivitäten");
+    const statusCard = screen.getByText("Leerlauf — nichts zu tun").closest(".card");
+    expect(statusCard).not.toBeNull();
+    // Kein leerer Bereich, kein Platzhalter: das Element direkt vor der
+    // Überschrift der Warteliste ist die Statuskarte selbst.
+    expect(heading.previousElementSibling).toBe(statusCard);
+  });
+});
+
+// req-081: was neben den Kacheln stand, bleibt unverändert.
+describe("Aktivität ohne Kacheln — der Rest bleibt (req-081)", () => {
+  const runOf2 = (repo: string, taskType: string, output: string) => ({
+    repo,
+    taskType,
+    md: null,
+    output,
+    model: "sonnet",
+    startedAt: new Date().toISOString(),
+  });
+
+  it("AC6: zwei gleichzeitige Läufe — beide Reiter da, mit Live-Ausgabe", async () => {
+    stubStatus(
+      running({
+        currentRepo: "knipsa",
+        currentType: "Bugs",
+        runs: [runOf2("knipsa", "Bugs", "Ausgabe K"), runOf2("wegfara", "Doku", "Ausgabe W")],
+      }),
+    );
+    render(<WorkerDashboard />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["knipsa", "wegfara"]);
+    expect(
+      within(screen.getByRole("tabpanel")).getByLabelText("Live-Ausgabe"),
+    ).toHaveTextContent("Ausgabe K");
+    fireEvent.click(tabs[1]);
+    expect(
+      within(screen.getByRole("tabpanel")).getByLabelText("Live-Ausgabe"),
+    ).toHaveTextContent("Ausgabe W");
+  });
+
+  it("AC7: ein pausierter Worker — die Statuszeile zeigt „Pause“", async () => {
+    stubStatus({
+      ...IDLE,
+      phase: "pause",
+      pauseUntil: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    render(<WorkerDashboard />);
+    expect(await screen.findByText(/^Pause bis \d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.getByText("Pause")).toBeInTheDocument();
   });
 });

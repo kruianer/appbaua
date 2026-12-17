@@ -163,6 +163,18 @@ Hinter die Anmeldung kommt der Worker in dev über den Nachweis-Zugang
 nicht prüfen kann, nennt er beim Namen; scheitert der Nachweis NUR am
 fehlenden Zugang ("ohne Zugang"), ist das Requirement nicht fehlgeschlagen.
 
+Vor jedem Nachweis — je Requirement wie je Handbuchseite — prüft der
+Worker dessen Voraussetzungen (req-080): eine dev-URL in
+`delivery/devops.md`, eine antwortende dev-Umgebung und, verlangt die App
+auf `/api/health` eine Anmeldung, einen Weg dahinter (Schlüssel
+`DEV_PROOF_KEY` beim Worker UND Abschnitt „Nachweis-Zugang" in der
+`devops.md` des Repos). Fehlt etwas, beginnt kein Nachweis-Lauf: Urteil
+„ohne Zugang", die Requirements gehen nach `done/`, der Verlauf nennt jede
+fehlende Voraussetzung einzeln. Antwortet dev nicht oder liefert es
+nachweislich einen älteren Stand, bleibt es bei `failed/`. Meldet dev
+seinen Stand nicht, läuft der Nachweis ohne Warten auf den Deploy, und der
+Verlauf vermerkt, dass der Stand nicht bestätigt ist.
+
 ## Feedback
 
 Der Betreiber hinterlässt Eindrücke zu dieser App als .md-Datei in
@@ -192,7 +204,7 @@ ergänzt.
   (req-004, req-014, req-015, req-016, req-017, req-019, req-020, req-021,
   req-022, req-025, req-026, req-027, req-029, req-055, req-057,
   req-058, req-059, req-060, req-061, req-062, req-070, req-072,
-  req-073, req-074, req-075, req-077)
+  req-073, req-074, req-075, req-077, req-080)
 - **Zugang & Sicherheit** — Zugangsschutz und externe Erreichbarkeit der
   Worker-App: Anmeldung, Sitzungen, sicherer Zugang von außen, Übersicht
   der Geheimnisse auf dem Rechner. (req-023, req-024, req-031, req-056)

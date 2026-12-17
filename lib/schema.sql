@@ -34,6 +34,11 @@ ALTER TABLE repos ADD COLUMN IF NOT EXISTS weekly_budget INTEGER;
 -- FALSE: a repo never self-assigns until someone switches it on.
 ALTER TABLE repos ADD COLUMN IF NOT EXISTS self_assign BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Added with req-078: the tone this repo carries in Aktivität and Verlauf.
+-- NULL on rows from before it — the store backfills the tone derived from the
+-- repo's name, so every repo has a colour from the first moment.
+ALTER TABLE repos ADD COLUMN IF NOT EXISTS color TEXT;
+
 -- Task types (req-002). Predefined types, seeded on first use; the user only
 -- edits priority (position), active and the per-weekday schedule (JSONB:
 -- { mon: {enabled, start, end}, ... }). New types are added via code/seed.

@@ -5,8 +5,8 @@ const muted = (pct: number) =>
 
 /**
  * Kachel im Nocturne-Look: kleines Label, großer Wert, feine Unterzeile.
- * Ursprünglich für die Dashboard-Kacheln (req-005), seit req-009 auch für die
- * System-Kacheln der Einstellungsseite.
+ * Ursprünglich für die Dashboard-Kacheln (req-005, mit req-081 entfernt);
+ * heute für die System-Kacheln der Einstellungsseite (req-009).
  */
 export function Tile({
   label,
