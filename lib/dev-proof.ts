@@ -243,6 +243,27 @@ export async function probeDev(
 /** Wo eine App ihren laufenden Stand meldet: JSON `{ "commit": "<sha>" }`. */
 export const VERSION_PATH = "/api/version";
 
+/**
+ * Die Commit-Kennung aus der Antwort von VERSION_PATH, oder null. Gelesen wird
+ * `commit`, daneben auch `version` und `sha`: LivingGardenTwin meldet
+ * `{ "version": "07b3e9a" }`, und weil der Worker nur `commit` las, hielt er
+ * das für "meldet keinen Stand", wartete nicht auf den Deploy und wies gegen
+ * den alten Stand nach — jedes Requirement landete in failed/ (bug-059).
+ * Unter `version`/`sha` zählt nur, was wie eine Commit-Kennung aussieht
+ * (7–40 Hex-Zeichen): eine Versionsnummer wie "1.4.2" ist kein Stand, auf
+ * den sich warten ließe.
+ */
+export function reportedCommit(body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.commit === "string" && b.commit.trim()) return b.commit.trim();
+  for (const key of ["version", "sha"]) {
+    const v = b[key];
+    if (typeof v === "string" && /^[0-9a-f]{7,40}$/i.test(v.trim())) return v.trim();
+  }
+  return null;
+}
+
 export type DevCommitState =
   | { state: "läuft"; running: string }
   | { state: "alt"; running: string }
@@ -295,10 +316,8 @@ export async function awaitDevCommit(
       } else if (!res.ok) {
         unsupported = true;
       } else {
-        const body = (await res.json().catch(() => null)) as { commit?: unknown } | null;
-        if (body && typeof body.commit === "string" && body.commit.trim()) {
-          reported = body.commit.trim();
-        } else {
+        reported = reportedCommit(await res.json().catch(() => null));
+        if (!reported) {
           unsupported = true;
         }
       }

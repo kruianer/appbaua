@@ -177,6 +177,7 @@ import {
   awaitDevCommit,
   oldStateText,
   proofCounts,
+  reportedCommit,
   sameCommit,
 } from "./dev-proof";
 
@@ -217,7 +218,38 @@ describe("sameCommit (bug-045)", () => {
   });
 });
 
+describe("reportedCommit (bug-059)", () => {
+  it("liest commit, und auch eine Commit-Kennung unter version oder sha", () => {
+    expect(reportedCommit({ commit: " 282a765f00 " })).toBe("282a765f00");
+    expect(reportedCommit({ version: "07b3e9a" })).toBe("07b3e9a");
+    expect(reportedCommit({ sha: "282A765F00AA" })).toBe("282A765F00AA");
+  });
+  it("eine Versionsnummer, leere oder fremde Antworten sind kein Stand", () => {
+    expect(reportedCommit({ version: "1.4.2" })).toBeNull();
+    expect(reportedCommit({ version: "dev" })).toBeNull();
+    expect(reportedCommit({ commit: "" })).toBeNull();
+    expect(reportedCommit(null)).toBeNull();
+    expect(reportedCommit("07b3e9a")).toBeNull();
+  });
+});
+
 describe("awaitDevCommit (bug-045)", () => {
+  it("wartet auch bei einer App, die ihren Stand unter version meldet (bug-059)", async () => {
+    const res = (v: string) =>
+      new Response(JSON.stringify({ version: v }), { status: 200, headers: { "content-type": "application/json" } });
+    const fetchImpl = vi
+      .fn(async (_u: string | URL | Request, _i?: RequestInit) => res("ca80170"))
+      .mockImplementationOnce(async () => res("ee1c492"))
+      .mockImplementationOnce(async () => res("ee1c492"));
+    const r = await awaitDevCommit("https://dev.livinggardentwin.com", "ca80170aa1", {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep: vi.fn(async () => {}),
+      attempts: 10,
+    });
+    expect(r).toEqual({ state: "läuft", running: "ca80170" });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const sleep = vi.fn(async () => {});
