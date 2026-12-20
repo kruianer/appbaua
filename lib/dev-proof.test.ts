@@ -173,6 +173,8 @@ describe("probeDev (req-059)", () => {
 // bug-045: ein Nachweis, der nur am fehlenden Zugang scheitert, ist kein
 // Fehlschlag; und der Worker erfährt, welcher Stand in dev läuft.
 import {
+  COMMIT_ATTEMPTS,
+  COMMIT_WAIT_MS,
   DEV_PROOF_NO_ACCESS_LABEL,
   awaitDevCommit,
   oldStateText,
@@ -293,8 +295,42 @@ describe("awaitDevCommit (bug-045)", () => {
         attempts: 10,
       });
       expect(r).toEqual({ state: "unbekannt" });
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      // einmal /api/version, einmal /api/health — und kein zweiter Versuch
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
     }
+  });
+
+  it("verlangt /api/version eine Anmeldung, zählt der Stand unter /api/health — und es wird gewartet (bug-060)", async () => {
+    let round = 0;
+    const fetchImpl = vi.fn(async (u: string | URL | Request) => {
+      if (String(u).endsWith("/api/version")) return json(401, { error: "unauthenticated" });
+      return json(200, { ok: true, commit: ++round < 3 ? "8f522844aa" : "4124176c0d" });
+    });
+    const r = await awaitDevCommit("https://dev.mitdenka.com", "4124176", {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep,
+      attempts: 10,
+    });
+    expect(r).toEqual({ state: "läuft", running: "4124176c0d", path: "/api/health" });
+    expect(round).toBe(3);
+  });
+
+  it("startet die App beim ersten Blick gerade neu, wird weiter gewartet statt 'unbekannt' gemeldet (bug-060)", async () => {
+    let health = 0;
+    const fetchImpl = vi.fn(async (u: string | URL | Request) => {
+      if (String(u).endsWith("/api/version")) return json(401, {});
+      return ++health === 1 ? json(502, {}) : json(200, { commit: "4124176c0d" });
+    });
+    const r = await awaitDevCommit("https://dev.mitdenka.com", "4124176", {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep,
+      attempts: 5,
+    });
+    expect(r.state).toBe("läuft");
+  });
+
+  it("hat Geduld für einen Deploy von 40 Minuten (bug-060)", () => {
+    expect((COMMIT_ATTEMPTS - 1) * COMMIT_WAIT_MS).toBeGreaterThanOrEqual(40 * 60_000);
   });
 
   it("ohne eigene Kennung gibt es nichts zu vergleichen", async () => {

@@ -199,7 +199,7 @@ zweiten Weg hinein:
   Ein falscher Schlüssel gibt 401 und keine Sitzung.
 - `GET /api/version` (ohne Anmeldung) meldet `{ "commit": "<sha>" }`, den
   Stand, den der Deploy-Workflow gebaut hat. Der Worker wartet nach dem
-  Push darauf, bevor er nachweist; steht dort nach rund 15 Minuten noch
+  Push darauf, bevor er nachweist; steht dort nach 45 Minuten noch
   ein anderer Stand, gilt der Nachweis als misslungen.
 
 **Einmalige manuelle Schritte (macht der Nutzer, nicht der Worker):**

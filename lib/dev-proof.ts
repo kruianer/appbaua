@@ -244,6 +244,14 @@ export async function probeDev(
 export const VERSION_PATH = "/api/version";
 
 /**
+ * Wo nach dem Stand gefragt wird, der Reihe nach (bug-060). Mitdenka verlangt
+ * für /api/version eine Anmeldung (401) und meldet seinen Commit offen unter
+ * /api/health — der Worker hielt das für "meldet keinen Stand" und wies sofort
+ * gegen den alten Stand nach.
+ */
+export const STATE_PATHS = [VERSION_PATH, "/api/health"] as const;
+
+/**
  * Die Commit-Kennung aus der Antwort von VERSION_PATH, oder null. Gelesen wird
  * `commit`, daneben auch `version` und `sha`: LivingGardenTwin meldet
  * `{ "version": "07b3e9a" }`, und weil der Worker nur `commit` las, hielt er
@@ -265,7 +273,8 @@ export function reportedCommit(body: unknown): string | null {
 }
 
 export type DevCommitState =
-  | { state: "läuft"; running: string }
+  /** `path`: wo der Stand gelesen wurde, wenn nicht unter VERSION_PATH. */
+  | { state: "läuft"; running: string; path?: string }
   | { state: "alt"; running: string }
   | { state: "unbekannt" };
 
@@ -280,14 +289,18 @@ export function sameCommit(a: string, b: string): boolean {
   return x.startsWith(y) || y.startsWith(x);
 }
 
-/** Wie lange der Worker auf den neuen Stand wartet: der Deploy baut und testet. */
-export const COMMIT_ATTEMPTS = 30;
+/**
+ * Wie lange der Worker auf den neuen Stand wartet: der Deploy baut und testet.
+ * 90 × 30 s = 45 Minuten (bug-060): Ischenka braucht bis zum neuen Stand 13 bis
+ * 36 Minuten, mit 15 Minuten Geduld scheiterte der Nachweis an der Uhr.
+ */
+export const COMMIT_ATTEMPTS = 90;
 export const COMMIT_WAIT_MS = 30_000;
 
 /**
  * Wartet, bis dev den Stand `commit` ausliefert. "läuft", sobald er dort
  * steht; "alt", wenn dev nach allen Versuchen eine andere Kennung meldet;
- * "unbekannt", wenn dev keine Kennung meldet (kein VERSION_PATH, keine
+ * "unbekannt", wenn dev keine Kennung meldet (unter keinem der STATE_PATHS, keine
  * Kennung im Abbild) — dann ist nicht zu entscheiden, und es wird nicht
  * länger gewartet als nötig. Wirft nie.
  */
@@ -300,36 +313,45 @@ export async function awaitDevCommit(
   const doFetch = deps.fetchImpl ?? fetch;
   const sleep = deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
   const attempts = Math.max(1, deps.attempts ?? COMMIT_ATTEMPTS);
-  const target = `${url.replace(/\/+$/, "")}${VERSION_PATH}`;
+  const base = url.replace(/\/+$/, "");
   let running: string | null = null;
+  let path: string = VERSION_PATH;
   for (let i = 0; i < attempts; i++) {
     if (i > 0) await sleep(deps.waitMs ?? COMMIT_WAIT_MS);
     let reported: string | null = null;
-    let unsupported = false;
-    try {
-      const res = await doFetch(target, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(deps.timeoutMs ?? PROBE_TIMEOUT_MS),
-      });
-      if (DOWN_STATUSES.has(res.status)) {
-        // mitten im Neustart — weiter warten
-      } else if (!res.ok) {
-        unsupported = true;
-      } else {
-        reported = reportedCommit(await res.json().catch(() => null));
-        if (!reported) {
-          unsupported = true;
+    // Bietet KEINE der Adressen eine Kennung an? Ein Netz- oder Gateway-Fehler
+    // sagt das nicht — dann startet die App womöglich gerade neu.
+    let unsupported = true;
+    for (const candidate of STATE_PATHS) {
+      try {
+        const res = await doFetch(`${base}${candidate}`, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(deps.timeoutMs ?? PROBE_TIMEOUT_MS),
+        });
+        if (DOWN_STATUSES.has(res.status)) {
+          unsupported = false;
+          break; // mitten im Neustart — weiter warten
         }
+        if (res.ok) reported = reportedCommit(await res.json().catch(() => null));
+      } catch {
+        unsupported = false;
+        break; // Netzfehler während des Neustarts — weiter warten
       }
-    } catch {
-      // Netzfehler während des Neustarts — weiter warten
+      if (reported) {
+        path = candidate;
+        break;
+      }
     }
     if (reported) {
-      if (sameCommit(reported, commit)) return { state: "läuft", running: reported };
+      if (sameCommit(reported, commit)) {
+        return path === VERSION_PATH
+          ? { state: "läuft", running: reported }
+          : { state: "läuft", running: reported, path };
+      }
       running = reported;
     } else if (unsupported && running === null) {
       // Die App meldet keinen Stand. War vorher auch keiner zu sehen, bietet
-      // sie es nicht an — darauf zu warten, hieße zehn Minuten umsonst.
+      // sie es nicht an — darauf zu warten, hieße eine Dreiviertelstunde umsonst.
       return { state: "unbekannt" };
     }
   }
@@ -379,7 +401,7 @@ export const MISSING_PREREQUISITE_LABEL = "fehlende Voraussetzung";
 
 /** Was der Verlauf sagt, wenn dev seinen Stand nicht meldet (req-080). */
 export const DEV_STATE_UNCONFIRMED_MESSAGE =
-  `Stand in dev nicht bestätigt — dev meldet unter ${VERSION_PATH} keinen Stand; geprüft wurde, was dort gerade läuft`;
+  `Stand in dev nicht bestätigt — dev meldet unter ${STATE_PATHS.join(" und ")} keinen Stand; geprüft wurde, was dort gerade läuft`;
 
 /** Beschreibt die delivery/devops.md des Repos einen Nachweis-Zugang? */
 export function hasProofAccessSection(devops: string | null | undefined): boolean {

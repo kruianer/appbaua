@@ -7,6 +7,7 @@ import { AGAINST_VISION_MARKER, ALREADY_BUILT_MARKER } from "./idea-release";
 import {
   DEV_PROOF_MARKER,
   RUNTIME_MARKER,
+  STATE_PATHS,
   VERSION_PATH,
   type DevCommitState,
 } from "./dev-proof";
@@ -313,13 +314,13 @@ export function devProofPrompt(args: {
     deployed.state === "läuft"
       ? [
           `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden, und dev liefert ihn`,
-          `  nachweislich aus: ${args.devUrl}${VERSION_PATH} meldet ${deployed.running}. Belege das im Ergebnis.`,
+          `  nachweislich aus: ${args.devUrl}${deployed.path ?? VERSION_PATH} meldet ${deployed.running}. Belege das im Ergebnis.`,
         ]
       : [
           args.commit
             ? `- Der Stand ${args.commit} ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`
             : `- Der fertige Stand ist eben auf den dev-Branch gepusht worden; das löst den dev-Deploy aus.`,
-          `  dev meldet unter ${VERSION_PATH} keinen Stand, er ist also nicht bestätigt. Warte NICHT auf`,
+          `  dev meldet unter ${STATE_PATHS.join(" und ")} keinen Stand, er ist also nicht bestätigt. Warte NICHT auf`,
           `  einen Deploy — prüfe, was dort gerade läuft, und schreibe, ob und woran du den Stand erkannt`,
           `  hast oder dass du es nicht feststellen konntest. Läuft dort nachweislich noch der alte`,
           `  Stand, ist der Nachweis misslungen.`,
