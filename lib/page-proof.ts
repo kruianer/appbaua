@@ -5,6 +5,7 @@ import {
   type DevCommitState,
   type DevProof,
   type DevProofVerdict,
+  STATE_PATHS,
   VERSION_PATH,
 } from "./dev-proof";
 import { PAGE_SECTIONS, pageItems } from "./guide";
@@ -52,13 +53,13 @@ export function pageProofPrompt(args: {
     deployed.state === "läuft"
       ? [
           `- Die Seite ist mit dem Stand ${args.commit} nach dev ausgeliefert worden, und dev liefert ihn`,
-          `  nachweislich aus: ${args.devUrl}${VERSION_PATH} meldet ${deployed.running}. Belege das im Ergebnis.`,
+          `  nachweislich aus: ${args.devUrl}${deployed.path ?? VERSION_PATH} meldet ${deployed.running}. Belege das im Ergebnis.`,
         ]
       : [
           args.commit
             ? `- Die Seite ist eben mit dem Stand ${args.commit} nach dev ausgeliefert worden.`
             : `- Die Seite ist eben nach dev ausgeliefert worden.`,
-          `  dev meldet unter ${VERSION_PATH} keinen Stand, er ist also nicht bestätigt. Warte NICHT auf`,
+          `  dev meldet unter ${STATE_PATHS.join(" und ")} keinen Stand, er ist also nicht bestätigt. Warte NICHT auf`,
           `  einen Deploy — prüfe, was dort gerade läuft, und schreibe, ob und woran du den Stand erkannt`,
           `  hast. Läuft dort nachweislich noch der alte Stand, ist der Nachweis für alle Requirements`,
           `  misslungen.`,
