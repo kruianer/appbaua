@@ -42,4 +42,10 @@ describe("middleware isPublic (req-023)", () => {
     expect(isPublic("/_next/static/chunk.js")).toBe(true);
     expect(isPublic("/favicon.ico")).toBe(true);
   });
+
+  it("Icons und Manifest sind ohne Anmeldung erreichbar, sonst nichts daneben", () => {
+    expect(isPublic("/icons/prod/apple-touch-icon.png")).toBe(true);
+    expect(isPublic("/icons/dev/manifest.webmanifest")).toBe(true);
+    expect(isPublic("/icons-geheim")).toBe(false);
+  });
 });
