@@ -22,7 +22,7 @@ import {
   isBudgetGoverned,
   startOfWeek,
 } from "./budget";
-import { executeStep, type StepDecision } from "./execute-step";
+import { executeStep, parkedOnly, type StepDecision } from "./execute-step";
 import { errorKindOf } from "./error-kind";
 import { redact } from "./redact";
 import {
@@ -366,8 +366,10 @@ export async function runOnce(
       // A step that did not get its item done must not be planned again
       // in this pass (req-079): the queue is rebuilt after every run, and a
       // package that stays in ready/ — or a recurring type that failed —
-      // would otherwise come right back to the front.
-      if (decision.kind !== "success") triedType(item);
+      // would otherwise come right back to the front. A package that failed
+      // and now lies in failed/ blocks only itself — already marked when it
+      // was picked —, not the other packages of its repo (bug-061).
+      if (decision.kind !== "success" && !parkedOnly(decision)) triedType(item);
 
       if (decision.kind === "skip") {
         // Nothing to do for this repo x type (e.g. empty ready/, or already ran

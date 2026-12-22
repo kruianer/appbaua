@@ -5963,3 +5963,18 @@ describe("executeStep — ein erfolgreicher Lauf legt das Paket wirklich ab (bug
     expect(w.files.has("delivery/release-info/2026-07-24-bug-014.md")).toBe(true);
   });
 });
+
+describe("bug-061: parkedOnly", () => {
+  it("ein nach failed/ geparktes Paket betrifft nur sich selbst", async () => {
+    const { parkedOnly } = await import("./execute-step");
+    expect(
+      parkedOnly({ kind: "error", md: "req-097.md", message: "Nachweis misslungen — req-097.md nach failed/ verschoben (gepusht)" }),
+    ).toBe(true);
+    expect(
+      parkedOnly({ kind: "error", md: "req-097.md", message: "x — req-097.md konnte nicht nach failed/ verschoben werden: kaputt" }),
+    ).toBe(false);
+    expect(parkedOnly({ kind: "error", md: "req-097.md", message: "Repo vorbereiten fehlgeschlagen (m): x" })).toBe(false);
+    expect(parkedOnly({ kind: "error", md: null, message: "req-097.md nach failed/ verschoben (x)" })).toBe(false);
+    expect(parkedOnly({ kind: "skip" })).toBe(false);
+  });
+});
