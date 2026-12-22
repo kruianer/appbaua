@@ -73,6 +73,8 @@ RUN addgroup --system --gid 1001 nodejs \
 # outputFileTracingIncludes and lands under lib/ in the standalone tree.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+# Icons und Manifest für den Homebildschirm; der Standalone-Build nimmt public/ nicht mit.
+COPY --from=builder /app/public ./public
 
 # systemblick (req-055): auch der Chat sieht damit nach, wie es dem laufenden
 # System geht — nur lesend, über den lesenden Zugang des health-agent

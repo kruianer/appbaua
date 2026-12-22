@@ -30,6 +30,9 @@ export function isPublic(pathname: string): boolean {
   }
   if (pathname.startsWith("/_next/")) return true;
   if (pathname === "/favicon.ico") return true;
+  // Icons und Manifest: das Gerät holt sie ohne Sitzung, sonst bekäme der
+  // Homebildschirm die Anmeldeseite statt des Icons.
+  if (pathname.startsWith("/icons/")) return true;
   return false;
 }
 

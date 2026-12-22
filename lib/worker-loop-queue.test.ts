@@ -219,3 +219,61 @@ describe("req-079: die Warteliste zeigt die Folge, in der gearbeitet wird", () =
     }
   });
 });
+
+// bug-061: Bei Mitdenka scheiterte req-097 im Nachweis und lag danach in
+// failed/ — trotzdem fehlten req-098 bis req-100 in der Warteliste und liefen
+// nicht, bis der Durchgang endete, weil der Fehler das ganze Repo × Requirements
+// gesperrt hatte. Und der Durchgang endete nicht, weil andere Repos Arbeit
+// hatten.
+describe("bug-061: ein gescheitertes Paket sperrt nur sich selbst", () => {
+  const failing = (
+    files: Record<string, string[]>,
+    message: (md: string) => string,
+  ) => {
+    const r = rig(files);
+    const started: string[] = [];
+    r.deps.runStep = async (rp, t) => {
+      const key = `${rp.name}:${t.id}`;
+      const waiting = [...(files[key] ?? [])].sort();
+      if (waiting.length === 0) return { kind: "skip" } as StepDecision;
+      const md = waiting[0];
+      started.push(`${key}:${md}`);
+      if (md === "req-097.md") {
+        const msg = message(md);
+        // Geparkt: die .md liegt danach in failed/, nicht mehr in ready/.
+        if (msg.includes("nach failed/ verschoben (")) files[key] = waiting.slice(1);
+        return { kind: "error", message: msg, md } as StepDecision;
+      }
+      files[key] = waiting.slice(1);
+      return { kind: "success", message: "ok", md } as StepDecision;
+    };
+    return { r, started };
+  };
+
+  it("nach dem Fehler von req-097 laufen req-098 und req-099 im selben Durchgang und stehen in der Warteliste", async () => {
+    setStore(createMemoryStore(["mitdenka"].map(repo)));
+    const files = { "mitdenka:requirement": ["req-097.md", "req-098.md", "req-099.md"] };
+    const { r, started } = failing(
+      files,
+      (md) => `Nachweis in dev misslungen — ${md} nach failed/ verschoben (gepusht)`,
+    );
+    await runOnce({ n: 0 }, r.deps);
+    expect(started).toEqual([
+      "mitdenka:requirement:req-097.md",
+      "mitdenka:requirement:req-098.md",
+      "mitdenka:requirement:req-099.md",
+    ]);
+    expect(r.previews[1].map((p) => p.mdName)).toEqual(["req-098.md", "req-099.md"]);
+  });
+
+  it("ein Fehler, bei dem die .md in ready/ bleibt, sperrt das Repo weiter für den Durchgang", async () => {
+    setStore(createMemoryStore(["mitdenka"].map(repo)));
+    const files = { "mitdenka:requirement": ["req-097.md", "req-098.md"] };
+    const { r, started } = failing(
+      files,
+      (md) => `Repo vorbereiten fehlgeschlagen (mitdenka): ${md} bleibt in ready/`,
+    );
+    await runOnce({ n: 0 }, r.deps);
+    expect(started).toEqual(["mitdenka:requirement:req-097.md"]);
+  });
+});

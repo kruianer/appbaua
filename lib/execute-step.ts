@@ -1690,6 +1690,25 @@ async function testGate(
   );
 }
 
+/** What parkFailed appends once the .md lies in failed/ (bug-061). */
+const PARKED_NOTE = "nach failed/ verschoben (";
+
+/**
+ * Did this failed run take its .md out of ready/ (bug-061)? Then the failure
+ * concerns that one package only: the rest of its repo × task type is still
+ * open and may run in the same pass. Every other error — the repo could not
+ * be prepared, has no work branch, the push failed, the .md stays in ready/
+ * for another try — concerns the repo as a whole.
+ */
+export function parkedOnly(decision: StepDecision): boolean {
+  return (
+    decision.kind === "error" &&
+    typeof decision.md === "string" &&
+    decision.md !== RECURRING_MD &&
+    decision.message.includes(`${decision.md} ${PARKED_NOTE}`)
+  );
+}
+
 /**
  * Move the .md of a failed run from ready/ to failed/ and commit that move on
  * its own (bug-002). Returns a note for the run-log message.
@@ -1770,7 +1789,7 @@ async function parkFailed(
       token,
       { branch },
     );
-    return ` — ${mdName} nach failed/ verschoben (${push.detail})`;
+    return ` — ${mdName} ${PARKED_NOTE}${push.detail})`;
   } catch (err) {
     return ` — ${mdName} konnte nicht nach failed/ verschoben werden: ${String(err)}`;
   }
