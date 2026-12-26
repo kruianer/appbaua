@@ -868,6 +868,28 @@ async function currentBranch(
  * exactly the `dev` this requirement does away with — and the repo's default
  * branch is taken instead.
  */
+/**
+ * The repo's devops.md as the server has it now (bug-062): fetch has just run,
+ * but the working copy still stands where the last run left it. When that run
+ * never got that far — Betriebskosten failed once for want of a work branch —
+ * the working copy keeps the OLD devops.md for good, and a devops.md fixed on
+ * the server would never be read. So it is read from the branch's upstream;
+ * only without one (or in the operator's own chat session, whose local edits
+ * count) from the working copy.
+ */
+async function readDevops(
+  git: NonNullable<PrepareDeps["runImpl"]>,
+  read: NonNullable<PrepareDeps["readFileImpl"]>,
+  dir: string,
+  keepLocal: boolean,
+): Promise<string | null> {
+  if (!keepLocal) {
+    const upstream = await git("git", ["show", `@{upstream}:${DEVOPS_FILE}`], { cwd: dir });
+    if (upstream.ok && upstream.stdout.trim()) return upstream.stdout;
+  }
+  return read(dir, DEVOPS_FILE).catch(() => null);
+}
+
 export async function prepareRepoOnConvention(
   normalizedUrl: string,
   token: string,
@@ -886,7 +908,7 @@ export async function prepareRepoOnConvention(
     deps.keepLocalWork === true,
   );
 
-  const stated = devBranchFrom(await read(dir, DEVOPS_FILE).catch(() => null));
+  const stated = devBranchFrom(await readDevops(git, read, dir, deps.keepLocalWork === true));
   // Untracked leftovers of an earlier run must not be swept into this step's
   // commit, whichever way the branch was found (bug-002).
   const keep = deps.keepLocalWork === true;
