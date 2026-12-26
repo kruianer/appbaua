@@ -44,12 +44,16 @@ ENV WORKER_WORKDIR=/work
 #   — a repo that declares "packageManager": "pnpm@x" (Knipsa does) gets that
 #   version, because pnpm switches to it by itself; Mitdenka declares none.
 #
+# uv: Betriebskostenabrechnung runs `uv sync`, `uv run pytest` and `uv run ruff`;
+#   without it the test gate stopped every run with "Werkzeug fehlt: uv"
+#   (bug-063). Alpine's own package, so it matches the musl python3 above.
+#
 # Deliberately NOT here: ffmpeg, imagemagick, sqlite3, jq. Measured as missing,
 # but no repo asks for them, and every package costs image size and build time.
 # They go in when one actually does — req-039 is the lasting answer, where a
 # repo declares its own system dependencies.
 RUN apk add --no-cache bash git openssh chromium nss freetype harfbuzz ttf-freefont \
-  perl exiftool python3 py3-pip make gcc g++ musl-dev python3-dev \
+  perl exiftool python3 py3-pip uv make gcc g++ musl-dev python3-dev \
   && npm install -g @anthropic-ai/claude-code pnpm
 ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 # Some tools read SHELL to decide what to spawn; Alpine leaves it unset.
