@@ -770,6 +770,40 @@ describe("Branch-Konvention des Zielrepos (req-020)", () => {
     expect(sub(calls, "reset")?.args).toEqual(["reset", "--hard", "origin/dev"]);
   });
 
+  it("bug-062: eine auf dem Server korrigierte devops.md gilt, auch wenn die Arbeitskopie noch die alte hat", async () => {
+    // Betriebskosten: die Arbeitskopie steht auf dem ersten Commit (keine
+    // Branch-Angabe, kein dev); auf dem Server nennt die devops.md jetzt main.
+    const { runImpl, calls } = fakeGit(
+      (args) =>
+        (args[0] === "show" && args[1] === "@{upstream}:delivery/devops.md"
+          ? { stdout: namesBranch("main") }
+          : undefined) ?? remote({ branches: ["main"], head: "main" })(args),
+    );
+
+    const { branch } = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(null),
+    });
+
+    expect(branch).toBe("main");
+    expect(sub(calls, "reset")?.args).toEqual(["reset", "--hard", "origin/main"]);
+  });
+
+  it("bug-062: ohne Upstream gilt weiter die devops.md der Arbeitskopie", async () => {
+    const { runImpl } = fakeGit(
+      (args) =>
+        (args[0] === "show" ? { ok: false, code: 128 } : undefined) ??
+        remote({ branches: ["dev"], head: "main" })(args),
+    );
+
+    const { branch } = await prepareRepoOnConvention(FRESH, PAT, {
+      runImpl,
+      readFileImpl: reading(namesBranch("dev")),
+    });
+
+    expect(branch).toBe("dev");
+  });
+
   it("die Konvention wird aus der devops.md des Zielrepos gelesen", async () => {
     const read = vi.fn(async () => namesBranch("dev"));
     const { runImpl } = fakeGit(remote({ branches: ["dev"], head: "main" }));
