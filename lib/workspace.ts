@@ -296,6 +296,23 @@ export function installProcessTreeCleanup(
   return true;
 }
 
+/**
+ * Die eigene Umgebung ohne die Datenbank-Zugangsdaten (bug-064): alles ausser
+ * `PG*` und `DATABASE_URL`.
+ *
+ * Was hier gestartet wird, arbeitet in einem Ziel-Repo, und dessen
+ * Postgres-Treiber nimmt `PG*` von selbst, wenn das Repo keine Datenbank nennt —
+ * so liefen fremde Migrationen in appbauas eigene Datenbank. Keiner dieser
+ * Prozesse braucht sie; auf die Datenbank greift nur der Worker selbst zu.
+ */
+function envWithoutDatabase(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("PG") || name === "DATABASE_URL") delete env[name];
+  }
+  return env;
+}
+
 export function run(
   cmd: string,
   args: string[],
@@ -304,7 +321,7 @@ export function run(
   return new Promise((resolve) => {
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: { ...envWithoutDatabase(), ...opts.env },
       stdio: [opts.stdin ?? "pipe", "pipe", "pipe"],
       // Eigene Prozessgruppe fuer diesen Aufruf (bug-023): erst damit gibt es
       // ueberhaupt etwas, das man als Ganzes beenden kann.
